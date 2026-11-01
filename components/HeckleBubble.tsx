@@ -157,7 +157,7 @@ export default function HeckleBubble() {
       }}
     >
       <style>{`@keyframes pgHeckleIn{from{opacity:0;transform:translateX(-50%) translateY(-24px) scale(.9)}to{opacity:1}}`}</style>
-      <img src={FACE} alt="Ant-Thony" width={52} height={52} style={{ width: 52, height: 52, borderRadius: "50%", flex: "0 0 auto", border: "2px solid #fbbf24", boxShadow: "0 0 18px rgba(251,191,36,.45)" }} />
+      <img src={FACE} alt="Ant-Thony" width={62} height={62} style={{ width: 62, height: 62, borderRadius: "50%", flex: "0 0 auto", border: "2px solid #fbbf24", boxShadow: "0 0 18px rgba(251,191,36,.45)" }} />
       <div
         style={{
           position: "relative", flex: 1, minWidth: 0, padding: "10px 72px 10px 14px", borderRadius: "4px 16px 16px 16px",
