@@ -20,10 +20,48 @@ function useShuffleAudio() {
   mutedRef.current = muted;
   const musicRef = React.useRef<HTMLAudioElement | null>(null);
 
+  // SFX through Web Audio (Nov 1): an iPhone only lets a new <audio> start from a tap, and the queen's
+  // cracks, the hatch and the prize sound all fire from timers, so on iPhone they were silent. One
+  // AudioContext, unlocked by the first touch, plays every effect from a decoded buffer (same as Bounty).
+  const ctxRef = React.useRef<AudioContext | null>(null);
+  const bufRef = React.useRef<Record<string, AudioBuffer | "loading" | "failed">>({});
+  const getCtx = React.useCallback(() => {
+    if (ctxRef.current) return ctxRef.current;
+    try { const AC = (window as any).AudioContext || (window as any).webkitAudioContext; if (!AC) return null; ctxRef.current = new AC(); } catch { return null; }
+    return ctxRef.current;
+  }, []);
+  const loadBuf = React.useCallback((src: string) => {
+    const c = getCtx(); if (!c || bufRef.current[src]) return;
+    bufRef.current[src] = "loading";
+    fetch(src).then((r) => r.arrayBuffer())
+      .then((ab) => new Promise<AudioBuffer>((res, rej) => { const p: any = c.decodeAudioData(ab, res, rej); if (p && p.then) p.then(res, rej); }))
+      .then((b) => { bufRef.current[src] = b; })
+      .catch(() => { bufRef.current[src] = "failed"; });
+  }, [getCtx]);
+  React.useEffect(() => {
+    const kick = () => { const c = ctxRef.current || getCtx(); if (c && c.state === "suspended") c.resume().catch(() => {}); };
+    window.addEventListener("pointerdown", kick, { passive: true }); window.addEventListener("touchstart", kick, { passive: true }); window.addEventListener("keydown", kick);
+    const t = setTimeout(() => {
+      for (const f of ["prize-common", "prize-rare", "prize-ultra", "prize-none", "shuffle-charge", "shuffle-bolt", "shuffle-bolt2", "shuffle-crack1", "shuffle-crack2", "shuffle-crack3", "shuffle-hatch"]) loadBuf("/audio/" + f + ".mp3");
+    }, 300);
+    return () => {
+      clearTimeout(t);
+      window.removeEventListener("pointerdown", kick); window.removeEventListener("touchstart", kick); window.removeEventListener("keydown", kick);
+      try { ctxRef.current?.close(); } catch {}
+      ctxRef.current = null;
+    };
+  }, [getCtx, loadBuf]);
+
   const play = React.useCallback((src: string, volume = 1) => {
     if (typeof window === "undefined") return;
+    const c = getCtx(); const b = bufRef.current[src];
+    if (c && b && typeof b !== "string") {
+      try { if (c.state === "suspended") c.resume().catch(() => {}); const n = c.createBufferSource(); n.buffer = b; const g = c.createGain(); g.gain.value = volume; n.connect(g); g.connect(c.destination); n.start(); } catch {}
+      return;
+    }
+    if (c && !b) loadBuf(src);
     try { const a = new Audio(src); a.volume = volume; void a.play().catch(()=>{}); } catch {}
-  }, []);
+  }, [getCtx, loadBuf]);
 
   const startMusic = React.useCallback(() => {
     if (typeof window === "undefined") return;

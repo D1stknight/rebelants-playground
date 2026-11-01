@@ -2,8 +2,9 @@
 // On every Playground page. It looks right after a game reports a result (it watches the page's own
 // calls to the result routes), plus a slow check every 30 s. The Raid keeps the line until its battle
 // has played out (components/Raid.tsx fires "pg:heckle"), so he never spoils a result.
-// Tap 🔇 to mute him (saved on the server for this player); the bubble fades by itself.
+// It stays at the top until closed (×, or swipe it away); 🔇 mutes him (saved on the server for this player).
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { playerId } from "./BadgeToast";
 
 // Faction Wars PvP matches end on the server (both players), so the 30 s check picks those up.
@@ -71,12 +72,21 @@ export default function HeckleBubble() {
     };
   }, []);
 
-  // fades by itself: longer lines stay a little longer
-  useEffect(() => {
-    if (!line) return;
-    const t = setTimeout(() => setLine(null), Math.min(11000, 4500 + line.length * 45));
-    return () => clearTimeout(t);
-  }, [line]);
+  // Stays until the player closes it (×, swipe it away, or tap it): it used to fade too fast to read (Nov 1).
+  const [drag, setDrag] = useState({ x: 0, y: 0 });
+  const touch = useRef<{ x: number; y: number } | null>(null);
+  useEffect(() => { setDrag({ x: 0, y: 0 }); }, [line]);
+  const onTouchStart = (e: React.TouchEvent) => { const t = e.touches[0]; touch.current = { x: t.clientX, y: t.clientY }; };
+  const onTouchMove = (e: React.TouchEvent) => {
+    if (!touch.current) return;
+    const t = e.touches[0];
+    setDrag({ x: t.clientX - touch.current.x, y: Math.min(0, t.clientY - touch.current.y) });
+  };
+  const onTouchEnd = () => {
+    touch.current = null;
+    if (Math.abs(drag.x) > 70 || drag.y < -40) setLine(null);
+    else setDrag({ x: 0, y: 0 });
+  };
 
   const setServerMute = async (m: boolean) => {
     try {
@@ -98,31 +108,37 @@ export default function HeckleBubble() {
     await setServerMute(false);
   };
 
+  // drawn straight into <body> so no game screen or popup can cover it
+  const top = (el: React.ReactElement) => (typeof document === "undefined" ? null : createPortal(el, document.body));
   if (undo) {
-    return (
-      <div role="status" style={{ position: "fixed", left: "calc(12px + env(safe-area-inset-left, 0px))", bottom: "calc(86px + env(safe-area-inset-bottom, 0px))", zIndex: 9998, display: "flex", alignItems: "center", gap: 10, padding: "8px 10px 8px 14px", borderRadius: 999, background: "#07080d", border: "1px solid rgba(251,191,36,.6)", color: "#f1ece4", font: "600 13px system-ui, sans-serif" }}>
+    return top(
+      <div role="status" style={{ position: "fixed", left: "50%", transform: "translateX(-50%)", top: "calc(10px + env(safe-area-inset-top, 0px))", zIndex: 2147483647, display: "flex", alignItems: "center", gap: 10, padding: "8px 10px 8px 14px", borderRadius: 999, background: "#07080d", border: "1px solid rgba(251,191,36,.6)", color: "#f1ece4", font: "600 13px system-ui, sans-serif" }}>
         Ant-Thony muted.
         <button type="button" onClick={() => void unmute()} style={{ padding: "4px 10px", borderRadius: 999, border: "1px solid #fbbf24", background: "transparent", color: "#fbbf24", font: "700 12px system-ui, sans-serif", cursor: "pointer" }}>Undo</button>
       </div>
     );
   }
   if (!line || muted) return null;
-  return (
+  return top(
     <div
       role="status"
       aria-live="polite"
-      onClick={() => setLine(null)}
+      onTouchStart={onTouchStart}
+      onTouchMove={onTouchMove}
+      onTouchEnd={onTouchEnd}
       style={{
-        position: "fixed", left: "calc(12px + env(safe-area-inset-left, 0px))", bottom: "calc(86px + env(safe-area-inset-bottom, 0px))", zIndex: 9998,
-        display: "flex", alignItems: "flex-end", gap: 10, maxWidth: "min(380px, calc(100vw - 24px))", cursor: "pointer",
+        position: "fixed", left: "50%", top: "calc(10px + env(safe-area-inset-top, 0px))", zIndex: 2147483647,
+        transform: `translateX(-50%) translate(${drag.x}px, ${drag.y}px)`, opacity: Math.max(0.25, 1 - (Math.abs(drag.x) + Math.abs(drag.y)) / 200),
+        transition: touch.current ? "none" : "transform .2s ease, opacity .2s ease", touchAction: "none",
+        display: "flex", alignItems: "flex-start", gap: 10, width: "min(440px, calc(100vw - 20px))",
         animation: "pgHeckleIn .45s cubic-bezier(.3,1.5,.5,1) backwards",
       }}
     >
-      <style>{`@keyframes pgHeckleIn{from{opacity:0;transform:translateY(24px) scale(.9)}to{opacity:1}}`}</style>
+      <style>{`@keyframes pgHeckleIn{from{opacity:0;transform:translateX(-50%) translateY(-24px) scale(.9)}to{opacity:1}}`}</style>
       <img src={FACE} alt="Ant-Thony" width={52} height={52} style={{ width: 52, height: 52, borderRadius: "50%", flex: "0 0 auto", border: "2px solid #fbbf24", boxShadow: "0 0 18px rgba(251,191,36,.45)" }} />
       <div
         style={{
-          position: "relative", padding: "10px 38px 10px 14px", borderRadius: "16px 16px 16px 4px",
+          position: "relative", flex: 1, minWidth: 0, padding: "10px 72px 10px 14px", borderRadius: "4px 16px 16px 16px",
           background: "linear-gradient(180deg,#1a0d0d,#07080d)", border: "1.5px solid #fbbf24", color: "#f1ece4",
           boxShadow: "0 0 0 4px rgba(0,0,0,.35), 0 0 30px rgba(251,191,36,.25)",
         }}
@@ -134,10 +150,20 @@ export default function HeckleBubble() {
           aria-label="Mute Ant-Thony"
           title="Mute Ant-Thony"
           onClick={(e) => { e.stopPropagation(); void mute(); }}
-          style={{ position: "absolute", top: 6, right: 6, width: 28, height: 28, borderRadius: "50%", border: "1px solid rgba(255,255,255,.18)", background: "rgba(0,0,0,.45)", color: "#f1ece4", fontSize: 13, cursor: "pointer", display: "grid", placeItems: "center" }}
+          style={{ position: "absolute", top: 6, right: 40, width: 30, height: 30, borderRadius: "50%", border: "1px solid rgba(255,255,255,.18)", background: "rgba(0,0,0,.45)", color: "#f1ece4", fontSize: 13, cursor: "pointer", display: "grid", placeItems: "center" }}
         >
           🔇
         </button>
+        <button
+          type="button"
+          aria-label="Close"
+          title="Close"
+          onClick={(e) => { e.stopPropagation(); setLine(null); }}
+          style={{ position: "absolute", top: 6, right: 6, width: 30, height: 30, borderRadius: "50%", border: "1px solid rgba(255,255,255,.25)", background: "rgba(0,0,0,.55)", color: "#f1ece4", font: "700 15px/1 system-ui, sans-serif", cursor: "pointer", display: "grid", placeItems: "center" }}
+        >
+          ×
+        </button>
+        <div style={{ font: "500 10px system-ui, sans-serif", color: "rgba(241,236,228,.45)", marginTop: 4 }}>swipe away or tap × to close</div>
       </div>
     </div>
   );

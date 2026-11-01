@@ -1253,3 +1253,16 @@ html, body {
     max-width: 64px !important;
   }
 }
+
+/* === Prize popups on short screens (phone in landscape, Nov 1) ===
+   The crate card was taller than the screen with no way to scroll, so its Close button was out of reach.
+   Every prize popup now fits the screen and scrolls inside, and the crate art shrinks on short screens. */
+.prize-modal { overflow-y: auto; padding: max(12px, env(safe-area-inset-top)) 12px max(12px, env(safe-area-inset-bottom)); box-sizing: border-box; }
+.prize-modal .prize-card { max-height: calc(100dvh - 24px); overflow-y: auto; min-width: 0; width: min(420px, 94vw); box-sizing: border-box; }
+.fw-prize-modal .fw-prize-card { max-height: calc(100dvh - 32px); overflow-y: auto; box-sizing: border-box; }
+@media (max-height: 520px) {
+  .prize-modal .prize-art { width: auto; max-height: 32vh; }
+  .prize-modal .prize-card { padding: 12px 16px; }
+  .fw-prize-modal .fw-prize-art { width: auto; max-height: 30vh; margin-bottom: 6px; }
+  .fw-prize-modal .fw-prize-card { padding: 12px 16px; }
+}
