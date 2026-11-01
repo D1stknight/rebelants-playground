@@ -10,7 +10,7 @@ import { playerId } from "./BadgeToast";
 
 // Faction Wars PvP matches end on the server (both players), so the 30 s check picks those up.
 const RESULT_CALLS = /\/api\/(tunnel\/record|boards\/record|prizes\/roll|raid\/launch|faction-wars\/record)/;
-const FACE = "/anthony-face.webp";
+const FACE = "/anthony-mic.webp"; // him with the mic (spotlight poster), Miguel Nov 1
 
 export default function HeckleBubble() {
   const [line, setLine] = useState<string | null>(null);
