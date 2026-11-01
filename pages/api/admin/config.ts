@@ -72,6 +72,12 @@ const DEFAULTS = {
   // PvP chat language filter (lib/server/chat-filter.ts)
   factionWarsChatFilter: true,
 
+  // Ant-Thony's heckler: one line after a run (lib/server/heckle.ts)
+  heckleOn: true,
+  heckleChance: 25,        // % of ordinary runs he talks after (big moments always)
+  heckleCooldownSec: 120,  // at most one line per player this often
+  heckleGamesOff: {} as Record<string, boolean>,
+
   // games switched off from the Rebel Console: { [game]: true } (points/spend.ts, raid/launch.ts)
   gamesOff: {} as Record<string, boolean>,
 
@@ -178,6 +184,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     rarityWeights: nest("rarityWeights"),
     gameDailyCaps: nest("gameDailyCaps"),
     gamesOff: nest("gamesOff"),
+    heckleGamesOff: nest("heckleGamesOff"),
   };
 
 const rawRareMerch = Number(src?.rareMerchChance ?? DEFAULTS.rareMerchChance);
@@ -270,6 +277,12 @@ const rareMerchDecimal = Number.isFinite(rawRareMerch)
   factionWarsChatEnabled: src?.factionWarsChatEnabled !== false,
   factionWarsChatPostCleanupMins: Math.max(0, Number(src?.factionWarsChatPostCleanupMins ?? 30)),
   factionWarsChatFilter: src?.factionWarsChatFilter !== false,
+  heckleOn: src?.heckleOn !== false,
+  heckleChance: Math.max(0, Math.min(100, Math.round(safeNum(src?.heckleChance, DEFAULTS.heckleChance)))),
+  heckleCooldownSec: Math.max(0, Math.min(3600, Math.round(safeNum(src?.heckleCooldownSec, DEFAULTS.heckleCooldownSec)))),
+  heckleGamesOff: Object.fromEntries(
+    ["shuffle", "tunnel", "gp", "descent", "bounty", "siege", "faction-wars", "raid"].filter((g) => src?.heckleGamesOff?.[g] === true).map((g) => [g, true])
+  ),
   // Death Spell (Spell A-D)
   factionWarsSpellEnabled: src?.factionWarsSpellEnabled !== false,
   factionWarsSpellCost: Math.max(0, Number(src?.factionWarsSpellCost ?? 1000)),

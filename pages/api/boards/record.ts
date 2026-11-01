@@ -6,6 +6,7 @@ import { checkSiege, entryFor, isBoardGame, readSiegeSession, recordBoards } fro
 import { redis } from "../../../lib/server/redis";
 import { TRACKS } from "../../../lib/rgpConfig";
 import { resultEvent, runEvent, sendBadges, type BadgeOp } from "../../../lib/server/badges";
+import { queueHeckle } from "../../../lib/server/heckle";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader("Cache-Control", "no-store");
@@ -107,4 +108,43 @@ async function boardBadges(game: "siege" | "descent" | "bounty" | "gp", userId: 
   const g = game === "gp" ? "grand-prix" : game;
   // the Siege is free (no paid run): its defence counts as a Playground run here
   await sendBadges([game === "siege" ? runEvent(userId, "siege", { award, counters }) : resultEvent(userId, g, { award, counters })]);
+  await heckleBoard(game, userId, s, award).catch(() => undefined);
+}
+
+/** Ant-Thony's line about the run (lib/server/heckle.ts): the same checked numbers as the badges above. */
+async function heckleBoard(game: "siege" | "descent" | "bounty" | "gp", userId: string, s: any, award: string[]) {
+  const n = (v: unknown, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.floor(Number(v) || 0)));
+  const top = award.some((a) => a.endsWith(".top"));
+  if (game === "descent") {
+    const floor = n(s.floor, 0, 10);
+    const won = !!s.victory && floor >= 10;
+    await queueHeckle(userId, "descent", {
+      text: (won ? "beat the twin queens on floor 10" : "fell on floor " + floor) + ", " + n(s.kills, 0, 80) + " kills",
+      score: floor, good: won ? true : floor < 3 ? false : undefined,
+      big: won ? "beat the whole Hive Descent" : top ? "deepest on the leaderboard" : undefined,
+    });
+  } else if (game === "bounty") {
+    const board = n(s.boardN, 1, 12);
+    await queueHeckle(userId, "bounty", {
+      text: (s.cleared ? "cleared board " + board : "went down on board " + board) + ", " + n(s.kills, 0, 400) + " kills",
+      score: s.cleared ? board : board - 1, good: s.cleared ? true : board <= 2 ? false : undefined,
+      big: s.cleared && board === 12 ? "cleared the final board, 12" : top ? "top of the leaderboard" : undefined,
+    });
+  } else if (game === "gp") {
+    const place = n(s.place, 1, 8);
+    const track = TRACKS.find((t) => t.id === String(s.trackId || ""))?.name || "a track";
+    const ord = ["", "1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"][place];
+    await queueHeckle(userId, "gp", {
+      text: "finished " + ord + " of 8 on " + track,
+      good: place <= 3 ? true : place >= 6 ? false : undefined,
+      big: place === 1 ? "won the race on " + track : undefined,
+    });
+  } else {
+    const wave = n(s.wave, 0, 12);
+    await queueHeckle(userId, "siege", {
+      text: (s.held ? "held the colony through all the waves" : "the walls fell on wave " + wave) + ", score " + Math.floor(Number(s.score) || 0).toLocaleString("en-US") + ", " + n(s.kills, 0, 2000) + " kills",
+      score: Math.floor(Number(s.score) || 0), good: s.held ? true : wave < 3 ? false : undefined,
+      big: s.held ? "held the colony" : top ? "top score on the leaderboard" : undefined,
+    });
+  }
 }

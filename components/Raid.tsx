@@ -989,6 +989,8 @@ export default function Raid() {
   ]);
   battleDoneRef.current = null;
   void REVEAL_MS;
+  // the battle has played out: Ant-Thony may say his line now (components/HeckleBubble.tsx)
+  try { window.dispatchEvent(new Event("pg:heckle")); } catch { /* ok */ }
 
   const r = out.rarity as Rarity;
   const pz: Prize = out.prize as Prize;

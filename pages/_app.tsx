@@ -10,6 +10,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { apeChain } from "../lib/apechain";
 import SignInAgain from "../components/SignInAgain";
 import BadgeToast from "../components/BadgeToast";
+import HeckleBubble from "../components/HeckleBubble";
 
 const queryClient = new QueryClient();
 
@@ -75,6 +76,7 @@ export default function App({ Component, pageProps }: AppProps) {
             <Component {...pageProps} />
             <SignInAgain />
             <BadgeToast />
+            <HeckleBubble />
           </RainbowKitProvider>
         </QueryClientProvider>
       </WagmiProvider>

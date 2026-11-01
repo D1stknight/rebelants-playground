@@ -3,6 +3,7 @@
 // moves on (onTournamentMatchComplete). Matches that pay no rewards (a guest, or one account on both
 // sides) earn no badges, the same rule the boards use.
 import { redis } from "./redis";
+import { queueHeckle } from "./heckle";
 import { FACTIONS, type FactionId } from "../factionWarsCore";
 import type { PvpMatch } from "../types/fwpvp";
 import { matchAccounts, getPvpEconomyConfig } from "./fwpvp";
@@ -68,6 +69,13 @@ export async function pvpMatchBadges(match: PvpMatch): Promise<void> {
       if (match.winnerCrateRarity === "ultra") counters.push({ key: "ultras", op: "add" }, { key: "ultrasday", op: "dayAdd" });
     }
     events.push({ userId, award, counters, context: { game: "faction-wars", challengeId: match.challengeId } });
+    // Ant-Thony's line about it (lib/server/heckle.ts)
+    const mine = results.filter((t) => t.winnerSide === side).length;
+    await queueHeckle(userId, "faction-wars", {
+      text: (won ? "won" : "lost") + " a Faction Wars match against another player, " + mine + " territories to " + (results.length - mine) + (forfeit ? (match.forfeitedBy === me ? ", they forfeited" : ", the other player forfeited") : ""),
+      good: won,
+      big: won && results.length === 5 && mine === 5 ? "a 5-0 sweep" : won ? "beat another player" : undefined,
+    });
   }
   await sendBadges(events);
 }

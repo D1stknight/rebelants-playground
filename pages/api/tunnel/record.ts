@@ -4,6 +4,7 @@ import { actingPlayer } from "../../../lib/server/player-auth";
 import { firstRecord, readRun } from "../../../lib/server/gameRuns";
 import { TUNNEL_LAYOUT_COUNT, tunnelSlot } from "../../../lib/server/tunnelLayouts";
 import { resultEvent, sendBadges, type BadgeOp } from "../../../lib/server/badges";
+import { queueHeckle } from "../../../lib/server/heckle";
 
 export default async function handler(req: any, res: any) {
   if (req.method !== "POST") return res.status(405).json({ ok: false });
@@ -82,4 +83,13 @@ async function tunnelBadges(userId: string, pid: string, r: { score: number; ful
     counters.push({ key: "tunnel.tops", op: "max", by: Number(await redis.scard(topKey)) || 1 });
   }
   await sendBadges([resultEvent(userId, "tunnel", { award, counters, context: { score: r.score } })]);
+  // Ant-Thony's line about it (lib/server/heckle.ts)
+  const secs = r.clearTimeMs > 0 ? Math.round(r.clearTimeMs / 100) / 10 : 0;
+  const topped = counters.some((c) => c.key === "tunnel.tops");
+  await queueHeckle(userId, "tunnel", {
+    text: "scored " + Math.floor(r.score).toLocaleString("en-US") + (r.fullClear ? ", cleared the whole tunnel" + (secs ? " in " + secs + " s" : "") : ", did not clear the tunnel") + ", " + Math.floor(r.crystals) + " crystals",
+    score: Math.floor(r.score),
+    good: r.fullClear ? true : r.score < 250 ? false : undefined,
+    big: topped ? "top of the leaderboard for this tunnel" : r.fullClear && secs > 0 && secs < 25 ? "a lightning-fast full clear" : r.fullClear && r.raw === TUNNEL_LAYOUT_COUNT - 1 ? "cleared the boss tunnel" : undefined,
+  });
 }

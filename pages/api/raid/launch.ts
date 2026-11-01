@@ -10,6 +10,7 @@ import { redis } from "../../../lib/server/redis";
 import { actingPlayer } from "../../../lib/server/player-auth";
 import { economyCredit, economyDebit, idemKey } from "../../../lib/economy";
 import { isFirstMinuteAfterMidnight, runEvent, sendBadges, type BadgeOp } from "../../../lib/server/badges";
+import { queueHeckle } from "../../../lib/server/heckle";
 import { loadLiveConfig } from "../../../lib/server/gameRuns";
 import { prizeFor } from "../../../lib/server/prizeTable";
 import { saveWonPrize } from "../../../lib/server/prizesWon";
@@ -132,4 +133,11 @@ async function raidBadges(userId: string, r: { raidId: string; repeat: boolean; 
   if (r.prize?.type === "nft") { award.push("raid.nft"); counters.push({ key: "treasures", op: "add" }); }
   else if (r.prize?.type === "merch") counters.push({ key: "treasures", op: "add" });
   await sendBadges([runEvent(userId, "raid", { award, counters, context: { raidId: r.raidId, rarity: r.rarity } })]);
+  // Ant-Thony's line about it (lib/server/heckle.ts); the screen shows it after the battle plays out
+  const treasure = r.prize?.type === "nft" ? "an NFT" : r.prize?.type === "merch" ? "real merch" : "";
+  await queueHeckle(userId, "raid", {
+    text: survivors + " of " + slots.length + " ants came home, " + carriersHome + " of " + carriers.length + " carriers" + (crate ? ", brought back a " + r.rarity + " crate" : ", no crate") + (treasure ? " with " + treasure + " in it" : ""),
+    good: !crate ? false : r.rarity === "rare" || r.rarity === "ultra" ? true : undefined,
+    big: treasure ? "won " + treasure : r.rarity === "ultra" ? "an ultra crate" : survivors === 0 ? "the whole squad was wiped out" : undefined,
+  });
 }

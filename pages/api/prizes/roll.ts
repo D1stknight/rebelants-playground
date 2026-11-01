@@ -17,6 +17,7 @@ import { prizeFor } from "../../../lib/server/prizeTable";
 import { economyCredit, idemKey } from "../../../lib/economy";
 import { addToEarnedTotal, updateBalanceLeaderboard } from "../../../lib/server/leaderboards";
 import { resultEvent, sendBadges, type BadgeOp } from "../../../lib/server/badges";
+import { queueHeckle } from "../../../lib/server/heckle";
 
 const ECON_KEY = "ra:config:economy";
 
@@ -215,4 +216,12 @@ async function shuffleBadges(userId: string, r: any) {
   if (r.prize?.type === "nft") counters.push({ key: "shuffle.nfts", op: "add" }, { key: "treasures", op: "add" });
   if (r.prize?.type === "merch") { award.push("shuffle.merch"); counters.push({ key: "treasures", op: "add" }); }
   await sendBadges([resultEvent(userId, "shuffle", { award, counters, context: { rarity: r.rarity } })]);
+  // Ant-Thony's line about it (lib/server/heckle.ts)
+  const what = r.rarity === "none" ? "an empty egg" : "a " + r.rarity + " egg";
+  const treasure = r.prize?.type === "nft" ? "an NFT" : r.prize?.type === "merch" ? "real merch" : "";
+  await queueHeckle(userId, "shuffle", {
+    text: "picked " + what + (r.tracked ? " (they tracked the right egg)" : " (they lost track of the egg)") + (r.royal ? " in the Royal Egg round" : "") + (treasure ? " and won " + treasure : ""),
+    good: r.rarity === "none" ? false : r.rarity === "rare" || r.rarity === "ultra" ? true : undefined,
+    big: treasure ? "won " + treasure : r.rarity === "ultra" ? "an ultra egg, the rarest" : r.rarity === "rare" ? "a rare egg" : undefined,
+  });
 }
