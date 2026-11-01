@@ -5,6 +5,7 @@
 // It stays at the top until closed (×, or swipe it away); 🔇 mutes him (saved on the server for this player).
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { useRouter } from "next/router";
 import { playerId } from "./BadgeToast";
 
 // Faction Wars PvP matches end on the server (both players), so the 30 s check picks those up.
@@ -15,11 +16,23 @@ export default function HeckleBubble() {
   const [line, setLine] = useState<string | null>(null);
   const [muted, setMuted] = useState(false);
   const [undo, setUndo] = useState(false);
+  const router = useRouter();
+  const onHome = router.pathname === "/" || router.pathname === "/hall";
   const busy = useRef(false);
   const lastLook = useRef(0);
   const soon = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mutedRef = useRef(false);
+
+  // Muted players get a way back: on the Playground home and the Hall a small "Turn him back on" chip shows.
+  useEffect(() => {
+    const pid = playerId();
+    if (pid === "guest" || pid.startsWith("guest")) return;
+    fetch("/api/heckle/mute?playerId=" + encodeURIComponent(pid), { cache: "no-store" })
+      .then((r) => r.json())
+      .then((j) => { if (j?.muted) { mutedRef.current = true; setMuted(true); } })
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     let stop = false;
@@ -113,9 +126,18 @@ export default function HeckleBubble() {
   if (undo) {
     return top(
       <div role="status" style={{ position: "fixed", left: "50%", transform: "translateX(-50%)", top: "calc(10px + env(safe-area-inset-top, 0px))", zIndex: 2147483647, display: "flex", alignItems: "center", gap: 10, padding: "8px 10px 8px 14px", borderRadius: 999, background: "#07080d", border: "1px solid rgba(251,191,36,.6)", color: "#f1ece4", font: "600 13px system-ui, sans-serif" }}>
-        Ant-Thony muted.
+        Ant-Thony muted. Turn him back on from the Playground home anytime.
         <button type="button" onClick={() => void unmute()} style={{ padding: "4px 10px", borderRadius: 999, border: "1px solid #fbbf24", background: "transparent", color: "#fbbf24", font: "700 12px system-ui, sans-serif", cursor: "pointer" }}>Undo</button>
       </div>
+    );
+  }
+  if (muted && onHome) {
+    return top(
+      <div role="status" style={{ position: "fixed", left: "50%", transform: "translateX(-50%)", top: "calc(10px + env(safe-area-inset-top, 0px))", zIndex: 2147483647, display: "flex", alignItems: "center", gap: 10, padding: "6px 8px 6px 6px", borderRadius: 999, background: "#07080d", border: "1px solid rgba(251,191,36,.6)", color: "#f1ece4", font: "600 13px system-ui, sans-serif", whiteSpace: "nowrap" }}>
+        <img src={FACE} alt="" width={28} height={28} style={{ width: 28, height: 28, borderRadius: "50%", opacity: 0.7 }} />
+        Ant-Thony is muted.
+        <button type="button" onClick={() => void unmute()} style={{ padding: "5px 12px", borderRadius: 999, border: "1px solid #fbbf24", background: "rgba(251,191,36,.12)", color: "#fbbf24", font: "700 12px system-ui, sans-serif", cursor: "pointer" }}>Turn him back on</button>
+      </div>,
     );
   }
   if (!line || muted) return null;
