@@ -6,8 +6,8 @@
 import { useEffect, useRef, useState } from "react";
 import { playerId } from "./BadgeToast";
 
-// Faction Wars matches end on the server (both players), so the 30 s check picks those up.
-const RESULT_CALLS = /\/api\/(tunnel\/record|boards\/record|prizes\/roll|raid\/launch)/;
+// Faction Wars PvP matches end on the server (both players), so the 30 s check picks those up.
+const RESULT_CALLS = /\/api\/(tunnel\/record|boards\/record|prizes\/roll|raid\/launch|faction-wars\/record)/;
 const FACE = "/anthony-face.webp";
 
 export default function HeckleBubble() {
@@ -16,6 +16,7 @@ export default function HeckleBubble() {
   const [undo, setUndo] = useState(false);
   const busy = useRef(false);
   const lastLook = useRef(0);
+  const soon = useRef<ReturnType<typeof setTimeout> | null>(null);
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mutedRef = useRef(false);
 
@@ -48,7 +49,8 @@ export default function HeckleBubble() {
       const res = await orig(input as any, init);
       try {
         const url = typeof input === "string" ? input : input instanceof URL ? input.href : (input as Request).url;
-        if (RESULT_CALLS.test(url) && Date.now() - lastLook.current > 4000) setTimeout(() => void look(), 700);
+        // several result calls in a row (a crate roll, then the record): look once, after the last one
+        if (RESULT_CALLS.test(url)) { if (soon.current) clearTimeout(soon.current); soon.current = setTimeout(() => { soon.current = null; void look(); }, 900); }
       } catch { /* ok */ }
       return res;
     };
