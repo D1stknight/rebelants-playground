@@ -125,7 +125,7 @@ export default function HeckleBubble() {
   const top = (el: React.ReactElement) => (typeof document === "undefined" ? null : createPortal(el, document.body));
   if (undo) {
     return top(
-      <div role="status" style={{ position: "fixed", left: "50%", transform: "translateX(-50%)", top: "calc(10px + env(safe-area-inset-top, 0px))", zIndex: 2147483647, display: "flex", alignItems: "center", gap: 10, padding: "8px 10px 8px 14px", borderRadius: 999, background: "#07080d", border: "1px solid rgba(251,191,36,.6)", color: "#f1ece4", font: "600 13px system-ui, sans-serif" }}>
+      <div role="status" style={{ position: "fixed", left: 0, right: 0, margin: "0 auto", width: "max-content", maxWidth: "calc(100vw - 24px)", boxSizing: "border-box", top: "calc(10px + env(safe-area-inset-top, 0px))", zIndex: 2147483647, display: "flex", alignItems: "center", gap: 10, padding: "8px 10px 8px 14px", borderRadius: 999, background: "#07080d", border: "1px solid rgba(251,191,36,.6)", color: "#f1ece4", font: "600 13px system-ui, sans-serif" }}>
         Ant-Thony muted. Turn him back on from the Playground home anytime.
         <button type="button" onClick={() => void unmute()} style={{ padding: "4px 10px", borderRadius: 999, border: "1px solid #fbbf24", background: "transparent", color: "#fbbf24", font: "700 12px system-ui, sans-serif", cursor: "pointer" }}>Undo</button>
       </div>
@@ -133,7 +133,7 @@ export default function HeckleBubble() {
   }
   if (muted && onHome) {
     return top(
-      <div role="status" style={{ position: "fixed", left: "50%", transform: "translateX(-50%)", top: "calc(10px + env(safe-area-inset-top, 0px))", zIndex: 2147483647, display: "flex", alignItems: "center", gap: 10, padding: "6px 8px 6px 6px", borderRadius: 999, background: "#07080d", border: "1px solid rgba(251,191,36,.6)", color: "#f1ece4", font: "600 13px system-ui, sans-serif", whiteSpace: "nowrap" }}>
+      <div role="status" style={{ position: "fixed", left: 0, right: 0, margin: "0 auto", width: "max-content", maxWidth: "calc(100vw - 24px)", boxSizing: "border-box", bottom: "calc(16px + env(safe-area-inset-bottom, 0px))", zIndex: 2147483647, display: "flex", alignItems: "center", gap: 10, padding: "6px 8px 6px 6px", borderRadius: 999, background: "#07080d", border: "1px solid rgba(251,191,36,.6)", color: "#f1ece4", font: "600 13px system-ui, sans-serif", whiteSpace: "nowrap" }}>
         <img src={FACE} alt="" width={28} height={28} style={{ width: 28, height: 28, borderRadius: "50%", opacity: 0.7 }} />
         Ant-Thony is muted.
         <button type="button" onClick={() => void unmute()} style={{ padding: "5px 12px", borderRadius: 999, border: "1px solid #fbbf24", background: "rgba(251,191,36,.12)", color: "#fbbf24", font: "700 12px system-ui, sans-serif", cursor: "pointer" }}>Turn him back on</button>
