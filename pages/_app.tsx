@@ -4,6 +4,7 @@ import "@rainbow-me/rainbowkit/styles.css";
 
 import type { AppProps } from "next/app";
 import Head from "next/head";
+import Script from "next/script";
 import { WagmiProvider, http } from "wagmi";
 import { RainbowKitProvider, getDefaultConfig } from "@rainbow-me/rainbowkit";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -80,6 +81,8 @@ export default function App({ Component, pageProps }: AppProps) {
           </RainbowKitProvider>
         </QueryClientProvider>
       </WagmiProvider>
+      {/* Rebel Support: the same help bubble in every Rebel Ants app (served by the economy) */}
+      <Script src="https://economy.rebelants.io/support/bubble.js" data-app="playground" data-hide-paths="^/(admin|dev)" strategy="afterInteractive" />
     </>
   );
 }
