@@ -12,6 +12,15 @@ const LABEL: Record<string, string> = { common: "Bronze", rare: "Silver", epic: 
 const ORDER = ["mythic", "legendary", "secret", "epic", "rare", "common"];
 const ECONOMY = "https://economy.rebelants.io";
 
+// newest first: what you won lately, so a new badge is easy to spot (same as the Badge Wall, Nov 2)
+const DAY = 86_400_000;
+function whenLabel(iso: string) {
+  const d = new Date(iso), today = new Date(), y = new Date(today.getTime() - DAY);
+  if (d.toDateString() === today.toDateString()) return "Today";
+  if (d.toDateString() === y.toDateString()) return "Yesterday";
+  return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+}
+
 export function BadgesPanel() {
   const [data, setData] = useState<Data | null>(null);
   const [state, setState] = useState<"load" | "signin" | "error" | "ok">("load");
@@ -32,6 +41,14 @@ export function BadgesPanel() {
   // the economy returns every app's badges; this case shows the Playground's (the wall shows all)
   const mine = useMemo(() => (data?.badges || []).filter((b) => b.id.startsWith("playground:")), [data]);
   const earned = useMemo(() => new Map(mine.map((b) => [b.id, b])), [mine]);
+  const recent = useMemo(() => {
+    const cat = new Map((data?.catalog || []).map((c) => [c.id, c]));
+    const since = Date.now() - 7 * DAY;
+    return mine.filter((b) => new Date(b.earnedAt).getTime() > since)
+      .sort((x, y) => new Date(y.earnedAt).getTime() - new Date(x.earnedAt).getTime()).slice(0, 12)
+      .map((b) => ({ e: b, c: cat.get(b.id) || ({ id: b.id, family: "", familyName: "", name: b.name, tier: b.tier, rule: b.rule, hidden: false } as Cat) }));
+  }, [mine, data]);
+  const isNew = (id: string) => { const b = earned.get(id); return !!b && new Date(b.earnedAt).getTime() > Date.now() - 2 * DAY; };
   const families = useMemo(() => {
     const m = new Map<string, { name: string; list: Cat[] }>();
     for (const b of data?.catalog || []) {
@@ -66,6 +83,20 @@ export function BadgesPanel() {
               <div key={t} className="pb-tier" style={{ ["--tc" as any]: COLOR[t] }}><b>{n}<small>/{all}</small></b><span>{LABEL[t]}</span></div>
             ))}
           </div>
+          {recent.length > 0 && (
+            <section className="pb-new">
+              <div className="pb-fam-h"><span className="pb-new-h">JUST EARNED</span><small>last 7 days · newest first</small></div>
+              <div className="pb-new-row">
+                {recent.map(({ e, c }) => (
+                  <button key={e.id} type="button" className="pb-b pb-b-on pb-new-b" onClick={() => setOpen(c)}>
+                    <Medal b={c} size={56} earned />
+                    <span className="pb-b-name">{e.name}</span>
+                    <span className={"pb-when" + (isNew(e.id) ? " pb-when-new" : "")}>{whenLabel(e.earnedAt)}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
           <div className="pb-filter" role="tablist" aria-label="Show">
             {([["all", "ALL"], ["earned", "EARNED"], ["close", "ALMOST THERE"]] as const).map(([k, l]) => (
               <button key={k} type="button" role="tab" aria-selected={only === k} className={"pb-f" + (only === k ? " pb-on" : "")} onClick={() => setOnly(k)}>{l}</button>
@@ -80,7 +111,8 @@ export function BadgesPanel() {
                   const has = earned.has(b.id);
                   const p = data.toGo[b.id];
                   return (
-                    <button key={b.id} type="button" className={"pb-b" + (has ? " pb-b-on" : "")} onClick={() => setOpen(b)} aria-label={(has ? "" : "Locked: ") + b.name}>
+                    <button key={b.id} type="button" className={"pb-b" + (has ? " pb-b-on" : "") + (isNew(b.id) ? " pb-b-new" : "")} onClick={() => setOpen(b)} aria-label={(has ? "" : "Locked: ") + b.name}>
+{isNew(b.id) && <span className="pb-newtag">NEW</span>}
                       <Medal b={b} size={56} earned={has} />
                       <span className="pb-b-name">{b.name}</span>
                       {!has && p && p[0] > 0 && <span className="pb-bar" aria-hidden="true"><i style={{ width: Math.round((p[0] / p[1]) * 100) + "%" }} /></span>}
@@ -158,4 +190,12 @@ const CSS = `
 .pb-meta{font-size:12px!important;color:#b9ae96!important}
 .pb-prog{display:flex;flex-direction:column;align-items:center;gap:4px}.pb-prog small{font:700 12px ui-monospace,Menlo,monospace;color:#d9ceb2}
 .pb-close{margin-top:8px;height:44px;padding:0 28px;border-radius:999px;cursor:pointer;background:linear-gradient(135deg,#ef4444,#f97316);border:0;color:#fff;font:900 12px system-ui,sans-serif;letter-spacing:.15em}
+.pb-new{max-width:900px;margin:12px auto 0;padding:12px;border-radius:16px;background:rgba(0,0,0,.4);border:1px solid rgba(143,240,184,.45)}
+.pb-new-h{color:#8ff0b8!important}
+.pb-new-row{display:flex;gap:10px;overflow-x:auto;padding-bottom:4px}
+.pb-new-b{flex:0 0 84px}
+.pb-when{font:700 10px Inter,system-ui,sans-serif;color:#b9ae96}
+.pb-when-new{color:#8ff0b8}
+.pb-b-new{position:relative}
+.pb-newtag{position:absolute;top:-4px;right:calc(50% - 38px);z-index:1;padding:1px 5px;border-radius:6px;background:#8ff0b8;color:#0c0806;font:900 9px ui-monospace,Menlo,monospace;letter-spacing:.08em}
 `;
