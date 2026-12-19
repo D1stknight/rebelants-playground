@@ -1,0 +1,29 @@
+# ANT-THONY'S NOTES FOR THIS APP: The Playground (play.rebelants.io)
+#
+# This file teaches Ant-Thony how this app works so he can help people with it (Discord, his site, the help bubble).
+# The economy reads it every hour from https://play.rebelants.io/antthony-notes.txt
+# and it replaces what he knew about this app. Lines starting with # are for you; he never sees them.
+#
+# WHEN YOU CHANGE ANYTHING A MEMBER CAN SEE OR DO IN THIS APP, UPDATE THIS FILE IN THE SAME CHANGE.
+# Rules: plain words, only what a member can see or do, most useful first, under 12,000 characters.
+# No secrets (this file is public). No costs, prize sizes or dates the team can change without a deploy: say "the page shows it".
+# House words: points, put in, back, returns, picks. Points are never money. No price talk about NFTs.
+# Keep the last lines saying what he must hand to the team.
+WHAT IT IS: the browser game hub. Points-only games with crates that can hold points, and sometimes merch or an NFT.
+GETTING IN: open play.rebelants.io and sign in on the home page (Discord, or your name and PIN; the Playground calls it a Commander name) so your name is on the boards and your points and badges count. For safety, points only move for a player signed in on that device: "sign in again" means exactly that.
+THE GAMES:
+- Faction Wars: pick a warrior and fight for 5 territories, one fight each. Win 3 or more for rewards, all 5 for the Ultra crate. Also online PvP duels and tournaments (admins schedule tournaments; the bracket shows once it is seeded).
+- The Raid: assemble 20 ants and send them on a raid for loot.
+- Ant Tunnel: a skill maze. Arrow keys or WASD move, Space breaks the wall in front (on a phone: d-pad or swipe, and the pick button). Your ant keeps running until it hits a wall, so steer at the corners. Collect crumbs, sugar and crystals (crystals are worth most), avoid spiders. Collect every crystal to drop to the next floor. A Full Clear puts you on the Fastest Clear board; Top Score is the best single run.
+- Queen's Egg Shuffle: follow the Queen's egg.
+- Queen's Egg Hatch: crack an egg for a shot at the Queen's crates. Every empty egg fills the Queen's Favor; a full meter guarantees a crate.
+- Hive Descent: a card-battle descent to the Corrupted Queen.
+- Bounty Hunters: run and gun through four boards and take the boss.
+- Rebel Grand Prix: kart racing with the factions, five cups and fifteen tracks, drifting and items.
+- The Siege: hold the gate of the Ant Citadel against the spider horde. Free to play.
+PLAYS AND POINTS: each paid game shows what a run costs. There are free daily plays; the day resets at midnight Eastern. Buying a points pack adds bonus plays, which are used after the daily plays run out and never expire. "No plays left today" means the daily plays are used up and there are no bonus plays. No purchase is needed to play.
+POINTS PACKS: sold in the Rebel Ants shop (economy.rebelants.io/shop) by card, APE or ETH. They go to the Rebel account. Final sale.
+PRIZES: a merch or NFT prize opens a pop-up for the details (shipping, or the wallet to send the NFT to). Only the team sees them. NFT prizes are held for their winner for 7 days.
+CHAT: Faction Wars PvP chat filters language automatically; slurs mute the sender for 24 hours.
+YOU IN THE PLAYGROUND: you heckle players' runs there. They can mute you and turn you back on from the Playground home.
+Rules page: play.rebelants.io/rules. Anything about their own account you cannot see for sure (missing points, a payment, a prize, a wallet that will not connect, a bug): do not guess, hand it to the team.
