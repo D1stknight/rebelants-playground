@@ -101,7 +101,8 @@ export function buildMesas(c: Ctx) {
 type Mk = (geo: THREE.BufferGeometry, mat: THREE.Material, x: number, y: number, z: number, uvScale?: number) => THREE.Mesh;
 
 /** the citadel: curtain wall with batter, corbelled parapet and chunky merlons; a gatehouse with a pointed arch, doors and portcullis; round towers; the keep; a rampart terrace behind the wall-walk */
-export function buildCastle(c: Ctx, trebX: number) {
+/** opts (The Siege rebuilt): `low` = parapets you can see and fight over, and a gatehouse no higher than the wall; `gate` collects the doors */
+export function buildCastle(c: Ctx, trebX: number, opts: { low?: boolean; gate?: THREE.Object3D[] } = {}) {
   const { S, tex } = c;
   const stone = pbr(tex, "ashlar", { ns: 1.3 }), stone2 = pbr(tex, "ashlar2", { ns: 1.3 }), flag = pbr(tex, "flag", { ns: 0.9 }), wood = pbr(tex, "wood", { ns: 1 });
   const iron = new THREE.MeshStandardMaterial({ color: 0x2a2826, roughness: 0.45, metalness: 0.8 }); const dark = new THREE.MeshStandardMaterial({ color: 0x0c0906, roughness: 1 });
@@ -116,9 +117,9 @@ export function buildCastle(c: Ctx, trebX: number) {
   mk(new THREE.BoxGeometry(L, 0.32, 0.3), stone2, 0, 3.4, FZ - 0.15); mk(new THREE.BoxGeometry(L, 0.32, 0.3), stone2, 0, WT - 1.1, FZ - 0.15);   // string courses
   const corb: [number, number, number][] = []; for (let x = -L / 2 + 1; x < L / 2; x += 1.9) if (!skip(x)) corb.push([x, WT - 0.35, FZ - 0.18]);
   inst(new THREE.BoxGeometry(0.42, 0.55, 0.5), stone2, corb);
-  mk(new THREE.BoxGeometry(L, 1.0, 0.8), stone, 0, WT + 0.5, FZ + 0.12);                                     // parapet, overhanging the corbels
-  const mer: [number, number, number][] = [], cap: [number, number, number][] = []; for (let x = -L / 2 + 1; x < L / 2; x += 1.9) if (!skip(x)) { mer.push([x, WT + 1.62, FZ + 0.12]); cap.push([x, WT + 2.3, FZ + 0.12]); }
-  inst(new THREE.BoxGeometry(1.15, 1.25, 0.8), stone, mer); inst(new THREE.BoxGeometry(1.32, 0.16, 0.96), stone2, cap);
+  const ph = opts.low ? 0.72 : 1, mh = opts.low ? 0.62 : 1.25; mk(new THREE.BoxGeometry(L, ph, 0.8), stone, 0, WT + ph / 2, FZ + 0.12);                                     // parapet, overhanging the corbels
+  const mer: [number, number, number][] = [], cap: [number, number, number][] = []; for (let x = -L / 2 + 1; x < L / 2; x += 1.9) if (!skip(x)) { mer.push([x, WT + ph + mh / 2, FZ + 0.12]); cap.push([x, WT + ph + mh + 0.06, FZ + 0.12]); }
+  inst(new THREE.BoxGeometry(1.15, mh, 0.8), stone, mer); inst(new THREE.BoxGeometry(1.32, 0.16, 0.96), stone2, cap);
   mk(new THREE.BoxGeometry(L, 0.2, WTH - 0.7), flag, 0, WT + 0.1, WZ + 0.3);                                 // wall-walk flagstones
   // rampart terrace behind the wall-walk: one continuous deck you can walk and set a trebuchet on
   { const z0 = WZ + WTH / 2, D = 9.5; mk(new THREE.BoxGeometry(L, WT, D), stone2, 0, WT / 2, z0 + D / 2); mk(new THREE.BoxGeometry(L, 0.2, D), flag, 0, WT + 0.1, z0 + D / 2); mk(new THREE.BoxGeometry(L, 1.0, 0.5), stone, 0, WT + 0.5, z0 + D - 0.25);
@@ -129,7 +130,7 @@ export function buildCastle(c: Ctx, trebX: number) {
   for (const x of [-28, -9.5, 9.5, 28, -48, 48]) { const b = new THREE.Mesh(new THREE.PlaneGeometry(2.1, 4.2, 1, 8), bmat); b.position.set(x, WT - 2.6, FZ - 0.26); b.rotation.y = Math.PI; b.castShadow = true; S.add(b); const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.05, 2.5, 6), iron); rod.rotation.z = Math.PI / 2; rod.position.set(x, WT - 0.5, FZ - 0.3); S.add(rod); }
 
   // ── gatehouse
-  const GW = 10, GH = WT + 4.5;
+  const GW = 10, GH = opts.low ? WT + 0.1 : WT + 4.5;
   const archPath = (p: THREE.Path | THREE.Shape, w: number, sh: number, ah: number) => { const r = w; p.moveTo(-w / 2, 0); p.lineTo(-w / 2, sh); p.absarc(w / 2, sh, r, Math.PI, Math.PI - Math.acos(0.5), true); p.absarc(-w / 2, sh, r, Math.acos(0.5), 0, true); p.lineTo(w / 2, 0); p.lineTo(-w / 2, 0); void ah; };
   const facade = new THREE.Shape(); facade.moveTo(-GW / 2, 0); facade.lineTo(GW / 2, 0); facade.lineTo(GW / 2, GH); facade.lineTo(-GW / 2, GH); facade.lineTo(-GW / 2, 0);
   const hole = new THREE.Path(); archPath(hole, 4.6, 4.4, 0); facade.holes.push(hole);
@@ -139,26 +140,26 @@ export function buildCastle(c: Ctx, trebX: number) {
   mk(new THREE.BoxGeometry(GW, GH, 1.4), stone, 0, GH / 2, FZ + 0.7);                                          // gatehouse body (thin: the wall-walk passes behind it)
   mk(new THREE.BoxGeometry(4.8, 6.6, 1.6), dark, 0, 3.3, FZ + 1.0);                                          // passage darkness
   // doors: two leaves filling the arch, timber with iron straps and studs
-  const doorS = new THREE.Shape(); archPath(doorS, 4.5, 4.4, 0); const dg = new THREE.ExtrudeGeometry(doorS, { depth: 0.25, bevelEnabled: false }); mk(dg, wood, 0, 0, FZ + 0.2, 0.5);
-  for (const y of [1.1, 2.6, 4.1]) mk(new THREE.BoxGeometry(4.4, 0.2, 0.06), iron, 0, y, FZ + 0.17);
-  { const studs: [number, number, number][] = []; for (const y of [1.1, 2.6, 4.1]) for (let x = -2; x <= 2; x += 0.5) studs.push([x, y, FZ + 0.12]); const g = new THREE.SphereGeometry(0.07, 6, 4); const im = new THREE.InstancedMesh(g, iron, studs.length); const o = new THREE.Object3D(); studs.forEach(([x, y, z], i) => { o.position.set(x, y, z); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }); S.add(im); }
-  mk(new THREE.BoxGeometry(0.1, 5.8, 0.1), iron, 0, 2.9, FZ + 0.14);
+  const doorS = new THREE.Shape(); archPath(doorS, 4.5, 4.4, 0); const dg = new THREE.ExtrudeGeometry(doorS, { depth: 0.25, bevelEnabled: false }); const door = mk(dg, wood, 0, 0, FZ + 0.2, 0.5); opts.gate?.push(door);
+  for (const y of [1.1, 2.6, 4.1]) { const m = mk(new THREE.BoxGeometry(4.4, 0.2, 0.06), iron, 0, y, FZ + 0.17); opts.gate?.push(m); }
+  { const studs: [number, number, number][] = []; for (const y of [1.1, 2.6, 4.1]) for (let x = -2; x <= 2; x += 0.5) studs.push([x, y, FZ + 0.12]); const g = new THREE.SphereGeometry(0.07, 6, 4); const im = new THREE.InstancedMesh(g, iron, studs.length); const o = new THREE.Object3D(); studs.forEach(([x, y, z], i) => { o.position.set(x, y, z); o.updateMatrix(); im.setMatrixAt(i, o.matrix); }); S.add(im); opts.gate?.push(im); }
+  { const m = mk(new THREE.BoxGeometry(0.1, 5.8, 0.1), iron, 0, 2.9, FZ + 0.14); opts.gate?.push(m); }
   // raised portcullis teeth
   { const pg = new THREE.Group(); for (let x = -2.0; x <= 2.01; x += 0.5) { const b = new THREE.Mesh(new THREE.BoxGeometry(0.12, 2.2, 0.12), iron); b.position.set(x, 6.0, FZ - 0.2); pg.add(b); const t = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.35, 4), iron); t.rotation.x = Math.PI; t.position.set(x, 4.75, FZ - 0.2); pg.add(t); } S.add(mergeByMaterial(pg)); }
   mk(new THREE.BoxGeometry(4.3, 0.12, 0.12), iron, 0, 5.4, FZ - 0.2);
   // gatehouse top: corbels, parapet, merlons, corner turrets
   const gc: [number, number, number][] = []; for (let x = -GW / 2 + 0.5; x <= GW / 2 - 0.4; x += 1.1) gc.push([x, GH - 0.3, FZ - 1.1]); inst(new THREE.BoxGeometry(0.42, 0.6, 0.5), stone2, gc);
-  mk(new THREE.BoxGeometry(GW + 0.4, 1.0, 0.8), stone, 0, GH + 0.5, FZ - 0.9);
-  const gm: [number, number, number][] = []; for (let x = -GW / 2 + 0.8; x <= GW / 2 - 0.7; x += 1.9) gm.push([x, GH + 1.62, FZ - 0.9]); inst(new THREE.BoxGeometry(1.15, 1.25, 0.8), stone, gm);
+  mk(new THREE.BoxGeometry(GW + 0.4, ph, 0.8), stone, 0, GH + ph / 2, FZ - 0.9);
+  const gm: [number, number, number][] = []; for (let x = -GW / 2 + 0.8; x <= GW / 2 - 0.7; x += 1.9) gm.push([x, GH + ph + mh / 2, FZ - 0.9]); inst(new THREE.BoxGeometry(1.15, mh, 0.8), stone, gm);
   mk(new THREE.BoxGeometry(GW, 0.2, 2.4), flag, 0, GH + 0.1, FZ + 0.25);
   for (const sx of [-1, 1]) {
     const tx = sx * (GW / 2 + 0.2), tz = FZ - 0.9; const cone = new THREE.Mesh(new THREE.ConeGeometry(1.6, 2.4, 20, 1, true), stone2); cone.rotation.x = Math.PI; cone.position.set(tx, GH - 3.8, tz); S.add(cone);
-    const cy = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.55, 6.6, 20), pbr(tex, "ashlar", { repeat: [2.5, 1.7], ns: 1.3 })); cy.position.set(tx, GH + 0.7, tz); cy.castShadow = true; S.add(cy);
-    const tm: [number, number, number, number][] = []; for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; tm.push([tx + Math.cos(a) * 1.45, GH + 4.5, tz + Math.sin(a) * 1.45, -a]); } inst(new THREE.BoxGeometry(0.7, 0.9, 0.5), stone, tm);
-    const rf = new THREE.Mesh(new THREE.ConeGeometry(1.9, 3.4, 20), roof); rf.position.set(tx, GH + 6.6, tz); rf.castShadow = true; S.add(rf);
+    const cy = new THREE.Mesh(new THREE.CylinderGeometry(1.55, 1.55, 6.6, 20), pbr(tex, "ashlar", { repeat: [2.5, 1.7], ns: 1.3 })); cy.position.set(tx, GH + 0.7 - (opts.low ? 1.3 : 0), tz); cy.castShadow = true; S.add(cy);
+    const tm: [number, number, number, number][] = []; for (let i = 0; i < 8; i++) { const a = (i / 8) * Math.PI * 2; tm.push([tx + Math.cos(a) * 1.45, GH + (opts.low ? 3.2 : 4.5), tz + Math.sin(a) * 1.45, -a]); } inst(new THREE.BoxGeometry(0.7, 0.9, 0.5), stone, tm);
+    const rf = new THREE.Mesh(new THREE.ConeGeometry(1.9, 3.4, 20), roof); rf.position.set(tx, GH + (opts.low ? 5.3 : 6.6), tz); rf.castShadow = true; S.add(rf);
     c.torch(sx * 3.3, 4.8, FZ - 1.25, 1.2, true);
   }
-  { const b = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 5.2, 1, 8), bmat); b.position.set(0, GH - 3.6, FZ - 0.95); b.rotation.y = Math.PI; b.castShadow = true; S.add(b); }
+  { const b = new THREE.Mesh(new THREE.PlaneGeometry(2.8, 5.2, 1, 8), bmat); b.position.set(0, opts.low ? -40 : GH - 3.6, FZ - 0.95); b.rotation.y = Math.PI; b.castShadow = true; S.add(b); }
 
   // ── round towers
   for (const tx of [-15.5, 15.5, -42, 42]) {
