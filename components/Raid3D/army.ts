@@ -6,8 +6,8 @@ import { bake } from "../SiegeWar/grunts";
 import { NOISE } from "../SiegeWar/world";
 
 export const FPS = 24;
-export const CLIPS = { run: "sword_run", idle: "sword_idle", walk: "sword_walk", atk: "sword_down_slash", atk2: "sword_combo", block: "sword_block", hit: "sword_hit", die: "knockdown", cheer: "game_cheer", toss: "game_throw" };
-const LOOP = new Set(["run", "idle", "walk"]);
+export const CLIPS = { run: "sword_run", idle: "sword_idle", walk: "sword_walk", atk: "sword_down_slash", atk2: "sword_combo", block: "sword_block", hit: "sword_hit", die: "knockdown", cheer: "game_cheer", toss: "game_throw", up: "get_up", bow: "do_bow", nod: "nod_yes", no: "shake_no", look: "look_around", rally: "rallying", clap: "clapping", rest: "idle" };
+const LOOP = new Set(["run", "idle", "walk", "rest"]);
 const VS = `attribute vec4 aJ,aW,aA;uniform sampler2D tB;varying vec3 vO;varying vec4 vA;
 mat4 bm(float j,int r){int x=int(j+.5)*3;vec4 a=texelFetch(tB,ivec2(x,r),0),b=texelFetch(tB,ivec2(x+1,r),0),c=texelFetch(tB,ivec2(x+2,r),0);return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}
 mat4 sr(int r){return bm(aJ.x,r)*aW.x+bm(aJ.y,r)*aW.y+bm(aJ.z,r)*aW.z+bm(aJ.w,r)*aW.w;}
@@ -20,7 +20,7 @@ function patch(m, tex, tint, side) {
       .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nfloat dn=vn3(vO*9.+vA.w*31.);if(vA.z>0.&&dn<vA.z*1.1)discard;")
       .replace("#include <color_fragment>", "bool bl=vColor.r>.7&&vColor.g<.55&&vColor.b<.45&&vColor.g>.45*vColor.r;float lm=dot(vColor,vec3(.3,.6,.1));diffuseColor.rgb=bl?vec3(.42,.44,.48):mix(vColor*.95,(lm*1.4+.03)*mix(vec3(1.),uT*1.25+.12,.62),uM);")
       .replace("#include <emissivemap_fragment>", "if(vA.z>0.)totalEmissiveRadiance+=(uS*3.+vec3(1.4,.6,.2))*smoothstep(.12,0.,dn-vA.z*1.1);")
-      .replace("#include <opaque_fragment>", "float fr=pow(1.-max(dot(normalize(vViewPosition),normal),0.),3.);outgoingLight+=uS*fr*.4;\n#include <opaque_fragment>");
+      .replace("#include <opaque_fragment>", "#include <opaque_fragment>");
   };
   m.customProgramCacheKey = () => "army" + (m.isMeshDepthMaterial ? "d" : ""); return m;
 }

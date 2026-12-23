@@ -27,7 +27,7 @@ const GAMES = [
   { id:'descent',title:'HIVE DESCENT',        desc:'DESCEND THROUGH 10 FLOORS. FACE THE QUEEN. WIN OR DIE.', icon:'🐜',  path:'/descent',     color:'#ff3399', glow:'rgba(255,51,153,0.45)',badge:'ROGUELITE', bg:'rgba(255,51,153,0.08)' },
   { id:'bounty', title:'BOUNTY HUNTERS',      desc:'RUN. GUN. TAKE THE HEAD. FOUR BOARDS OF CORRUPTED HIVE, FOUR WANTED BOSSES.', icon:'🏹',  path:'/bounty',      color:'#a78bfa', glow:'rgba(167,139,250,0.45)', badge:'RUN & GUN', bg:'rgba(167,139,250,0.08)' },
   { id:'gp',     title:'REBEL GRAND PRIX',    desc:'KART RACING. FIVE CUPS, FIFTEEN TRACKS, EIGHT ANTS ON THE GRID. DRIFT. BOX. WASP.', icon:'🏁',  path:'/grand-prix',  color:'#ffd166', glow:'rgba(255,209,102,0.45)', badge:'KART RACING', bg:'rgba(255,209,102,0.08)' },
-  { id:'siege',  title:'THE SIEGE',           desc:'HOLD THE GATE. TWELVE WAVES OF THE SPIDER HORDE, ONE WALL, ELEVEN DEFENDERS. SEE YOU ON THE BATTLEMENTS.', icon:'🏰',  path:'/siege',       color:'#e8a04a', glow:'rgba(232,160,74,0.45)', badge:'SIEGE DEFENSE', bg:'rgba(232,160,74,0.08)' },
+  { id:'siege',  title:'THE SIEGE',           desc:'HOLD THE GATE. LAUNCH FROM THE WALL, THEN JUMP DOWN AND FIGHT WITH SWORD AND BOW. EIGHT WAVES AND A COLOSSUS.', icon:'🏰',  path:'/siege/war',       color:'#e8a04a', glow:'rgba(232,160,74,0.45)', badge:'SIEGE DEFENSE', bg:'rgba(232,160,74,0.08)' },
 ];
 
 const ECONOMY = [

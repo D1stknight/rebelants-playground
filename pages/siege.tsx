@@ -21,6 +21,7 @@ const SiegePage: NextPage = () => (
           <Link href="/" style={{ color: "#a29a88", textDecoration: "none", fontSize: 12, letterSpacing: "0.25em" }}>← REBEL ANTS</Link>
           <div style={{ fontSize: 11, letterSpacing: "0.3em", color: "#f0a63a", border: "1px solid rgba(240,166,58,0.35)", borderRadius: 999, padding: "4px 12px" }}>12 WAVES · THE BROOD MOTHER</div>
         </div>
+        <a href="/siege/war" style={{ display: "block", marginBottom: 10, padding: "12px 16px", borderRadius: 12, background: "#e8a04a", color: "#1a0f04", fontWeight: 800, textDecoration: "none" }}>The new Siege is here: launch from the wall, then jump down and fight. Play it</a>
         <SiegeView />
       </div>
     </div>

@@ -183,29 +183,29 @@ function Lights({ pal, playerColor, enemyColor, dir, stage }: { pal: ReturnType<
       <ambientLight ref={amb} color={pal.ambient} intensity={1.15} />
       <hemisphereLight args={[pal.key, "#05060a", 0.6]} />
       <directionalLight ref={key} position={[2.5, 4, 3]} intensity={1.9} color={pal.key} castShadow shadow-mapSize={[1024, 1024]} />
-      <directionalLight position={[-3, 2.5, 2]} intensity={0.9} color={pal.rim} />
-      <pointLight ref={pl} position={[-1.4, 1.6, 0.8]} intensity={2.2} distance={4} color={playerColor} />
-      <pointLight ref={el} position={[1.4, 1.6, 0.8]} intensity={2.2} distance={4} color={enemyColor} />
+      <directionalLight position={[-3, 2.5, 2]} intensity={1.1} color={mix(pal.rim, "#ffffff", 0.6)} />
+      <pointLight ref={pl} position={[-1.4, 1.6, 0.8]} intensity={1.5} distance={4} color={mix(playerColor, "#ffffff", 0.75)} />
+      <pointLight ref={el} position={[1.4, 1.6, 0.8]} intensity={1.5} distance={4} color={mix(enemyColor, "#ffffff", 0.75)} />
       <spotLight ref={spot} position={[0, 4.2, 1.2]} angle={0.5} penumbra={0.6} intensity={0} color="#fff3d6" distance={9} />
     </>
   );
 }
 
 
-/** a light behind each fighter that traces their outline — dark armour (Ronin, Wokou, Warrior) reads against the dark arena */
+/** a faint light behind each fighter, only enough to lift dark armour off the backdrop (Miguel: characters must not look like they glow) */
 function RimLights({ playerColor, enemyColor, dir }: { playerColor: string; enemyColor: string; dir: React.MutableRefObject<Director> }) {
   const a = useRef<SpotLight | null>(null), b = useRef<SpotLight | null>(null);
   const ta = useMemo(() => { const o = new Object3DCtor(); o.position.set(SIDE_X.player, 1.1, 0); return o; }, []);
   const tb = useMemo(() => { const o = new Object3DCtor(); o.position.set(SIDE_X.enemy, 1.1, 0); return o; }, []);
   useFrame(() => {
     for (const [l, t] of [[a.current, ta], [b.current, tb]] as const) { if (!l) continue; l.target = t; t.updateMatrixWorld(); }
-    const k = dir.current.ko ? 0.7 : 1; if (a.current) a.current.intensity = 26 * k; if (b.current) b.current.intensity = 26 * k;
+    const k = dir.current.ko ? 0.7 : 1; if (a.current) a.current.intensity = 6 * k; if (b.current) b.current.intensity = 6 * k;
   });
   return (
     <>
       <primitive object={ta} /><primitive object={tb} />
-      <spotLight ref={a} position={[SIDE_X.player - 0.6, 2.7, -2.6]} angle={0.55} penumbra={0.9} distance={9} decay={1.6} color={mix(playerColor, "#ffffff", 0.45)} intensity={26} />
-      <spotLight ref={b} position={[SIDE_X.enemy + 0.6, 2.7, -2.6]} angle={0.55} penumbra={0.9} distance={9} decay={1.6} color={mix(enemyColor, "#ffffff", 0.45)} intensity={26} />
+      <spotLight ref={a} position={[SIDE_X.player - 0.6, 2.7, -2.6]} angle={0.55} penumbra={0.9} distance={9} decay={1.6} color={mix(playerColor, "#ffffff", 0.7)} intensity={6} />
+      <spotLight ref={b} position={[SIDE_X.enemy + 0.6, 2.7, -2.6]} angle={0.55} penumbra={0.9} distance={9} decay={1.6} color={mix(enemyColor, "#ffffff", 0.7)} intensity={6} />
     </>
   );
 }
@@ -219,7 +219,7 @@ function ArenaPost({ dir, stage, on }: { dir: React.MutableRefObject<Director>; 
   if (!on) return null;
   return (
     <EffectComposer multisampling={0} frameBufferType={HalfFloatType} enableNormalPass={false}>
-      <Bloom mipmapBlur intensity={0.85} luminanceThreshold={1.05} luminanceSmoothing={0.25} radius={0.72} />
+      <Bloom mipmapBlur intensity={0.8} luminanceThreshold={1.35} luminanceSmoothing={0.25} radius={0.72} />
       <ChromaticAberration ref={ca as any} offset={off} radialModulation={false} modulationOffset={0} blendFunction={BlendFunction.NORMAL} />
       <Vignette offset={0.32} darkness={0.55} />
       <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />

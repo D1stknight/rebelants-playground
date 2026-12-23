@@ -19,7 +19,7 @@ export function dressFighter(root: THREE.Object3D, u: FighterUniforms, husk: boo
       s.fragmentShader = "varying vec3 vO;uniform float uD,uH,uK,uR;uniform vec3 uT;" + NOISE + s.fragmentShader
         .replace("#include <map_fragment>", "#include <map_fragment>\nfloat dn=vn3(vO*11.);if(uD>0.&&dn<uD*1.1)discard;if(uK>.5){float l=dot(diffuseColor.rgb,vec3(.3,.6,.1));diffuseColor.rgb=mix(vec3(l)*vec3(.62,.54,.56),diffuseColor.rgb*.3,.3);}if(uR>0.){float bl=smoothstep(.62-uR*.4,.75-uR*.3,vn3(vO*6.+3.));diffuseColor.rgb=mix(diffuseColor.rgb*vec3(.62,.42,.5),vec3(.035,.018,.03),bl*.9);}")
         .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\nif(uK>.5){totalEmissiveRadiance*=0.;float ck=abs(vn3(vO*vec3(13.,9.,13.))-.5);totalEmissiveRadiance+=uT*1.35*smoothstep(.024,0.,ck);}if(uR>0.){float cq=abs(vn3(vO*vec3(9.,7.,9.))-.5);totalEmissiveRadiance+=uT*(.7+uR*1.3)*smoothstep(.012+uR*.016,0.,cq);}if(uD>0.)totalEmissiveRadiance+=(uT*3.+vec3(1.5,.5,.1))*smoothstep(.12,0.,dn-uD*1.1);")
-        .replace("#include <opaque_fragment>", "float fr=pow(1.-max(dot(normalize(vViewPosition),normal),0.),3.2);outgoingLight+=fr*mix(vec3(.4,.46,.62),uT*.6,uK)*.7;outgoingLight+=uH*vec3(2.4,1.5,.9)*(.09+fr*1.1);\n#include <opaque_fragment>");
+        .replace("#include <opaque_fragment>", "float fr=pow(1.-max(dot(normalize(vViewPosition),normal),0.),3.2);outgoingLight+=fr*uT*.12*uK;outgoingLight+=uH*vec3(2.4,1.5,.9)*(.09+fr*1.1);\n#include <opaque_fragment>");
     };
     m.customProgramCacheKey = () => "uni" + (husk ? 1 : 0) + (rot ? "r" : "");
   });

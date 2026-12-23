@@ -49,7 +49,7 @@ export function buildWorld(scene,renderer,low,symbol){
   tower(-24,WALLZ+3,8,2,0,10.5); tower(24,WALLZ+3,8,2,0,10.5); tower(-56,WALLZ+4,9,3,0,10); tower(56,WALLZ+4,9,3,0,10);
   tower(0,WALLZ+44,26,5,6,8.5); tower(-34,WALLZ+36,13,4,2,7); tower(36,WALLZ+38,13,4,2,7);
   // gate
-  add(box(13,9.2,2.4),stoneMat(2.6,1.7),0,4.6,WALLZ-1.6); add(box(7,8,.6),woodM,0,4,WALLZ-3); for(let i=0;i<6;i++) add(box(7.1,.28,.16),ironM,0,.9+i*1.35,WALLZ-3.35); for(let i=-3;i<=3;i++) add(box(.12,8,.1),ironM,i,4,WALLZ-3.33);
+  add(box(13,9.2,2.4),stoneMat(2.6,1.7),0,4.6,WALLZ-1.6); const gate=[add(box(7,8,.6),woodM,0,4,WALLZ-3)]; for(let i=0;i<6;i++) gate.push(add(box(7.1,.28,.16),ironM,0,.9+i*1.35,WALLZ-3.35)); for(let i=-3;i<=3;i++) gate.push(add(box(.12,8,.1),ironM,i,4,WALLZ-3.33));
   // banners
   const banM=(tint)=>{const m=new THREE.MeshStandardMaterial({map:symbol,color:tint,side:THREE.DoubleSide,roughness:.9});m.onBeforeCompile=s=>{s.uniforms.t=U.t;s.vertexShader='uniform float t;\n'+s.vertexShader.replace('#include <begin_vertex>','vec3 transformed=position;float k=(1.-uv.y);transformed.z+=sin(t*2.6+uv.y*5.+position.x*2.+modelMatrix[3][0])*.28*k;transformed.x+=sin(t*1.7+uv.y*3.)*.12*k;')};return m};
   const bg=new THREE.PlaneGeometry(2.3,6,6,14), b1=banM(0xffffff); for(const x of [-14,-9.6,9.6,14,-34,34]) add(bg,b1,x,6.4,WALLZ-1.75,Math.PI,false);
@@ -74,6 +74,6 @@ export function buildWorld(scene,renderer,low,symbol){
   const war=new THREE.DirectionalLight(0xff6a24,1.25); war.position.set(.35,.2,-1); scene.add(war); scene.add(new THREE.HemisphereLight(0x46587f,0x2a150c,.85));
   const pts=[[0,4.5,WALLZ-6,26,30],[-15,2.2,-3,42,24],[17,2.6,-8,46,26],[-19,4,-13,70,34]].map(p=>{const l=new THREE.PointLight(0xff7a2c,p[3],p[4],1.7);l.position.set(p[0],p[1],p[2]);l.userData.b=p[3];scene.add(l);return l});
   scene.traverse(o=>{if(o.material?.isMeshStandardMaterial&&o!==ground)o.material.envMapIntensity=.62});
-  return {update(dt,focus){ U.t.value+=dt; U.flash.value*=Math.exp(-dt*7); moon.position.set(focus.x-16,focus.y+24,focus.z-26); moon.target.position.copy(focus); moon.intensity=2.0+U.flash.value*1.6; pts.forEach((l,i)=>l.intensity=l.userData.b*(.82+.22*Math.sin(U.t.value*(9+i*2.3)+i)+.12*Math.sin(U.t.value*23+i*4))) }} }
+  return {gate,rocks:rk,woodM,ironM,update(dt,focus){ U.t.value+=dt; U.flash.value*=Math.exp(-dt*7); moon.position.set(focus.x-16,focus.y+24,focus.z-26); moon.target.position.copy(focus); moon.intensity=2.0+U.flash.value*1.6; pts.forEach((l,i)=>l.intensity=l.userData.b*(.82+.22*Math.sin(U.t.value*(9+i*2.3)+i)+.12*Math.sin(U.t.value*23+i*4))) }} }
 export const WALLZ=13;
 export function groundY(x,z){ const r=Math.hypot(x,z+6), k=Math.min(1,Math.max(0,(r-16)/26)); return k*k*(1.3*Math.sin(x*.09+1)*Math.cos(z*.075)+.7*Math.sin(x*.21+z*.17))-(z>6?0:0) }

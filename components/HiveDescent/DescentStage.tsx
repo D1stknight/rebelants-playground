@@ -231,7 +231,7 @@ export default function DescentStage({ biome, player, enemies, targetId, impact,
         <ambientLight color={biome.ambientColor} intensity={1.0} />
         <hemisphereLight args={[biome.keyLightColor, biome.skyBottom, 0.6]} />
         <directionalLight position={[2, 4, 3]} intensity={2.6} color={biome.keyLightColor} castShadow shadow-mapSize={[1024, 1024]} />
-        <directionalLight position={[-3, 3, -4]} intensity={2.4} color={biome.particleColor} />
+        <directionalLight position={[-3, 3, -4]} intensity={1.1} color={biome.particleColor} />
         <pointLight position={[0.2, 2.0, -1.6]} intensity={3} distance={6} color={biome.particleColor} />
         <pointLight position={[0.2, 1.9, 2.0]} intensity={9} distance={5} color="#ffe9d0" />
         <Suspense fallback={null}><Tunnel biome={biome} /><Ground biome={biome} /><Crystals biome={biome} /></Suspense>
@@ -263,7 +263,7 @@ export default function DescentStage({ biome, player, enemies, targetId, impact,
         </Suspense>
         {fx.map((f) => <FxNode key={f.id} fx={f} />)}
         <EffectComposer multisampling={4} frameBufferType={HalfFloatType}>
-          <Bloom mipmapBlur intensity={0.7} luminanceThreshold={1.05} luminanceSmoothing={0.25} radius={0.7} />
+          <Bloom mipmapBlur intensity={0.7} luminanceThreshold={1.35} luminanceSmoothing={0.25} radius={0.7} />
           <Vignette offset={0.3} darkness={0.6} />
           <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
         </EffectComposer>

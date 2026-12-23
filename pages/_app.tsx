@@ -82,7 +82,7 @@ export default function App({ Component, pageProps }: AppProps) {
         </QueryClientProvider>
       </WagmiProvider>
       {/* Rebel Support: the same help bubble in every Rebel Ants app (served by the economy) */}
-      <Script src="https://economy.rebelants.io/support/bubble.js" data-app="playground" data-hide-paths="^/(admin|dev)" strategy="afterInteractive" />
+      <Script src="https://economy.rebelants.io/support/bubble.js" data-app="playground" data-hide-paths="^/(admin|dev|siege/war)" strategy="afterInteractive" />
     </>
   );
 }

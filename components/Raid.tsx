@@ -57,6 +57,7 @@ import { addWin } from "../lib/winsStore";
 import { ROLE_COST, SQUAD_SIZE, DEFAULT_ULTRA_CARRIERS, DEFAULT_ULTRA_RATIO, DEFAULT_RARE_CARRIERS, DEFAULT_RARE_RATIO, DEFAULT_COMMON_SURVIVORS, calcSquadCost, type AntRole, type AntSlot, type Rarity } from "../lib/raidRules";
 import BuyPointsModal from "./BuyPointsModal";
 import RaidBattle3D from "./Raid3D/RaidBattle3D";
+import CaptainPicker, { captainsFor, loadPicks, seats, type BattleCaptain, type CaptainPick } from "./Raid3D/CaptainPicker";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -108,7 +109,8 @@ function pickEnemyFaction(mine: string): string {
 
 // ── Role Picker ───────────────────────────────────────────────────────────────
 
-function RolePicker({ squad, onChange, disabled, carrierPct, lastSquad, onLastSquad, faction }: {
+function RolePicker({ squad, onChange, disabled, carrierPct, lastSquad, onLastSquad, faction, captains }: {
+  captains?: Record<number, string>;
   squad: AntRole[]; onChange: (n: AntRole[]) => void; disabled: boolean; carrierPct: number;
   lastSquad?: AntRole[] | null; onLastSquad?: (s: AntRole[]) => void;
   faction: import('../lib/factionConfig').FactionDef;
@@ -195,7 +197,7 @@ function RolePicker({ squad, onChange, disabled, carrierPct, lastSquad, onLastSq
           const imgSrc = faction.roles[role as AntRole]?.img;
           return (
             <button key={i} disabled={disabled}
-              title={`#${i+1} ${m.label} — click to remove`}
+              title={`#${i+1} ${m.label}${captains?.[i] ? `, ${captains[i]}` : ""} — click to remove`}
               onClick={() => { if (!disabled) { const n=[...squad]; n.splice(i,1); onChange(n); }}}
               style={{ width:40, height:52, borderRadius:10, padding:'4px 2px 3px', overflow:'hidden',
                 border: `1px solid ${fc.primary}66`,
@@ -212,6 +214,7 @@ function RolePicker({ squad, onChange, disabled, carrierPct, lastSquad, onLastSq
                 color: fc.text, textTransform:'uppercase', lineHeight:1, marginTop:0 }}>
                 {(faction.roles[role as AntRole]?.label || m.label).slice(0,4)}
               </div>
+              {captains?.[i] && <div title={captains[i]} style={{ position:'absolute', top:1, left:2, fontSize:11, lineHeight:1 }}>⭐</div>}
               <div style={{ position:'absolute', top:2, right:2, width:12, height:12, borderRadius:'50%',
                 background:'rgba(0,0,0,0.7)', color:'rgba(255,255,255,0.5)',
                 fontSize:7, display:'flex', alignItems:'center', justifyContent:'center' }}>
@@ -260,13 +263,15 @@ function RolePicker({ squad, onChange, disabled, carrierPct, lastSquad, onLastSq
 
 // ── Battle Scene ──────────────────────────────────────────────────────────────
 
-function BattleScene({ slots, revealedCount, phase, ultraCarriers, ultraRatio, faction }: {
-  slots: AntSlot[]; revealedCount: number; phase: Phase;
+function BattleScene({ slots, revealed, phase, ultraCarriers, ultraRatio, faction }: {
+  slots: AntSlot[]; revealed: number[]; phase: Phase;
   ultraCarriers: number; ultraRatio: number;
   faction?: any;
 }) {
-  const survivors = slots.slice(0, revealedCount).filter(s => s.survived).length;
-  const carriers  = slots.slice(0, revealedCount).filter(s => s.role === "carrier" && s.survived).length;
+  // the battle goes in waves, so the report fills in by ant, not left to right
+  const seen = new Set(revealed), revealedCount = seen.size, shown = slots.filter((_, i) => seen.has(i)), last = revealed[revealed.length - 1];
+  const survivors = shown.filter(s => s.survived).length;
+  const carriers  = shown.filter(s => s.role === "carrier" && s.survived).length;
 
   return (
     <div style={{
@@ -287,8 +292,8 @@ function BattleScene({ slots, revealedCount, phase, ultraCarriers, ultraRatio, f
       <div style={{ display: "flex", gap: 4, flexWrap: "wrap", position: "relative" }}>
         {slots.map((slot, i) => {
           const m = ROLE_META[slot.role];
-          const isRevealed = i < revealedCount;
-          const isActive   = i === revealedCount;
+          const isRevealed = seen.has(i);
+          const isActive   = i === last && phase === "battling";
           const survived   = slot.survived;
 
           return (
@@ -881,7 +886,9 @@ export default function Raid() {
   const { muted: raidMuted, toggleMute: toggleRaidMute, startMarch, stopMarch, sfx: raidSfx } = useRaidAudio();
   const [busy, setBusy]                   = useState(false);
   const [slots, setSlots]                 = useState<AntSlot[]>([]);
-  const [revealedCount, setRevealedCount] = useState(0);
+  const [revealed, setRevealed] = useState<number[]>([]); const revealedCount = revealed.length;
+  const [picks, setPicks] = useState<CaptainPick[]>([{ kind: "cast", role: "soldier" }]), [captains, setCaptains] = useState<BattleCaptain[]>([]);
+  useEffect(() => { setPicks(loadPicks()); }, []);
   const [rarity, setRarity]               = useState<Rarity>("none");
   const [prize, setPrize]                 = useState<Prize|null>(null);
   const [showResult, setShowResult]       = useState(false);
@@ -962,7 +969,7 @@ export default function Raid() {
   async function launchRaid() {
     if (busy||squad.length<SQUAD_SIZE||balance<cost) return;
     setBusy(true); setPhase("launching"); startMarch(); setRaidMsg("");
-    setSlots([]); setRevealedCount(0); setShowResult(false);
+    setSlots([]); setRevealed([]); setShowResult(false);
 
   if(typeof window!=="undefined"){try{localStorage.setItem(LAST_SQUAD_KEY,JSON.stringify(squad));setLastSquad([...squad]);}catch{}}
     const prof  = loadProfile();
@@ -979,13 +986,13 @@ export default function Raid() {
     await new Promise(r=>setTimeout(r,900));
 
     const battleSlots: AntSlot[] = out.slots;
-    setSlots(battleSlots); setPhase("battling");
+    setCaptains(captainsFor(picks, squad, factionId, faction.name)); setSlots(battleSlots); setPhase("battling");
 
     // ── Live battle: RaidBattleCanvas drives the reveal (onUnitResolved) and resolves this promise when the war is over
   setEnemyFactionId(pickEnemyFaction(factionId));
   await Promise.race([
     new Promise<void>(resolve => { battleDoneRef.current = resolve; }),
-    new Promise<void>(resolve => setTimeout(resolve, 75000)), // safety: never hang the raid (up to 14 s loading, then about 30 s of battle; longer if frames are slow)
+    new Promise<void>(resolve => setTimeout(resolve, 125000)), // safety: never hang the raid (up to 22 s loading, then about 48 s of battle; longer if frames are slow)
   ]);
   battleDoneRef.current = null;
   void REVEAL_MS;
@@ -1030,7 +1037,7 @@ export default function Raid() {
   function resetRaid() {
     stopMarch();
     setShowResult(false); setPhase("idle");
-    setSlots([]); setRevealedCount(0);
+    setSlots([]); setRevealed([]);
     setRarity("none"); setPrize(null);
   setPrizeObj(null); setPrizeNeedShipping(false); setPrizeShipMsg(""); setPrizeShipBusy(false); setPrizeClaimId(undefined);
   setPrizeShipForm({ name:"",email:"",phone:"",address1:"",address2:"",city:"",state:"",zip:"",country:"" });
@@ -1134,15 +1141,15 @@ export default function Raid() {
         <div style={{ marginBottom:16, padding:'12px 18px', borderRadius:14, background:'rgba(239,68,68,0.08)', border:'1px solid rgba(239,68,68,0.25)', display:'flex', alignItems:'center', gap:10 }}>
           <span style={{ fontSize:18 }}>⚠️</span>
           <div style={{ fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", fontSize:11, letterSpacing:'0.1em', textTransform:'uppercase', color:'rgba(255,180,180,0.85)' }}>
-            BRUTAL DIFFICULTY — Carriers only have {Math.round(Number(cfg?.raidCarrierSurvival ?? 25) * 100)}% survival chance. Send warriors to protect them.
+            BRUTAL DIFFICULTY — Carriers only have {Math.round(Number(cfg?.raidCarrierSurvival ?? 0.20) * (Number(cfg?.raidCarrierSurvival ?? 0.20) <= 1 ? 100 : 1))}% survival chance. Send warriors to protect them.
           </div>
         </div>
 
         {/* ── BATTLE SCENE ── */}
         {(phase==='battling'||phase==='revealed') && slots.length>0 && (
           <div style={{ marginBottom:16 }}>
-          <RaidBattle3D key={`${factionId}-${enemyFactionId}-${slots.length}`} slots={slots} faction={faction} enemy={FACTION_DATA[enemyFactionId] ?? FACTION_DATA['ronin']}
-            onUnitResolved={(i, s) => { setRevealedCount(i + 1); if (s) raidSfx.survive(); else raidSfx.die(); }}
+          <RaidBattle3D key={`${factionId}-${enemyFactionId}-${slots.length}`} slots={slots} captains={captains} faction={faction} enemy={FACTION_DATA[enemyFactionId] ?? FACTION_DATA['ronin']}
+            onUnitResolved={(i, s) => { setRevealed(v => (v.includes(i) ? v : [...v, i])); if (s) raidSfx.survive(); else raidSfx.die(); }}
             onComplete={() => { battleDoneRef.current?.(); }} />
           <div style={{ height:12 }} />
           <div style={{ marginBottom:16, borderRadius:20, overflow:'hidden',
@@ -1153,7 +1160,7 @@ export default function Raid() {
             <div style={{ fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", fontSize:11, fontWeight:900, letterSpacing:'0.25em', textTransform:'uppercase', color: faction.colors.text, marginBottom:14, filter:`drop-shadow(0 0 8px ${faction.colors.glow})` }}>
               ⚔️ BATTLE REPORT
             </div>
-            <BattleScene slots={slots} revealedCount={revealedCount} phase={phase}
+            <BattleScene slots={slots} revealed={revealed} phase={phase}
               ultraCarriers={ultraCarriersThreshold} ultraRatio={ultraRatioThreshold} faction={faction} />
           </div>
           </div>
@@ -1230,7 +1237,10 @@ export default function Raid() {
               disabled={isBattling}
               carrierPct={Math.round(Number(cfg?.raidCarrierSurvival ?? 0.20) * (Number(cfg?.raidCarrierSurvival ?? 0.20) <= 1 ? 100 : 1))}
               faction={faction}
+              captains={Object.fromEntries(seats(picks, squad).map((i, q) => [i, `${picks[q].kind === "cast" ? `${faction.name} champion` : `Rebel #${picks[q].token}`}${q === 0 ? " (captain)" : ""}`]))}
             />
+            <div style={{ height: 14 }} />
+            <CaptainPicker picks={picks} onChange={setPicks} squad={squad} faction={faction} disabled={isBattling} />
           </div>
         </div>
 
