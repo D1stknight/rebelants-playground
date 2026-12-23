@@ -251,8 +251,8 @@ const rank = (d: Dir, id: string, n: number, at: (i: number) => THREE.Vector3, l
 
 // ═════════ BUKE ══════════════════════════════════════════════════════════════
 const DRAWN: object = { hL: [0.08, 1.42, 0.62], eL: [1, -0.4, 0], wL: [0, 1, 0.1], hR: [-0.12, 1.45, -0.08], eR: [-1, 0.2, -0.5], wR: [0.04, 0, 1], uR: [0, 1, 0], hipYaw: -1.0, hdYaw: 0.95, spYaw: -0.15 }, LOOSED: object = { ...DRAWN, hR: [-0.35, 1.5, -0.35] };
-const draw = (d: Dir, rx: number, t = 0.7) => { const { c } = d; d.prop("arrow", "yumi"); c.sfx("bow_draw"); if (c.A.mo) c.clip(c.A, { n: "sword_combo2", from: 1.5, sp: 0.5, fade: 0.2 }, [k(t, { rx }, "io"), k(9, { rx })]); else c.act(c.A, [k(t * 0.4, { ...DRAWN, hR: [0.05, 1.42, 0.45], rx }, "io"), k(t, { ...DRAWN, rx }, "io"), k(12, { ...DRAWN, rx })]); };
-const loose = (d: Dir, rx: number) => { const { c } = d; c.sfx("bow_release"); d.prop(null); if (!c.A.mo) c.act(c.A, [k(0.05, { ...LOOSED, rx }, "snap"), k(12, { ...LOOSED, rx })]); };
+const draw = (d: Dir, rx: number, t = 0.7, lean = 0) => { const { c } = d; d.prop("arrow", "yumi"); c.sfx("bow_draw"); if (c.A.mo) d.aim(rx, t, lean); else c.act(c.A, [k(t * 0.4, { ...DRAWN, hR: [0.05, 1.42, 0.45], rx }, "io"), k(t, { ...DRAWN, rx }, "io"), k(12, { ...DRAWN, rx })]); };
+const loose = (d: Dir, rx: number) => { const { c } = d; c.sfx("bow_release"); d.prop(null); if (c.A.mo) d.shoot(rx); else c.act(c.A, [k(0.05, { ...LOOSED, rx }, "snap"), k(12, { ...LOOSED, rx })]); };
 { let burn: Burn = null;
   CLASSIC.push(film("buke-arrow", "Piercing Arrow", "buke", 8.8, [
     [0, (d) => { d.mood(0.9, 1.2); d.daze(); draw(d, -0.55, 0.9); d.cut([-0.5, 1.35, 1.9], [-1.1, 1.4, 0], 40); d.glide([-0.7, 1.4, 1.5], [-1.1, 1.45, 0], 36, 0.6); }],
@@ -264,15 +264,15 @@ const loose = (d: Dir, rx: number) => { const { c } = d; c.sfx("bow_release"); d
     [3.2, (d) => d.c.sfx("arrow_whiz")],
     [4.4, (d) => { const c = d.c, p = c.D.rig.part("CHEST"), dir = V(d.sx, 0, 0); d.reel(3, "CHEST", "blade", 0.28); c.sfx("arrow_hit"); c.sfx("explosion"); c.sfx("thunder"); c.flash("#fbffe0", 1.3); d.boom(2.4, 4.6); c.fx.beam(p, p.clone().addScaledVector(dir, 8), "#ffffff", 0.06, 0.7); for (let i = 0; i < 4; i++) c.S.later(i * 0.05, () => c.fx.ring(p.clone().addScaledVector(dir, 0.4 + i * 0.7), d.col, 1.0 + i * 0.6, 0.6, dir)); c.fx.tornado(() => d.d, d.col, 1.6, 3.4); shockwave(c.fx, d.d, 4.6, 1, d.col); d.freeze(); d.cut([-0.3, 0.7, 4.4], [0.7, 1.3, 0], 48); c.slow(0.3, 1.0); }],
     [5.0, (d) => { burn = d.burn(d.col, 1.4, "#ffffff"); d.c.sfx("dissolve"); }],
-    [6.2, (d) => { d.mood(0.4, 1); d.prop(null, null); d.cut([-1.7, 0.95, 2.6], [-0.4, 1.2, -0.1], 42); d.out("bow", -1.4, -0.3); }],
+    [6.2, (d) => { d.away(); d.mood(0.4, 1); d.prop(null, null); d.cut([-1.7, 0.95, 2.6], [-0.4, 1.2, -0.1], 42); d.out("bow", -1.4, -0.3); }],
     [6.8, (d) => { d.c.title("PIERCING ARROW"); d.c.end("vanish"); burn?.set(0); }],
   ], () => { burn?.set(0); }, E("buke")));
 }
 { let drop: () => void = () => {};
   CLASSIC.push(film("buke-rain", "Rain of a Hundred", "buke", 9.2, [
-    [0, (d) => { const c = d.c; d.mood(0.85, 1.2); d.daze(); draw(d, -0.3, 0.7); if (!c.A.mo) c.act(c.A, [k(0.6, { ...DRAWN, hL: [0.10, 1.85, 0.42], wL: [0, 0.75, 0.65], hR: [-0.08, 1.64, -0.08], wR: [0.04, 0.6, 0.8], hdPitch: -0.35, spPitch: -0.15, rx: -0.3 }, "io"), k(12, { ...DRAWN, hL: [0.10, 1.85, 0.42], wL: [0, 0.75, 0.65], hR: [-0.08, 1.64, -0.08], wR: [0.04, 0.6, 0.8], hdPitch: -0.35, spPitch: -0.15, rx: -0.3 })]); d.cut([-0.3, 0.5, 2.3], [-0.95, 1.4, 0], 44); d.glide([-0.2, 0.4, 2.9], [-0.9, 1.7, 0], 50); }],
+    [0, (d) => { const c = d.c; d.mood(0.85, 1.2); d.daze(); draw(d, -0.3, 0.7, -0.3); if (!c.A.mo) c.act(c.A, [k(0.6, { ...DRAWN, hL: [0.10, 1.85, 0.42], wL: [0, 0.75, 0.65], hR: [-0.08, 1.64, -0.08], wR: [0.04, 0.6, 0.8], hdPitch: -0.35, spPitch: -0.15, rx: -0.3 }, "io"), k(12, { ...DRAWN, hL: [0.10, 1.85, 0.42], wL: [0, 0.75, 0.65], hR: [-0.08, 1.64, -0.08], wR: [0.04, 0.6, 0.8], hdPitch: -0.35, spPitch: -0.15, rx: -0.3 })]); d.cut([-0.3, 0.5, 2.3], [-0.95, 1.4, 0], 44); d.glide([-0.2, 0.4, 2.9], [-0.9, 1.7, 0], 50); }],
     // one goes up
-    [0.95, (d) => { const c = d.c, a = c.A.center().add(V(0, 0.5, 0)); c.sfx("bow_release"); d.prop(null); swarm(c.fx, shaftGeo(), 1, "#f6ffd8", 0.8, (_i, t) => ({ p: a.clone().add(d.v(t * 1.2, t * 13, -t * 3)), dir: d.v(0.1, 1, -0.22), s: 0.9 }), 0.9); d.cut([0.0, 0.3, 4.4], [-0.2, 3.0, -1], 60); d.glide([0.1, 0.3, 4.6], [0, 4.4, -1.6], 64, 1.4); }],
+    [0.95, (d) => { const c = d.c, a = c.A.center().add(V(0, 0.5, 0)); c.sfx("bow_release"); d.prop(null); if (c.A.mo) d.shoot(-0.3, -0.3); swarm(c.fx, shaftGeo(), 1, "#f6ffd8", 0.8, (_i, t) => ({ p: a.clone().add(d.v(t * 1.2, t * 13, -t * 3)), dir: d.v(0.1, 1, -0.22), s: 0.9 }), 0.9); d.cut([0.0, 0.3, 4.4], [-0.2, 3.0, -1], 60); d.glide([0.1, 0.3, 4.6], [0, 4.4, -1.6], 64, 1.4); }],
     // and the sky answers
     [1.6, (d) => { const c = d.c, n = low(d) ? 60 : 130; d.boom(1.2, 1.2, "thunder"); c.sfx("wind"); c.S.mood.dark = 1; c.S.mood.wind = 2.4; const P = Array.from({ length: n }, (_, i) => ({ x: rnd(-1.9, 1.9), z: rnd(-1.6, 1.1), hx: rnd(-4.6, 4.6), hy: rnd(5.0, 7.4), hz: rnd(-5.5, -1), g: 1.35 + (i / n) * 2.0 })); swarm(c.fx, shaftGeo(), n, d.col, 5.4, (i, t) => { const q = P[i], hov = V(q.hx, q.hy + Math.sin(t * 2 + i) * 0.08, q.hz), hit = i % 4 === 0, to = hit ? c.D.rig.part(i % 8 ? "CHEST" : "BELLY").add(V(((i * 7) % 5 - 2) * 0.05, 0, 0)) : V(d.d.x + q.x, 0.15, q.z), dir = to.clone().sub(hov).normalize(); if (t < q.g) return { p: hov, dir: V(0, -1, 0).lerp(dir, smooth((t - 0.6) / 0.5)), s: 0.85 * smooth((t - (i % 30) * 0.012) / 0.3) }; const u = clamp((t - q.g) / 0.2), end = to.clone().addScaledVector(dir, hit ? -0.95 : -1.15); return { p: hov.lerp(end, u), dir, s: 0.85 * (t - q.g > (hit ? 0.45 : 1.6) ? clamp(1 - (t - q.g - (hit ? 0.45 : 1.6)) * 4) : 1) }; }, 0.75); }],
     [2.3, (d) => { d.cut([1.8, 1.4, 1.3], [-0.2, 4.6, -2.6], 58); d.glide([1.7, 1.35, 1.2], [0, 4.4, -2.8], 54, 0.5); }],
@@ -282,7 +282,7 @@ const loose = (d: Dir, rx: number) => { const { c } = d; c.sfx("bow_release"); d
     // the hundredth
     [5.35, (d) => { const c = d.c, x = d.d.x; swarm(c.fx, shaftGeo(), 1, "#f6ffd8", 2.9, (_i, t) => { const y = t < 0.8 ? 11 - 1.8 * smooth(t / 0.8) : Math.max(4.6, 9.2 - Math.pow((t - 0.8) / 0.15, 2) * 4.6); return { p: V(x, y, 0), dir: V(0, -1, 0.02), s: 3.0 * smooth(t / 0.4) * clamp((2.9 - t) * 2.5) }; }, 0.9); }],
     [6.3, (d) => { const c = d.c; d.slam(); c.sfx("explosion"); c.sfx("arrow_hit"); c.sfx("thunder"); c.flash("#fbffe0", 1.2); d.boom(2.4, 5); c.stop(0.22); d.crater(1.2, "#3e4632"); c.fx.tornado(() => d.d, d.col, 1.8, 4); pillar(c.fx, d.d, d.col, 0.45, 0.9, 12); d.cut([-0.5, 1.2, 4.8], [0.3, 1.2, 0], 48); c.slow(0.45, 0.8); }],
-    [7.0, (d) => { const c = d.c; drop(); c.end("dissolve", d.col); d.mood(0.4, 1); d.prop(null, null); }],
+    [7.0, (d) => { const c = d.c; drop(); d.away(); c.end("dissolve", d.col); d.mood(0.4, 1); d.prop(null, null); }],
     [7.35, (d) => { d.cut([-1.6, 0.95, 2.6], [-0.3, 1.2, -0.1], 42); d.out("nod"); d.c.title("RAIN OF A HUNDRED"); }],
   ], () => { drop(); }, E("buke")));
 }

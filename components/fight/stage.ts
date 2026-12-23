@@ -2,10 +2,11 @@
 // weapons, camera requests, the KO → "finish them" → finishing-move flow. Plain three.js; the r3f arena (and the
 // offline preview harness) just call update(dt) every frame and render.
 import * as THREE from "three";
-import { Mocap, UNI, UNI_ATTACKS, UNI_BRAWL, UNI_CAST, UNI_PUSH, UNI_TRICKS, type ClipRef, type UniKit } from "./mocap";
+import { Mocap, UNI, UNI_ATTACKS, UNI_BRAWL, UNI_CAST, UNI_PUSH, UNI_TRICKS, UNI_BOW, type ClipRef, type UniKit } from "./mocap";
 import { bolt } from "./mythic";
 import { OUTRO, outro } from "./mythicFinishers";
 import { castSecond } from "./powers";
+import { heldBow, type HeldBow } from "./heldBow";
 import { aura, castSpell, elementOf, strikeMark } from "./elements";
 import { Rig, basisQuat, setWorldQuat, type Pose, type ResolvedPose, type Vec3 } from "./rig";
 import { ACTIONS, ATTACKS, EASE, POSES, P, TRICKS, mirror, mirrorLimb, type ActionDef, type Ev, type Key, type Limb, type WeaponId } from "./moves";
@@ -304,7 +305,7 @@ export class FightStage {
     switch (anim) {
       case "attack": if (F.mo) { const pool = this.rand() < 0.42 ? UNI_ATTACKS : UNI_BRAWL; let a = pool[Math.floor(this.rand() * pool.length)]; if (a.name === this.lastMove[side]) a = pool[(pool.indexOf(a) + 1) % pool.length]; this.lastMove[side] = a.name; F.play(a); break; } F.play(ATTACKS[Math.floor(this.rand() * ATTACKS.length)]); break;
       case "magic": F.play(F.mo ? (this.rand() < 0.5 ? UNI_CAST : UNI_PUSH) : "cast"); break;
-      case "trick": if (F.mo) { F.play(UNI_TRICKS[Math.floor(this.rand() * UNI_TRICKS.length)]); break; } F.play(TRICKS[Math.floor(this.rand() * TRICKS.length)]); break;
+      case "trick": if (F.mo) { if (F.faction === "buke" && this.rand() < 0.7) { F.play(UNI_BOW); break; } F.play(UNI_TRICKS[Math.floor(this.rand() * UNI_TRICKS.length)]); break; } F.play(TRICKS[Math.floor(this.rand() * TRICKS.length)]); break;
       case "defend": F.play("block"); break;
       case "hit": { if (O?.offensive) return; if (F.offensive) return; F.play("hitLight"); break; }
       case "idle": if (!F.offensive && F.acting !== "block" && F.acting !== "blockHit" && !/^hit/.test(F.acting || "")) F.play("stance"); break;
@@ -322,6 +323,7 @@ export class FightStage {
     this.slow(0.35, 0.6);
     this.emit({ type: "ko", side });
   }
+  private bows: Partial<Record<Side, HeldBow>> = {};
   slow(scale: number, dur: number) { this.timeScale = scale; this.slowLeft = dur; }
   stop(sec: number) { this.hitstop = Math.max(this.hitstop, sec); }
 
@@ -412,6 +414,7 @@ export class FightStage {
       case "smoke": this.fx.smoke(F.center(), "#7d8496", 10, 0.5, true); break;
       case "charge": if (F.faction === "ronin" && F.mo) { const tip = () => F.blade()?.[1] ?? F.rig.hand("R"); this.later(0.12, () => { const top = tip().add(V(rndS() * 0.8, 6.5, -1.5)); bolt(this.fx, () => top, tip, { width: 0.05, life: 0.4, forks: 6 }); this.sfx("thunder", 0.7); this.sfx("zap"); this.mood.flash = 0.9; this.emit({ type: "shake", amount: 0.8 }); }); }
         this.sfx("magic_charge"); this.follow(this.glowAt(F.mo ? elementOf(F.faction).c : F.color, 0.5), () => (e.limb === "sw" ? F.blade()?.[1] ?? F.rig.hand("R") : F.gripAt("R").lerp(F.gripAt("L"), 0.5)), 0.45); break;
+      case "bow": { const b = this.bows[F.side]; if (e.on) { b?.drop(); this.sfx("bow_draw"); this.bows[F.side] = heldBow(this.fx, F, 1.15, () => F.acting === "uniBow", elementOf(F.faction).c); } else { b?.loose(); this.sfx("bow_release"); } break; }
       case "whoosh": break;
     }
   }

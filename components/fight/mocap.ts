@@ -124,6 +124,9 @@ export const UNI_TRICKS: ActionDef[] = [
     keys: [{ t: 0.12, p: { rx: 0 }, e: "out" }, { t: 0.13, p: { rx: 2.95, spin: Math.PI + YAW } }, { t: 0.74, p: { rx: 2.75, spin: Math.PI + YAW }, e: "io" }, { t: 0.92, p: { rx: 2.75, spin: Math.PI + YAW } }, { t: 0.93, p: "stance" }, { t: 1.1, p: "stance" }],
     ev: [[0.06, { k: "smoke" }], [0.1, { k: "vis", on: false }], [0.16, { k: "vis", on: true }], [0.17, { k: "smoke" }], [0.54, { k: "hit", limb: "sw", power: 2, at: "CHEST" }], [0.86, { k: "smoke" }], [0.9, { k: "vis", on: false }], [0.96, { k: "vis", on: true }], [0.97, { k: "smoke" }]] },
 ];
+/** the archer's own trick: draw, two arrows */
+export const UNI_BOW: ActionDef = { name: "uniBow", offensive: true, next: "stance", clip: { n: "bow_aim", from: 0.6, sp: 1.35, sword: false, fade: 0.1 }, keys: [{ t: 0.25, p: { rx: -0.35, spin: 0 }, e: "io" }, { t: 0.95, p: { rx: -0.35, spin: 0 } }, { t: 1.2, p: "stance", e: "io" }],
+  ev: [[0.02, { k: "bow", on: true }], [0.5, { k: "proj", what: "arrow", from: "hL", dur: 0.13, power: 1 }], [0.5, { k: "bow", on: false }], [0.5, { k: "clip", clip: { n: "bow_shoot", from: 0.02, sp: 1.3, sword: false, fade: 0.03 } }], [0.72, { k: "proj", what: "arrow", from: "hL", dur: 0.13, power: 2 }]] };
 const over = (n: string, clip: ClipRef, o: Partial<ActionDef> = {}): ActionDef => ({ ...ACTIONS[n], clip, ...o });
 /** the engine's own actions, as this kind of fighter performs them */
 export const UNI: Record<string, ActionDef> = {

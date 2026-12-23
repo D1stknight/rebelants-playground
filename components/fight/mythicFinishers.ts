@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import type { Finisher } from "./finishers";
 import type { FinCtx, Fighter } from "./stage";
+import { heldBow, type HeldBow } from "./heldBow";
 import { POSES, type Key, type WeaponId } from "./moves";
 import type { Pose } from "./rig";
 import { burnAway, crackFloor, heave, shockwave } from "./mythic";
@@ -21,6 +22,7 @@ export { k, RAISE, CUT, REST };
 export type Gesture = "bow" | "no" | "nod" | "look" | "cheer" | "sheathe" | "still";
 const CLIP: Record<Gesture, { n: string; from: number; sp: number; sword?: boolean; loop?: boolean }> = { bow: { n: "do_bow", from: 0.1, sp: 1, sword: false }, no: { n: "shake_no", from: 0, sp: 0.85, sword: false }, nod: { n: "nod_yes", from: 0, sp: 0.9, sword: false }, look: { n: "look_around", from: 0.4, sp: 1, sword: false }, cheer: { n: "game_cheer", from: 0.1, sp: 0.9, sword: false }, sheathe: { n: "sword_sheathe", from: 0, sp: 0.85, sword: true }, still: { n: "sword_idle", from: 0.2, sp: 0.6, loop: true, sword: true } };
 
+let held: HeldBow | null = null;
 /** one shoot: camera, light, and what the two fighters do, the same for recorded and keyed fighters */
 export class Dir {
   sx: number;
@@ -46,6 +48,10 @@ export class Dir {
   punches(rx = 0.5) { const { c } = this; if (c.A.mo) c.clip(c.A, { n: "punch_combo", from: 0.32, sp: 1.3, sword: false, fade: 0.05 }, [k(0, { rx }), k(1.2, { rx: rx + 0.05 }, "io")]); else c.act(c.A, [k(0.24, { ...S.jab, rx }, "snap"), k(0.42, { ...S.cross, rx: rx + 0.04 }, "snap"), k(0.62, { ...S.jab, rx: rx + 0.05 }, "snap"), k(0.80, { ...S.cross, rx: rx + 0.08 }, "snap"), k(1.2, { ...REST, rx }, "io"), k(12, { ...REST, rx })]); }
   /** he turns to us and closes with a gesture */
   out(g: Gesture, spin = -1.45, rx = -0.05) { const { c } = this, A = c.A; if (A.mo) { const q = CLIP[g]; c.clip(A, { ...q, fade: 0.3 }, [k(0.45, { rx, spin }, "io"), k(9, { rx, spin })]); } else { const b: PP = g === "bow" ? S.bow : g === "cheer" ? S.winFist : { ...REST }; c.act(A, [k(0.45, { ...REST, rx, spin }, "io"), k(1.0, { ...b, rx, spin }, "io"), k(2.2, { ...b, rx, spin }), k(2.8, { ...REST, rx, spin }, "io"), k(12, { ...REST, rx, spin })]); } }
+  /** the archers with recorded moves: bow in hand, drawn within `t` seconds (`lean` < 0 = he aims at the sky); then shoot() */
+  aim(rx = 0, t = 0.8, lean = 0) { const { c } = this, A = c.A, id = c.S.fin?.def.id || ""; held?.drop(); held = heldBow(c.fx, A, 14, () => this.on(id), this.col); c.clip(A, { n: "bow_aim", from: 0.55, sp: 0.62 / t, sword: false, fade: 0.18 }, [k(t, { rx, tumble: lean, spin: 0 }, "io")]); c.S.later(t, () => { if (this.on(id)) c.clip(A, { n: "bow_aim", from: 1.17, sp: 0.05, sword: false, fade: 0.05 }, [k(0, { rx, tumble: lean, spin: 0 })]); }); }
+  shoot(rx = 0, lean = 0) { held?.loose(); this.c.clip(this.c.A, { n: "bow_shoot", from: 0.02, sp: 0.9, sword: false, fade: 0.04 }, [k(0, { rx, tumble: lean, spin: 0 })]); }
+  away() { held?.drop(); held = null; }
   prop(R?: WeaponId | null, L?: WeaponId | null) { if (!this.c.A.mo) this.c.weapon(this.c.A, R, L); }
   // the loser
   daze() { const { c } = this; c.act(c.D, [k(0, S.dizzyA), k(0.8, S.dizzyB, "io"), k(1.6, S.dizzyA, "io")], undefined, true); }
@@ -249,8 +255,8 @@ MYTHIC.push(film("bushi-zero", "Absolute Zero", "bushi", 10, [
 // ── BUKE: a bow made of stars ────────────────────────────────────────────────
 { let drop: () => void = () => {}, pullK = 0, shot = false;
   MYTHIC.push(film("buke-bow", "Heaven's Bow", "buke", 9.8, [
-    [0, (d) => { pullK = 0; shot = false; const c = d.c; d.mood(1, 1.2); d.daze(); d.prop("arrow", "yumi"); c.sfx("bow_draw"); if (c.A.mo) d.raise(0, -0.7, 0.5); else c.act(c.A, [k(0.6, { hL: [0.10, 1.85, 0.42], eL: [1, -0.2, 0], wL: [0, 0.75, 0.65], hR: [-0.06, 1.62, 0.05], eR: [-1, 0.1, -0.5], wR: [0.04, 0.6, 0.8], uR: [0, 1, 0], hipYaw: -0.8, hdYaw: 0.7, hdPitch: -0.35, spPitch: -0.15 }, "io"), k(12, { hL: [0.10, 1.85, 0.42], eL: [1, -0.2, 0], wL: [0, 0.75, 0.65], hR: [-0.10, 1.66, -0.12], eR: [-1, 0.1, -0.5], wR: [0.04, 0.6, 0.8], uR: [0, 1, 0], hipYaw: -0.8, hdYaw: 0.7, hdPitch: -0.35, spPitch: -0.15 })]); d.cut([-0.3, 0.6, 2.2], [-0.78, 1.35, 0], 42); d.glide([-0.15, 0.45, 2.7], [-0.75, 1.55, 0], 46); }],
-    [0.95, (d) => { const c = d.c; c.sfx("bow_release"); d.prop(null); const from = c.A.gripAt("L").add(V(0, 0.3, 0)); lightArrow(c.fx, from, () => V(0.3 * d.sx, 8.5, -4.5), 0.55, 0.7, d.col, () => { c.sfx("thunder", 0.7); d.boom(1.6, 1.4); }); d.cut([-0.9, 0.35, 3.0], [-0.4, 2.7, -1.6], 58); }],
+    [0, (d) => { pullK = 0; shot = false; const c = d.c; d.mood(1, 1.2); d.daze(); d.prop("arrow", "yumi"); c.sfx("bow_draw"); if (c.A.mo) d.aim(0, 0.7, -0.3); else c.act(c.A, [k(0.6, { hL: [0.10, 1.85, 0.42], eL: [1, -0.2, 0], wL: [0, 0.75, 0.65], hR: [-0.06, 1.62, 0.05], eR: [-1, 0.1, -0.5], wR: [0.04, 0.6, 0.8], uR: [0, 1, 0], hipYaw: -0.8, hdYaw: 0.7, hdPitch: -0.35, spPitch: -0.15 }, "io"), k(12, { hL: [0.10, 1.85, 0.42], eL: [1, -0.2, 0], wL: [0, 0.75, 0.65], hR: [-0.10, 1.66, -0.12], eR: [-1, 0.1, -0.5], wR: [0.04, 0.6, 0.8], uR: [0, 1, 0], hipYaw: -0.8, hdYaw: 0.7, hdPitch: -0.35, spPitch: -0.15 })]); d.cut([-0.3, 0.6, 2.2], [-0.78, 1.35, 0], 42); d.glide([-0.15, 0.45, 2.7], [-0.75, 1.55, 0], 46); }],
+    [0.95, (d) => { const c = d.c; c.sfx("bow_release"); d.prop(null); if (c.A.mo) d.shoot(0, -0.3); const from = c.A.gripAt("L").add(V(0, 0.3, 0)); lightArrow(c.fx, from, () => V(0.3 * d.sx, 8.5, -4.5), 0.55, 0.7, d.col, () => { c.sfx("thunder", 0.7); d.boom(1.6, 1.4); }); d.cut([-0.9, 0.35, 3.0], [-0.4, 2.7, -1.6], 58); }],
     // the stars it woke
     [1.5, (d) => { const c = d.c; c.sfx("magic_charge"); d.cut([0.6, 0.35, 5.0], [-1.5, 2.5, -2.4], 58); d.glide([0.7, 0.4, 5.6], [-1.6, 2.5, -2.6], 60, 0.5); const P: THREE.Vector3[] = []; for (let i = 0; i < 13; i++) { const u = i / 12 * 2 - 1; P.push(d.v(-4.3 + (1 - u * u) * 1.2, 3.0 + u * 2.7, -3.4)); } P.forEach((p, i) => c.S.later(i * 0.055, () => { c.fx.sprite(p, "#ffffff", 0.5, 1.5, { tex: "star", grow: 0.2 }); c.fx.sprite(p, d.col, 0.8, 1.3, {}); if (i) c.fx.beam(P[i - 1], p, d.col, 0.014, 1.2 - i * 0.05); })); }],
     [2.25, (d) => { const c = d.c, p = d.v(-4.2, 3.0, -3.4); d.boom(1.2, 1.6, "gold"); c.sfx("bell", 0.6); heavenBow(c.fx, 4.9, (t) => ({ p, look: d.d.setY(1.2), s: 1.95 + 0.05 * Math.sin(t * 2), pull: shot ? Math.max(0, pullK * (1 - (t - 2.62) * 9)) : pullK, k: smooth(t / 0.7) * clamp((4.9 - t) * 1.3), arrow: !shot }), d.col); }],
@@ -261,7 +267,7 @@ MYTHIC.push(film("bushi-zero", "Absolute Zero", "bushi", 10, [
     // and the rest of the volley
     ...Array.from({ length: 12 }, (_, i): Step => [5.75 + i * 0.075, (d) => { const c = d.c; c.sfx("arrow_whiz", 0.4); lightArrow(c.fx, d.v(rnd(-3, 1.5), rnd(6, 8), rnd(-4.5, -1)), () => c.D.rig.part(i % 2 ? "CHEST" : "BELLY"), 0.2, 0.8, d.col, () => { c.fx.sparks(c.D.center(), d.col, 8, 4, 0.3); c.shake(0.5); }); }]),
     [6.75, (d) => { const c = d.c; drop(); c.D.rig.offset.set(0, 0, 0); c.end("shatter", d.col); d.boom(1.8, 3); c.fx.motes([d.d.setY(1.4)], d.col, "spirit", 60, 2.6); c.fx.ring(d.d.setY(1.4), d.col, 3, 0.6); c.slow(0.45, 0.6); }],
-    [7.4, (d) => { d.mood(0.45, 1.2); d.prop(null, null); d.cut([-1.5, 0.95, 2.7], [-0.1, 1.2, -0.1], 42); d.out("bow"); }],
+    [7.4, (d) => { d.away(); d.mood(0.45, 1.2); d.prop(null, null); d.cut([-1.5, 0.95, 2.7], [-0.1, 1.2, -0.1], 42); d.out("bow"); }],
     [8.1, (d) => { d.c.title("HEAVEN'S BOW"); }],
   ], (d) => { drop(); d.c.D.rig.offset.set(0, 0, 0); }));
 }

@@ -12,6 +12,7 @@ export type WeaponId = "katana" | "wakizashi" | "yari" | "naginata" | "bo" | "ka
 export type Limb = "hL" | "hR" | "fL" | "fR" | "wR" | "wL" | "sw" | "th";
 export type Ev =
   | { k: "hit"; limb: Limb; power: 1 | 2 | 3; at?: "HEAD" | "CHEST" | "BELLY" }
+  | { k: "bow"; on: boolean }
   | { k: "proj"; what: "orb" | "shuriken" | "kunai" | "arrow" | "wave"; from: Limb; dur: number; power: 1 | 2 | 3; n?: number; gap?: number; arc?: number }
   | { k: "weapon"; R?: WeaponId | null; L?: WeaponId | null }
   | { k: "clip"; clip: import("./mocap").ClipRef }          // the recorded part moves on to another clip (combos)
