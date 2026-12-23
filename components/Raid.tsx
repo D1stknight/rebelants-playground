@@ -56,7 +56,7 @@ function useRaidAudio() {
 import { addWin } from "../lib/winsStore";
 import { ROLE_COST, SQUAD_SIZE, DEFAULT_ULTRA_CARRIERS, DEFAULT_ULTRA_RATIO, DEFAULT_RARE_CARRIERS, DEFAULT_RARE_RATIO, DEFAULT_COMMON_SURVIVORS, calcSquadCost, type AntRole, type AntSlot, type Rarity } from "../lib/raidRules";
 import BuyPointsModal from "./BuyPointsModal";
-import RaidBattleCanvas from "./RaidBattleCanvas";
+import RaidBattle3D from "./Raid3D/RaidBattle3D";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -985,7 +985,7 @@ export default function Raid() {
   setEnemyFactionId(pickEnemyFaction(factionId));
   await Promise.race([
     new Promise<void>(resolve => { battleDoneRef.current = resolve; }),
-    new Promise<void>(resolve => setTimeout(resolve, 45000)), // safety: never hang the raid if the canvas fails
+    new Promise<void>(resolve => setTimeout(resolve, 75000)), // safety: never hang the raid (up to 14 s loading, then about 30 s of battle; longer if frames are slow)
   ]);
   battleDoneRef.current = null;
   void REVEAL_MS;
@@ -1069,6 +1069,8 @@ export default function Raid() {
     yamabushi:{ id:'yamabushi',name:'Yamabushi',colors:{ primary:'#14b8a6', secondary:'#134e4a', bg:'rgba(20,184,166,0.1)', glow:'rgba(20,184,166,0.45)', text:'#5eead4', gradient:'linear-gradient(135deg,#042f2e,#134e4a,#0f766e)' }, roles:{ scout:{img:'/factions/yamabushi/yamabushi_scout.PNG?v=2',label:'Scout'}, soldier:{img:'/factions/yamabushi/yamabushi_soldier.PNG?v=2',label:'Soldier'}, carrier:{img:'/factions/yamabushi/yamabushi_carrier.PNG?v=2',label:'Carrier'}, guard:{img:'/factions/yamabushi/yamabushi_guard.PNG?v=2',label:'Guard'}, bomber:{img:'/factions/yamabushi/yamabushi_bomber.PNG?v=2',label:'Bomber'} } },
   };
   const faction = FACTION_DATA[factionId] ?? FACTION_DATA['ashigaru'];
+  // fetch the 3D battle while the squad is being picked, so the raid starts without a wait
+  React.useEffect(() => { const t = setTimeout(() => { import("./Raid3D/battle").then((m: any) => m.preloadRaid(factionId)).catch(() => {}); }, 2500); return () => clearTimeout(t); }, [factionId]);
 
   // Expose current faction to BattleScene via window (client-only)
   if (typeof window !== 'undefined') {
@@ -1139,7 +1141,7 @@ export default function Raid() {
         {/* ── BATTLE SCENE ── */}
         {(phase==='battling'||phase==='revealed') && slots.length>0 && (
           <div style={{ marginBottom:16 }}>
-          <RaidBattleCanvas key={`${factionId}-${enemyFactionId}-${slots.length}`} slots={slots} faction={faction} enemy={FACTION_DATA[enemyFactionId] ?? FACTION_DATA['ronin']}
+          <RaidBattle3D key={`${factionId}-${enemyFactionId}-${slots.length}`} slots={slots} faction={faction} enemy={FACTION_DATA[enemyFactionId] ?? FACTION_DATA['ronin']}
             onUnitResolved={(i, s) => { setRevealedCount(i + 1); if (s) raidSfx.survive(); else raidSfx.die(); }}
             onComplete={() => { battleDoneRef.current?.(); }} />
           <div style={{ height:12 }} />

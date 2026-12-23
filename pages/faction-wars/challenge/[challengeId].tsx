@@ -530,6 +530,7 @@ function ActiveMatchView({
       <div ref={sceneRef} className={theySpelledMe ? "fw-spelled-me" : undefined}>
         <FactionWarsBattleScene
           state={battleSceneState}
+          arenaSeed={match.challengeId}
           actions={inertActions}
           enableHealing={false}
           showMovePicker={false}
@@ -810,6 +811,7 @@ function PendingCompletionView({ match, mePlayerId }: { match: PvpMatch; mePlaye
       </div>
       <FactionWarsBattleScene
         state={battleSceneState}
+        arenaSeed={match.challengeId}
         actions={inertActions}
         enableHealing={false}
         showMovePicker={false}
@@ -1049,6 +1051,7 @@ function CompletedMatchView({ match, mePlayerId, sfx, stopMusic }: { match: PvpM
       )}
       <FactionWarsBattleScene
         state={battleSceneState}
+        arenaSeed={match.challengeId}
         actions={inertActions}
         enableHealing={false}
         showMovePicker={false}

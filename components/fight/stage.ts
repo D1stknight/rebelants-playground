@@ -2,7 +2,12 @@
 // weapons, camera requests, the KO → "finish them" → finishing-move flow. Plain three.js; the r3f arena (and the
 // offline preview harness) just call update(dt) every frame and render.
 import * as THREE from "three";
-import { Rig, type Pose, type ResolvedPose, type Vec3 } from "./rig";
+import { Mocap, UNI, UNI_ATTACKS, UNI_BRAWL, UNI_CAST, UNI_PUSH, UNI_TRICKS, type ClipRef, type UniKit } from "./mocap";
+import { bolt } from "./mythic";
+import { OUTRO, outro } from "./mythicFinishers";
+import { castSecond } from "./powers";
+import { aura, castSpell, elementOf, strikeMark } from "./elements";
+import { Rig, basisQuat, setWorldQuat, type Pose, type ResolvedPose, type Vec3 } from "./rig";
 import { ACTIONS, ATTACKS, EASE, POSES, P, TRICKS, mirror, mirrorLimb, type ActionDef, type Ev, type Key, type Limb, type WeaponId } from "./moves";
 import { FxSystem } from "./fx";
 import { makeWeapon, placeWeapon, weaponTip } from "./weapons";
@@ -41,18 +46,20 @@ function frameQ(w: number[], u: number[]) {
 const poseOf = (p: Key["p"]): Pose => (typeof p === "string" ? POSES[p] || POSES.stance : P(p));
 function disposeTree(o: THREE.Object3D) { o.traverse((c: any) => { c.geometry?.dispose?.(); (Array.isArray(c.material) ? c.material : c.material ? [c.material] : []).forEach((m: any) => m.dispose?.()); }); }
 
+const rndS = () => Math.random() * 2 - 1;
 export class Fighter {
   rig: Rig; side: Side; faction: string; color: string; mirrored: boolean;
   act: { def: ActionDef; t: number; from: ResolvedPose | null; fired: Set<number>; started: number } | null = null;
   weapons: Partial<Record<"R" | "L", { id: WeaponId; obj: THREE.Group }>> = {};
   flash = 0; shake = 0; state: "fight" | "ko" | "finishing" | "done" = "fight";
-  look: "none" | "stone" | "gold" | "char" | "glow" = "none"; lookK = 0; lookColor = "#fff"; opacity = 1;
+  look: "none" | "stone" | "gold" | "char" | "glow" | "ice" = "none"; lookK = 0; lookColor = "#fff"; opacity = 1;
   extra = new THREE.Group();     // props that move with the fighter
   gloves: Record<"R" | "L", Glove>;
   poleK: Record<"R" | "L", number | null> = { R: null, L: null };
   audio = { prev: {} as Record<string, THREE.Vector3>, armed: {} as Record<string, boolean>, cd: {} as Record<string, number>, hipY: null as number | null, fallCd: 0 };
   lastPole: Record<"R" | "L", number> = { R: 0, L: 0 }; private lastPoleNext = 0;   // where a support hand holds a long shaft (smoothed)
-  constructor(rig: Rig, side: Side, faction: string, color: string, props: THREE.Object3D) {
+  mo: Mocap | null = null; kit: UniKit | null = null; stepK = 1; private swing: { stop: () => void } | null = null;
+  constructor(rig: Rig, side: Side, faction: string, color: string, props: THREE.Object3D, kit?: UniKit) {
     this.rig = rig; this.side = side; this.faction = faction; this.color = color; this.mirrored = side === "enemy";
     rig.root.add(this.extra);
     // Universe gloves: the sculpted hands shrink into the cuffs, five-finger gloves grip the weapons
@@ -61,8 +68,10 @@ export class Fighter {
     // sized like the model's own sculpted hands (wrist → middle fingertip ≈ .95 L), cuff as thick as its wrist
     const L = Math.min(0.31, Math.max(0.19, rig.cal.handLen / 0.95)); const cuffK = Math.min(1.2, Math.max(0.9, rig.cal.wristR / (0.16 * L)));
     this.gloves = { R: new Glove("R", L, gc, cc, cuffK), L: new Glove("L", L, gc, cc, cuffK) };
-    props.add(this.gloves.R.root, this.gloves.L.root, this.gloves.R.cuff, this.gloves.L.cuff);
-    rig.hideHands();
+    // a Universe fighter has real five-finger gloves: ours stay out of the scene and only do the grip arithmetic
+    if (kit) { for (const m of rig.mats) m.side = THREE.FrontSide; for (const m of rig.mats) if (m.emissiveMap) { m.emissiveMap = null; m.emissive.set(0); m.userData.base.emissive.set(0); } this.kit = kit; this.mo = new Mocap(rig, kit); rig.gloved = true; }
+    else props.add(this.gloves.R.root, this.gloves.L.root, this.gloves.R.cuff, this.gloves.L.cuff);
+    if (!kit) rig.hideHands();
     rig.strikeInset = (this.gloves.R.knuckles.x) * L;
   }
   disposeGloves(props: THREE.Object3D) { for (const g of [this.gloves.R, this.gloves.L]) { props.remove(g.root, g.cuff); g.dispose(); } }
@@ -71,13 +80,18 @@ export class Fighter {
   lastKeyT(d: ActionDef) { return d.keys[d.keys.length - 1].t; }
   get guarding() { const a = this.act; return !!a?.def.guard && a.t >= a.def.guard[0] && a.t <= a.def.guard[1]; }
   play(def: ActionDef | string, opts: { keepFrom?: boolean } = {}) {
-    const d = typeof def === "string" ? ACTIONS[def] : def; if (!d) return;
+    let d = typeof def === "string" ? ACTIONS[def] : def; if (!d) return; if (this.mo) d = UNI[d.name] || d;
     if (this.state === "fight" && !this.rig.visible) { this.rig.visible = true; this.rig.model.visible = true; } // a vanish cut short
-    this.act = { def: d, t: 0, from: this.rig.last, fired: new Set(), started: performance.now() };
+    this.act = { def: d, t: 0, from: this.rig.last, fired: new Set(), started: performance.now() }; this.startClip(d);
     void opts;
   }
-  limb(l: Limb): Limb { return this.mirrored ? mirrorLimb(l) : l; }
-  private pose(p: Key["p"]) { const q = poseOf(p); return this.rig.resolve(this.mirrored ? mirror(q) : q); }
+  /** recorded part of an action + how far this fighter has to step in for its blade to reach */
+  private startClip(d: ActionDef) {
+    const m = this.mo; if (!m) return; m.play(d.clip); this.stepK = 1;
+    if (d.step && this.rig.opp) { const o = this.rig.opp; const gap = Math.abs(o.root.position.x - this.rig.side * this.rig.baseX); this.stepK = Math.max(-0.15, Math.min(1.05, gap - m.reach(d.step.n, d.step.t, d.step.limb) - o.bodyR.chest + (d.step.limb && d.step.limb !== "sw" ? 0.12 : 0.3))); m.play(d.clip); }
+  }
+  limb(l: Limb): Limb { return this.mirrored && !this.mo ? mirrorLimb(l) : l; }
+  private pose(p: Key["p"]) { const q0 = poseOf(p); const q = this.act?.def.step && this.mo ? { ...q0, rx: q0.rx * this.stepK } : q0; return this.rig.resolve(this.mirrored ? mirror(q) : q); }
   /** advance; returns events that fired */
   update(dt: number): Ev[] {
     const out: Ev[] = []; const a = this.act; if (!a) return out;
@@ -85,7 +99,7 @@ export class Fighter {
     if (d.ev) d.ev.forEach(([t, e], i) => { if (!a.fired.has(i) && a.t >= t) { a.fired.add(i); out.push(e); } });
     if (a.t > end) {
       if (d.loop && end > 0) { a.t = a.t % end; a.fired.clear(); }
-      else if (d.next) { const nx = ACTIONS[d.next]; this.act = { def: nx, t: 0, from: this.sample(), fired: new Set(), started: performance.now() }; }
+      else if (d.next) { const nx = (this.mo && UNI[d.next]) || ACTIONS[d.next]; const from = this.sample(); this.startClip(nx); this.act = { def: nx, t: 0, from, fired: new Set(), started: performance.now() }; }
     }
     return out;
   }
@@ -190,10 +204,19 @@ export class Fighter {
       }
       pos.setXYZ(1, mid.x, mid.y, mid.z); pos.needsUpdate = true; str.geometry.computeBoundingSphere();
     }
+    if (this.mo) {   // the real gloves take the pose worked out above
+      for (const h of ["R", "L"] as const) {
+        const g = this.gloves[h], hb = R.b[h === "R" ? "RightHand" : "LeftHand"], q = g.root.quaternion; const X = V(1, 0, 0).applyQuaternion(q), Y = V(0, h === "L" ? -1 : 1, 0).applyQuaternion(q);
+        setWorldQuat(hb, basisQuat(R.handLocal[h].F, R.handLocal[h].T, X, Y)); this.mo.curl(h, done[h] ? 1 : Math.max(0.12, Math.min(1, P.fist)));
+      }
+      R.model.updateMatrixWorld(true); this.mo.layer();
+    }
     for (const g of [this.gloves.R, this.gloves.L]) { g.root.visible = vis; g.cuff.visible = vis; }
   }
   /** the business end of a hand: the weapon's tip, else the glove's knuckles */
   tip(h: "R" | "L") { const a = this.mirrored ? (h === "R" ? "L" : "R") : h; const w = this.weapons[a]; return w ? weaponTip(w.obj) : this.gloves[a].world(this.gloves[a].knuckles); }
+  /** the recorded sword: guard-side and tip points while it is out */
+  blade(): [THREE.Vector3, THREE.Vector3] | null { const m = this.mo; if (!m || !m.sword.visible) return null; return [m.midO.getWorldPosition(V()), m.tipO.getWorldPosition(V())]; }
   fistAt(actual: "R" | "L") { return this.gloves[actual].world(this.gloves[actual].knuckles); }
   gripAt(actual: "R" | "L") { return this.gloves[actual].world(this.gloves[actual].gripCenter); }
   /** world points spread over the body (for shards / particles) */
@@ -205,6 +228,20 @@ export class Fighter {
     return pts;
   }
   center() { return this.rig.part("CHEST"); }
+  /** a ribbon of light behind the recorded sword while it is attacking */
+  swordTrail(fx: FxSystem) {
+    const on = !!this.mo && this.offensive && !!this.act?.def.clip && this.act.def.clip.sword !== false && this.mo.sword.visible && this.rig.model.visible;
+    let last: [THREE.Vector3, THREE.Vector3] = [this.rig.hand("R"), this.rig.hand("R")];
+    if (on && !this.swing) this.swing = fx.trail(() => { const b = this.blade(); if (b) last = [b[0].lerp(b[1], 0.45), b[1]]; return last; }, this.color, 8);
+    if (!on && this.swing) { this.swing.stop(); this.swing = null; }
+  }
+}
+
+/** a crescent of light thrown off a blade */
+function bladeWave(color: string) {
+  const s = new THREE.Shape(); s.absarc(0, 0, 0.62, -1.2, 1.2, false); s.absarc(-0.35, 0, 0.815, 0.788, -0.788, true); s.closePath();
+  const g = new THREE.Group(), c = new THREE.Color(color).lerp(new THREE.Color("#ffffff"), 0.15).multiplyScalar(1.7);
+  const m = new THREE.Mesh(new THREE.ShapeGeometry(s, 24), new THREE.MeshBasicMaterial({ color: c, side: THREE.DoubleSide, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })); m.position.x = -0.5; g.add(m); return g;
 }
 
 export type StageEvent =
@@ -230,25 +267,30 @@ export class FightStage {
   f: Partial<Record<Side, Fighter>> = {};
   hitstop = 0; timeScale = 1; private slowLeft = 0;
   cam: CamShot | null = null;
+  /** what the place around the fighters should feel like (arenas.ts reads it): 0..1 darkness, a flash that dies by itself, wind */
+  private spell: Record<Side, boolean> = { player: false, enemy: true };   // each faction has two powers: they take turns
+  mood = { dark: 0, flash: 0, wind: 1, color: "#7cc8ff" };
   private listeners: ((e: StageEvent) => void)[] = [];
   private followers: { o: THREE.Object3D; fn: () => THREE.Vector3 | null; life: number }[] = [];
   fin: { side: Side; def: import("./finishers").Finisher; t: number; fired: Set<number>; resolve: () => void } | null = null;
   koSide: Side | null = null;
   rand = Math.random;
+  private lastMove: Partial<Record<Side, string>> = {};
 
   constructor() { this.group.add(this.fx.group); this.group.add(this.props); this.fx.snd = (n, v) => this.sfx(n, v); }
   on(fn: (e: StageEvent) => void) { this.listeners.push(fn); return () => { this.listeners = this.listeners.filter((x) => x !== fn); }; }
   emit(e: StageEvent) { for (const l of this.listeners) l(e); }
   other(s: Side): Side { return s === "player" ? "enemy" : "player"; }
 
-  setFighter(side: Side, model: THREE.Object3D, faction: string, color: string, baseX = 0.78) {
+  setFighter(side: Side, model: THREE.Object3D, faction: string, color: string, baseX = 0.78, kit?: UniKit) {
     const old = this.f[side];
-    if (old) { this.group.remove(old.rig.root); for (const w of Object.values(old.weapons)) if (w) { this.props.remove(w.obj); disposeTree(w.obj); } old.rig.mats.forEach((m) => m.dispose()); old.disposeGloves(this.props); }
+    if (old) { this.group.remove(old.rig.root); for (const w of Object.values(old.weapons)) if (w) { this.props.remove(w.obj); disposeTree(w.obj); } old.rig.mats.forEach((m) => m.dispose()); old.disposeGloves(this.props); old.mo?.dispose(); }
     const rig = new Rig(model, side === "player" ? -1 : 1, baseX);
-    const fi = new Fighter(rig, side, faction, color, this.props); this.f[side] = fi; this.group.add(rig.root);
+    const fi = new Fighter(rig, side, faction, color, this.props, kit); this.f[side] = fi; this.group.add(rig.root);
     const o = this.f[this.other(side)]; if (o) { rig.opp = o.rig; o.rig.opp = rig; }
     fi.play("stance"); fi.act!.t = this.rand() * 0.6; fi.act!.from = null;
-    this.koSide = null; this.fin = null; this.cam = null; this.timeScale = 1; this.hitstop = 0;
+    if (fi.mo) fi.mo.onSword = () => { const m = fi.mo!; const a = m.midO.getWorldPosition(V()), b = m.tipO.getWorldPosition(V()), g = a.clone().lerp(b, -0.6); for (let i = 0; i < 9; i++) this.fx.sprite(g.clone().lerp(b, i / 8), elementOf(faction).c, 0.13, 0.22, { grow: 0.6 }); };
+    this.koSide = null; this.fin = null; this.cam = null; this.timeScale = 1; this.hitstop = 0; this.mood.dark = 0; this.mood.wind = 1;
     this.fx.clear(); this.timers = []; for (const f of this.followers) this.props.remove(f.o); this.followers = []; // new match-up: no leftovers
     if (o) { o.state = "fight"; o.opacity = 1; o.rig.offset.set(0, 0, 0); o.rig.offsetSpin = 0; o.rig.visible = true; o.rig.setOpacity(1); o.rig.model.visible = true; o.rig.tint("none"); o.look = "none"; if (o.act?.def.name !== "stance") o.play("stance"); for (const h of ["R", "L"] as const) o.setWeapon(h, null, this.props); }
     return fi;
@@ -260,9 +302,9 @@ export class FightStage {
     if (F.state !== "fight") return;                             // KO'd / finishing: the game's win/lose/idle no longer drive it
     if (this.koSide && anim !== "win") return;
     switch (anim) {
-      case "attack": F.play(ATTACKS[Math.floor(this.rand() * ATTACKS.length)]); break;
-      case "magic": F.play("cast"); break;
-      case "trick": F.play(TRICKS[Math.floor(this.rand() * TRICKS.length)]); break;
+      case "attack": if (F.mo) { const pool = this.rand() < 0.42 ? UNI_ATTACKS : UNI_BRAWL; let a = pool[Math.floor(this.rand() * pool.length)]; if (a.name === this.lastMove[side]) a = pool[(pool.indexOf(a) + 1) % pool.length]; this.lastMove[side] = a.name; F.play(a); break; } F.play(ATTACKS[Math.floor(this.rand() * ATTACKS.length)]); break;
+      case "magic": F.play(F.mo ? (this.rand() < 0.5 ? UNI_CAST : UNI_PUSH) : "cast"); break;
+      case "trick": if (F.mo) { F.play(UNI_TRICKS[Math.floor(this.rand() * UNI_TRICKS.length)]); break; } F.play(TRICKS[Math.floor(this.rand() * TRICKS.length)]); break;
       case "defend": F.play("block"); break;
       case "hit": { if (O?.offensive) return; if (F.offensive) return; F.play("hitLight"); break; }
       case "idle": if (!F.offensive && F.acting !== "block" && F.acting !== "blockHit" && !/^hit/.test(F.acting || "")) F.play("stance"); break;
@@ -286,8 +328,10 @@ export class FightStage {
   // ── contacts ───────────────────────────────────────────────────────────────
   limbPos(F: Fighter, l: Limb): THREE.Vector3 {
     const m = F.limb(l);
+    if (m === "sw") { const b = F.blade(), O = this.f[this.other(F.side)]; if (!b) return F.rig.hand("R"); if (!O) return b[1]; const c = O.rig.part("CHEST"); return new THREE.Line3(b[0], b[1]).closestPointToPoint(c, true, V()).lerp(c, 0.5); }
+    if (m === "th") return F.rig.hand("R");
     if (m === "wR" || m === "wL") { const a = m === "wR" ? "R" : "L"; const w = F.weapons[a]; return w ? weaponTip(w.obj) : F.fistAt(a); }
-    return m[0] === "h" ? F.fistAt(m[1] as "L" | "R") : F.rig.foot(m[1] as "L" | "R");
+    return m[0] === "h" ? (F.mo ? F.rig.hand(m[1] as "L" | "R") : F.fistAt(m[1] as "L" | "R")) : F.rig.foot(m[1] as "L" | "R");
   }
   sfx(name: string, vol = 1) { this.emit({ type: "sfx", name, vol }); }
   /** the sound of a blow, by what landed it */
@@ -308,6 +352,7 @@ export class FightStage {
   /** what is in the hand that struck (or the foot) */
   kindOf(F: Fighter, limb?: string): HitKind {
     if (limb && (limb[0] === "f" || limb === "fR" || limb === "fL")) return "foot";
+    if (limb === "sw" || limb === "hw") return "blade";
     const h = limb ? (limb[1] as "R" | "L") : F.mirrored ? "L" : "R";
     const w = F.weapons[h] || (limb ? undefined : F.weapons[h === "R" ? "L" : "R"]); const id = w?.id as string | undefined;
     if (!id) return "fist"; if (BLADES.has(id)) return "blade"; if (HEAVY.has(id)) return "blunt"; return "fist";
@@ -323,12 +368,13 @@ export class FightStage {
       this.emit({ type: "impact", target: D.side, blocked: true, power }); this.emit({ type: "shake", amount: 0.4 }); return;
     }
     this.hitSound(kind, power, false);
-    this.fx.impact(pos, opts.color || A.color, power, false, kind === "magic"); D.flash = 0.1 + power * 0.03; D.shake = 0.02 + power * 0.012;
+    this.fx.impact(pos, opts.color || elementOf(A.faction).c, power, false, kind === "magic"); D.flash = 0.1 + power * 0.03; D.shake = 0.02 + power * 0.012;
     this.stop([0, 0.05, 0.08, 0.13][power]);
     if (!opts.noReact && D.state === "fight") {
       const trading = D.offensive && D.act && D.act.t < 0.35;
       if (!trading) D.play(part === "CHEST" || part === "BELLY" ? "hitBody" : power >= 2 ? "hitHeavy" : "hitLight");
     }
+    if (A.state === "fight" || kind === "magic") { strikeMark(this, A, D, pos, power, kind === "magic"); if (power >= 3 || kind === "magic") this.sfx(elementOf(A.faction).sound, 0.5); }
     this.emit({ type: "impact", target: D.side, blocked: false, power, gap: +at.distanceTo(target).toFixed(3) });
     this.emit({ type: "shake", amount: 0.4 + power * 0.35 });
   }
@@ -339,18 +385,20 @@ export class FightStage {
       case "hit": if (O) { const m = F.limb(e.limb); this.contact(F.side, this.limbPos(F, e.limb), e.power, e.at || "HEAD", { kind: m === "wR" || m === "wL" ? this.kindOf(F, "h" + m[1]) : this.kindOf(F, m) }); } break;
       case "proj": {
         if (!O) break; const n = e.n || 1;
+        if ((e.what === "wave" && F.mo) || e.what === "orb") { this.spell[F.side] = !this.spell[F.side]; (this.spell[F.side] ? castSpell : castSecond)(this, F, O, this.limbPos(F, e.from), (at, part) => this.contact(F.side, at, e.power, part, { kind: "magic" })); break; }
         for (let i = 0; i < n; i++) {
           const fire = () => {
             const from = this.limbPos(F, e.from);
-            const what = e.what; const obj = makeWeapon(what === "orb" ? "orb" : what, F.color);
-            const part = what === "orb" ? "CHEST" : i % 2 ? "CHEST" : "HEAD";
+            const what = e.what; const obj = what === "wave" ? bladeWave(F.color) : makeWeapon(what, F.color);
+            const part = what === "orb" || what === "wave" ? "CHEST" : i % 2 ? "CHEST" : "HEAD";
             const to = () => O.rig.part(part as any);
             this.fx.projectile(obj, from, to, e.dur, {
-              arc: e.arc || 0, spin: what === "shuriken" ? V(0, 0, 40) : undefined, face: what !== "shuriken" && what !== "orb",
-              trail: what === "orb" ? F.color : what === "shuriken" ? "#cfe8ff" : undefined,
-              arrive: () => this.contact(F.side, to(), (i === n - 1 ? e.power : 1) as 1 | 2 | 3, part as any, { color: F.color, kind: what === "orb" ? "magic" : "star" }),
+              arc: e.arc || 0, spin: what === "shuriken" ? V(0, 0, 40) : undefined, face: what !== "shuriken" && what !== "orb" && what !== "wave",
+              trail: what === "orb" || what === "wave" ? F.color : what === "shuriken" ? "#cfe8ff" : undefined,
+              arrive: () => this.contact(F.side, to(), (i === n - 1 ? e.power : 1) as 1 | 2 | 3, part as any, { color: F.color, kind: what === "orb" || what === "wave" ? "magic" : "star" }),
               silentHit: true,
             });
+            if (what === "wave") obj.rotation.y = F.side === "player" ? 0 : Math.PI;
             if (what === "orb") { obj.scale.setScalar(1.2); }
             if (what === "shuriken") { obj.lookAt(this.fx.camera ? this.fx.camera.position : V(0, 1, 5)); }
           };
@@ -359,9 +407,11 @@ export class FightStage {
         break;
       }
       case "weapon": if (e.R !== undefined) F.setWeapon("R", e.R, this.props); if (e.L !== undefined) F.setWeapon("L", e.L, this.props); break;
+      case "clip": F.mo?.play(e.clip); break;
       case "vis": if (!e.on && F.rig.model.visible) this.sfx("vanish", 0.8); F.rig.model.visible = e.on; F.rig.visible = e.on; break;
       case "smoke": this.fx.smoke(F.center(), "#7d8496", 10, 0.5, true); break;
-      case "charge": this.sfx("magic_charge"); this.follow(this.glowAt(F.color, 0.5), () => F.gripAt("R").lerp(F.gripAt("L"), 0.5), 0.45); break;
+      case "charge": if (F.faction === "ronin" && F.mo) { const tip = () => F.blade()?.[1] ?? F.rig.hand("R"); this.later(0.12, () => { const top = tip().add(V(rndS() * 0.8, 6.5, -1.5)); bolt(this.fx, () => top, tip, { width: 0.05, life: 0.4, forks: 6 }); this.sfx("thunder", 0.7); this.sfx("zap"); this.mood.flash = 0.9; this.emit({ type: "shake", amount: 0.8 }); }); }
+        this.sfx("magic_charge"); this.follow(this.glowAt(F.mo ? elementOf(F.faction).c : F.color, 0.5), () => (e.limb === "sw" ? F.blade()?.[1] ?? F.rig.hand("R") : F.gripAt("R").lerp(F.gripAt("L"), 0.5)), 0.45); break;
       case "whoosh": break;
     }
   }
@@ -372,9 +422,10 @@ export class FightStage {
     const swinging = (F.state === "finishing" || F.offensive) && Math.abs(R.last?.tumble ?? 0) < 0.4 && R.offset.y < 0.1;
     const pts: [string, THREE.Vector3, number, string][] = [];
     for (const h of ["R", "L"] as const) {
-      const w = F.weapons[h]; const id = w?.id as string | undefined;
+      const w = F.weapons[h]; const id = w?.id as string | undefined; const sb = h === "R" ? F.blade() : null;
+      if (sb) pts.push(["wS", sb[1], 6.5, "swing_blade"]);
       if (id && (BLADES.has(id) || HEAVY.has(id) || id === "tessen")) pts.push(["w" + h, weaponTip(w!.obj), 6.5, SWISH.has(id) ? "swing_blade" : id === "tessen" ? "swing_punch" : "swing_heavy"]);
-      else if (!id && !F.weapons.R && !F.weapons.L) pts.push(["h" + h, F.fistAt(h), 4.2, "swing_punch"]);   // a hand helping hold a weapon doesn't swish on its own
+      else if (!id && !F.blade() && !F.weapons.R && !F.weapons.L) pts.push(["h" + h, F.fistAt(h), 4.2, "swing_punch"]);   // a hand helping hold a weapon doesn't swish on its own
       pts.push(["f" + h, R.foot(h), 5.2, "swing_kick"]);
     }
     // speed relative to the hips: a dash or a teleport moves the whole body, it isn't a swing
@@ -407,7 +458,7 @@ export class FightStage {
   update(dtReal: number) {
     const dt = Math.min(0.05, dtReal);
     if (this.slowLeft > 0) { this.slowLeft -= dt; if (this.slowLeft <= 0) this.timeScale = 1; }
-    let sim = dt * this.timeScale;
+    let sim = dt * this.timeScale; this.mood.flash *= Math.exp(-dt * 7);
     if (this.hitstop > 0) { this.hitstop -= dt; sim = 0; }
     if (sim > 0) for (let i = this.timers.length - 1; i >= 0; i--) { const tm = this.timers[i]; tm.t -= sim; if (tm.t <= 0) { this.timers.splice(i, 1); tm.fn(); } }
     for (const s of ["player", "enemy"] as Side[]) {
@@ -419,8 +470,11 @@ export class FightStage {
     for (const s of ["player", "enemy"] as Side[]) {
       const F = this.f[s]; if (!F) continue;
       const pose = F.sample();
+      F.mo?.step(sim);
       F.rig.apply(pose, this.hitstop > 0 ? F.shake : 0, sim);
       F.placeHands();
+      F.swordTrail(this.fx);
+      if (sim > 0 && F.mo && F.offensive && F.rig.model.visible) { const el = 0.55; if (F.act?.def.clip?.sword === false && !F.mo.sword.visible) for (const h of ["R", "L"] as const) { aura(this, F, F.rig.hand(h), el); aura(this, F, F.rig.foot(h), el * 0.8); } else { const b = F.blade(); if (b) aura(this, F, b[0].lerp(b[1], this.rand()), 0.8); } }
       if (F.flash > 0) { F.flash -= dt; F.rig.tint("hit"); if (F.flash <= 0) F.rig.tint(F.look === "none" ? "none" : F.look, F.lookColor, F.lookK); }
       else if (F.look !== "none") F.rig.tint(F.look, F.lookColor, F.lookK);
     }
@@ -446,9 +500,9 @@ export class FightStage {
     const ctx = makeCtx(this, A, D);
     fin.def.steps.forEach(([t, fn], i) => { if (!fin.fired.has(i) && fin.t >= t) { fin.fired.add(i); try { fn(ctx); } catch (err) { console.warn("finisher step", err); } } });
     if (fin.t >= fin.def.dur) {
-      const done = fin.resolve; const id = fin.def.id; this.fin = null; this.cam = null; this.timeScale = 1;
+      const done = fin.resolve; const id = fin.def.id; this.fin = null; this.cam = null; this.timeScale = 1; this.mood.dark = 0; this.mood.wind = 1; A.rig.offset.set(0, 0, 0);
       A.state = "done"; for (const h of ["R", "L"] as const) A.setWeapon(h, null, this.props);
-      A.play(this.rand() < 0.5 ? "winFist" : "bow");
+      const G = OUTRO[A.faction]; outro(A, G ? G[this.rand() < 0.6 ? 0 : 1] : "bow");
       this.emit({ type: "finisherEnd", side: fin.side, id }); done();
     }
   }
@@ -459,6 +513,8 @@ export interface FinCtx {
   S: FightStage; A: Fighter; D: Fighter; fx: FxSystem;
   /** play keyed poses on a fighter (times in seconds, poses partial over the stance) */
   act: (F: Fighter, keys: Key[], ev?: [number, Ev][], loop?: boolean) => void;
+  /** play a recorded move; keys only place the fighter (rx forward, rz sideways, ry up, spin) */
+  clip: (F: Fighter, clip: ClipRef, keys?: Key[], ev?: [number, Ev][]) => void;
   weapon: (F: Fighter, R?: WeaponId | null, L?: WeaponId | null) => void;
   cam: (shot: "wide" | "closeA" | "closeD" | "low" | "high" | "overA" | "sky" | "side" | CamShot, ease?: number) => void;
   slow: (scale: number, dur: number) => void; stop: (sec: number) => void;
@@ -485,6 +541,7 @@ function makeCtx(S: FightStage, A: Fighter, D: Fighter): FinCtx {
   return {
     S, A, D, fx,
     act: (F, keys, ev, loop) => F.play({ name: "fin", keys, ev, loop }),
+    clip: (F, clip, keys, ev) => F.play({ name: "fin", clip, keys: keys || [{ t: 0, p: F.act?.def.name === "fin" ? { ...POSES.stance, rx: F.rig.last?.rx ?? 0, rz: F.rig.last?.rz ?? 0, spin: F.rig.last?.spin ?? 0 } : "stance" }], ev }),
     weapon: (F, R, L) => {
       if (R !== undefined) F.setWeapon("R", R, S.props); if (L !== undefined) F.setWeapon("L", L, S.props);
     },

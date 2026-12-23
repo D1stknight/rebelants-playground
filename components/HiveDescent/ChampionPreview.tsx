@@ -5,6 +5,7 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import type { Group } from "three";
 import ArenaCharacter, { preloadFaction } from "../arena/ArenaCharacter";
+import UniverseCharacter, { hasChampion, preloadUniverse } from "../arena/UniverseCharacter";
 import { Atmosphere, Ground, Motes, Tunnel } from "./DescentStage";
 import { BIOMES, type Biome } from "./biomes";
 
@@ -23,7 +24,7 @@ function Turntable({ children }: { children: React.ReactNode }) {
 }
 
 export default function ChampionPreview({ factionId, biome = BIOMES[0], x = 0, style }: { factionId: string; biome?: Biome; x?: number; style?: React.CSSProperties }) {
-  useEffect(() => { preloadFaction(factionId); }, [factionId]);
+  useEffect(() => { if (hasChampion(factionId)) preloadUniverse(factionId); else preloadFaction(factionId); }, [factionId]);
   return (
     <div style={{ position: "absolute", inset: 0, ...style }}>
       <Canvas dpr={[1, 1.5]} shadows gl={{ alpha: true, antialias: true }} camera={{ position: [x, 1.35, 3.6], fov: 40, near: 0.1, far: 40 }} style={{ position: "absolute", inset: 0 }}>
@@ -39,7 +40,9 @@ export default function ChampionPreview({ factionId, biome = BIOMES[0], x = 0, s
         <Motes color={biome.particleColor} />
         <Suspense fallback={<Html center zIndexRange={[5, 0]} style={{ pointerEvents: "none" }}><div style={{ fontFamily: FONT, letterSpacing: "0.4em", fontSize: 12, color: biome.particleColor, whiteSpace: "nowrap", textShadow: "0 0 20px #000", animation: "hdPulse 1.2s ease-in-out infinite" }}>◆ SUMMONING ◆</div><style>{`@keyframes hdPulse{0%,100%{opacity:.35}50%{opacity:1}}`}</style></Html>}>
           <Turntable>
-            <ArenaCharacter key={factionId} factionId={factionId} anim="idle" animKey={0} position={[0, 0, 0.2]} rotationY={0} holdOn={["lose"]} />
+            {hasChampion(factionId)
+              ? <UniverseCharacter key={factionId} factionId={factionId} anim="idle" animKey={0} position={[0, 0, 0.2]} rotationY={0} />
+              : <ArenaCharacter key={factionId} factionId={factionId} anim="idle" animKey={0} position={[0, 0, 0.2]} rotationY={0} holdOn={["lose"]} />}
           </Turntable>
         </Suspense>
       </Canvas>

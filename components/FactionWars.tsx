@@ -1552,6 +1552,7 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
                   enemy={{ id: currentDefenderFD.id, name: currentDefenderFD.name, color: currentDefenderFD.color, borderColor: currentDefenderFD.borderColor, anim: enemy3DAnim, hp: enemyHp, label: "Territory Defender", symbolSrc: factionImgPath(currentDefenderFD.id,"symbol") }}
                   battleAnim={battleAnim}
                   preload={[...team, ...defenders]}
+                  arenaSeed={`${team.join()}|${defenders.join()}|${currentTerritory}`}
                   title={`TERRITORY ${currentTerritory+1} · ${currentDefenderFD.name.toUpperCase()}\u2019S HOLD`}
                   finisherChoice
                   sfx={sfx}

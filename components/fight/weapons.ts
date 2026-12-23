@@ -4,7 +4,7 @@ import * as THREE from "three";
 import type { WeaponId } from "./moves";
 
 const std = (color: string, metal = 0.2, rough = 0.6, extra: Partial<THREE.MeshStandardMaterialParameters> = {}) => new THREE.MeshStandardMaterial({ color, metalness: metal, roughness: rough, ...extra });
-const STEEL = () => std("#d9e2ea", 0.95, 0.22);
+const STEEL = () => std("#d9e2ea", 0.55, 0.28);   // no environment map in the arena: a full metal would render black
 const WRAP = (c = "#2a1d18") => std(c, 0.1, 0.8);
 const GOLD = () => std("#e8b64a", 0.9, 0.3);
 const WOOD = (c = "#6b4423") => std(c, 0.05, 0.75);

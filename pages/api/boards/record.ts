@@ -2,7 +2,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { actingPlayer } from "../../../lib/server/player-auth";
 import { firstRecord, runOutcome } from "../../../lib/server/gameRuns";
-import { checkSiege, entryFor, isBoardGame, readSiegeSession, recordBoards } from "../../../lib/server/gameBoards";
+import { checkSiege, checkWar, saveWarHold, entryFor, isBoardGame, readSiegeSession, recordBoards } from "../../../lib/server/gameBoards";
 import { redis } from "../../../lib/server/redis";
 import { TRACKS } from "../../../lib/rgpConfig";
 import { resultEvent, runEvent, sendBadges, type BadgeOp } from "../../../lib/server/badges";
@@ -20,9 +20,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const playerName = String(body.playerName || who.playerId).trim().slice(0, 40) || "player";
     const stats = body.stats && typeof body.stats === "object" ? body.stats : {};
 
+    if (game === "war") {
+      const sess = await readSiegeSession(body.session);
+      if (!sess || sess.game !== "war" || sess.userId !== who.user.userId || !(await firstRecord("gb-war", sess.id))) return res.status(200).json({ ok: true, recorded: false });
+      const checked = checkWar(stats, sess); if (checked.held) await saveWarHold(sess, checked);
+      await recordBoards({ game, playerId: who.playerId, playerName, ...entryFor("war", checked, 0) });
+      return res.status(200).json({ ok: true, recorded: true });
+    }
     if (game === "siege") {
       const sess = await readSiegeSession(body.session);
-      if (!sess || sess.userId !== who.user.userId || !(await firstRecord("gb-siege", sess.id))) return res.status(200).json({ ok: true, recorded: false });
+      if (!sess || sess.game === "war" || sess.userId !== who.user.userId || !(await firstRecord("gb-siege", sess.id))) return res.status(200).json({ ok: true, recorded: false });
       const checked = checkSiege(stats, sess);
       const e = entryFor("siege", checked, 0);
       await recordBoards({ game, playerId: who.playerId, playerName, ...e });

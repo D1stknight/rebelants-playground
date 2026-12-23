@@ -4,11 +4,15 @@
 import React, { Suspense, useEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html, useTexture } from "@react-three/drei";
-import { AdditiveBlending, BackSide, Color, CylinderGeometry, DoubleSide, Fog, RepeatWrapping, SRGBColorSpace, type Group, type Mesh, type PerspectiveCamera, type Texture } from "three";
+import { AdditiveBlending, BackSide, HalfFloatType, Color, CylinderGeometry, DoubleSide, Fog, RepeatWrapping, SRGBColorSpace, type Group, type Mesh, type PerspectiveCamera, type Texture } from "three";
 import ArenaCharacter, { type ArenaAnim } from "../arena/ArenaCharacter";
+import QueenBoss from "./QueenBoss";
+import UniverseCharacter, { hasChampion } from "../arena/UniverseCharacter";
+import { Bloom, EffectComposer, ToneMapping, Vignette } from "@react-three/postprocessing";
+import { ToneMappingMode } from "postprocessing";
 import type { Biome } from "./biomes";
 
-export type StageActor = { id: number; factionId: string; anim: ArenaAnim; animKey: number; dead: boolean; scale: number; flashKey: number; pos: [number, number, number]; dissolveAt?: number | null };
+export type StageActor = { id: number; factionId: string; anim: ArenaAnim; animKey: number; dead: boolean; scale: number; flashKey: number; pos: [number, number, number]; dissolveAt?: number | null; boss?: boolean; queen?: boolean; stage?: number; look?: number };
 export type StageFx = { id: number; kind: "sparks" | "slash" | "glyph" | "dome" | "poison" | "dust" | "dissolve"; x: number; z: number; color: string; t0: number; life: number };
 
 type Props = {
@@ -16,6 +20,8 @@ type Props = {
   player: StageActor;
   enemies: StageActor[];
   targetId: number | null;
+  /** swing → contact in ms, per "player:attack" / "enemy:magic" … (the UI waits exactly this long) */
+  impact: Record<string, number>;
   onPickTarget: (id: number) => void;
   shake: number;
   speedRef: React.MutableRefObject<number>;
@@ -39,7 +45,7 @@ const HFOV_DEG = 64;
 // Skip them so a card feels like a swing, not a stance. Contact frames measured on the shared clips:
 // attack ≈ 1.05s, magic ≈ 1.0s, trick ≈ 0.36s, hit recoil ≈ 0.84s (at 1×).
 export const CLIP_OFFSETS = { attack: 0.5, magic: 0.4, hit: 0.45 } as const;
-const CAM_LOOK = q3("hdlook", [0.1, 1.0, -1.3]);
+const CAM_LOOK = q3("hdlook", [0.1, 0.74, -1.3]);
 export function enemySlots(n: number): [number, number, number][] {
   if (n <= 1) return [[-0.1, 0, -1.5]];
   if (n === 2) return [[-1.0, 0, -1.4], [0.9, 0, -2.1]];
@@ -95,6 +101,26 @@ export function Tunnel({ biome }: { biome: Biome }) {
       </mesh>
       <pointLight position={[0, 2.2, -6]} intensity={2.2} distance={7} color={biome.particleColor} />
       <pointLight position={[0, 1.8, -11]} intensity={1.6} distance={7} color={biome.keyLightColor} />
+    </group>
+  );
+}
+
+/** Glowing crystal clusters down the shaft: they light the walls and read as depth. */
+export function Crystals({ biome }: { biome: Biome }) {
+  const items = useMemo(() => Array.from({ length: 34 }, (_, i) => {
+    const r = Math.abs((Math.sin(i * 91.7) * 43758.5) % 1), r2 = Math.abs((Math.sin(i * 47.3) * 15731.7) % 1), side = i % 2 ? 1 : -1, z = -1.2 - Math.floor(i / 2) * 0.72 - r * 0.5;
+    const a = 0.03 + r * 0.5, R = 3.15; return { p: [side * Math.cos(a) * R, Math.max(0.02, 0.1 + Math.sin(a) * R * 0.95), z] as [number, number, number], rot: [r * 0.7 - 0.35, r2 * 3, side * (0.35 + a * 0.9)] as [number, number, number], h: 0.28 + r2 * 0.75, w: 0.07 + r * 0.1 };
+  }), []);
+  const hot = useMemo(() => new Color(biome.particleColor), [biome.particleColor]);
+  return (
+    <group>
+      {items.map((c, i) => (
+        <mesh key={i} position={c.p} rotation={c.rot} scale={[c.w, c.h, c.w]}>
+          <octahedronGeometry args={[1, 0]} />
+          <meshStandardMaterial color={biome.particleColor} emissive={hot} emissiveIntensity={i % 4 ? 0.16 : 0.5} roughness={0.18} metalness={0.35} flatShading />
+        </mesh>
+      ))}
+      {[-2.5, -5.5, -9].map((z, i) => <pointLight key={z} position={[i % 2 ? 2.4 : -2.4, 0.9, z]} color={biome.particleColor} intensity={9} distance={7} decay={1.6} />)}
     </group>
   );
 }
@@ -192,36 +218,41 @@ function TargetRing({ pos, color }: { pos: [number, number, number]; color: stri
   );
 }
 
-export default function DescentStage({ biome, player, enemies, targetId, onPickTarget, shake, speedRef, fx, renderEnemyLabel, renderEnemyFloats }: Props) {
+export default function DescentStage({ biome, player, enemies, targetId, impact, onPickTarget, shake, speedRef, fx, renderEnemyLabel, renderEnemyFloats }: Props) {
+  const pImp = { attack: impact["player:attack"], magic: impact["player:magic"], trick: impact["player:trick"] }, eImp = { attack: impact["enemy:attack"], magic: impact["enemy:magic"], trick: impact["enemy:trick"] };
   const shakeRef = useRef(0); useEffect(() => { if (shake > 0) shakeRef.current = Math.max(shakeRef.current, shake); }, [shake]);
   const focus = useRef<[number, number, number] | null>(null);
   const target = enemies.find((e) => e.id === targetId) || null; focus.current = target ? target.pos : null;
   return (
     <div style={{ position: "absolute", inset: 0, background: `radial-gradient(ellipse at 50% 30%, ${biome.skyTop} 0%, ${biome.skyBottom} 55%, #000 100%)` }}>
-      <Canvas dpr={[1, 1.5]} shadows gl={{ alpha: true, antialias: true }} camera={{ position: CAM_POS, fov: 42, near: 0.1, far: 40 }} style={{ position: "absolute", inset: 0 }}>
+      <Canvas dpr={[1, 1.5]} shadows gl={{ alpha: true, antialias: false }} onCreated={({ gl }) => { gl.toneMappingExposure = 1.55; }} camera={{ position: CAM_POS, fov: 42, near: 0.1, far: 40 }} style={{ position: "absolute", inset: 0 }}>
         <Atmosphere biome={biome} />
         <CameraRig shakeRef={shakeRef} focus={focus} />
         <ambientLight color={biome.ambientColor} intensity={1.0} />
         <hemisphereLight args={[biome.keyLightColor, biome.skyBottom, 0.6]} />
-        <directionalLight position={[2, 4, 3]} intensity={1.7} color={biome.keyLightColor} castShadow shadow-mapSize={[1024, 1024]} />
-        <directionalLight position={[-3, 3, -2]} intensity={0.7} color="#ffffff" />
+        <directionalLight position={[2, 4, 3]} intensity={2.6} color={biome.keyLightColor} castShadow shadow-mapSize={[1024, 1024]} />
+        <directionalLight position={[-3, 3, -4]} intensity={2.4} color={biome.particleColor} />
         <pointLight position={[0.2, 2.0, -1.6]} intensity={3} distance={6} color={biome.particleColor} />
-        <pointLight position={[-0.6, 1.4, 2.2]} intensity={1.6} distance={4} color="#ffe9c4" />
-        <Suspense fallback={null}><Tunnel biome={biome} /><Ground biome={biome} /></Suspense>
+        <pointLight position={[0.2, 1.9, 2.0]} intensity={9} distance={5} color="#ffe9d0" />
+        <Suspense fallback={null}><Tunnel biome={biome} /><Ground biome={biome} /><Crystals biome={biome} /></Suspense>
         <Motes color={biome.particleColor} />
         {target && !target.dead && <TargetRing pos={target.pos} color="#ffd166" />}
         <Suspense fallback={<Html center zIndexRange={[5, 0]} style={{ pointerEvents: "none" }}><div style={{ fontFamily: "'Noto Serif JP', serif", letterSpacing: "0.4em", fontSize: 12, color: biome.particleColor, whiteSpace: "nowrap", textShadow: "0 0 20px #000", animation: "hdPulse 1.2s ease-in-out infinite" }}>◆ THE HIVE STIRS ◆</div><style>{`@keyframes hdPulse{0%,100%{opacity:.35}50%{opacity:1}}`}</style></Html>}>
-          <ArenaCharacter factionId={player.factionId} anim={player.anim} animKey={player.animKey} position={PLAYER_POS} rotationY={Math.PI - 0.15} dead={player.dead} speedRef={speedRef} flashKey={player.flashKey} holdOn={["lose"]} actionSpeed={1.25} clipOffsets={CLIP_OFFSETS} />
+          {hasChampion(player.factionId)
+            ? <UniverseCharacter factionId={player.factionId} anim={player.anim} animKey={player.animKey} position={PLAYER_POS} rotationY={Math.PI - 0.15} speedRef={speedRef} flashKey={player.flashKey} impactMs={pImp} lungeTo={player.anim === "attack" && target ? target.pos : null} />
+            : <ArenaCharacter scale={0.86} factionId={player.factionId} anim={player.anim} animKey={player.animKey} position={PLAYER_POS} rotationY={Math.PI - 0.15} dead={player.dead} speedRef={speedRef} flashKey={player.flashKey} holdOn={["lose"]} actionSpeed={1.25} clipOffsets={CLIP_OFFSETS} />}
           {enemies.map((e) => (
             <group key={e.id}>
-              <ArenaCharacter factionId={e.factionId} anim={e.anim} animKey={e.animKey} position={e.pos} rotationY={-e.pos[0] * 0.25} scale={e.scale} corrupted corruptColor={biome.particleColor} dead={e.dead} speedRef={speedRef} flashKey={e.flashKey} holdOn={["lose"]} dissolveAt={e.dissolveAt ?? null} actionSpeed={1.15} clipOffsets={CLIP_OFFSETS} />
+              {e.queen
+                ? <QueenBoss anim={e.anim} animKey={e.animKey} position={e.pos} rotationY={-e.pos[0] * 0.25} stage={e.stage} speedRef={speedRef} flashKey={e.flashKey} dissolveAt={e.dissolveAt ?? null} impactMs={eImp} lungeTo={e.anim === "attack" || e.anim === "trick" ? PLAYER_POS : null} />
+                : <UniverseCharacter factionId={e.factionId} anim={e.anim} animKey={e.animKey} position={e.pos} rotationY={-e.pos[0] * 0.25} scale={e.scale} corrupted corruptColor={biome.particleColor} speedRef={speedRef} flashKey={e.flashKey} dissolveAt={e.dissolveAt ?? null} actionSpeed={1.05} impactMs={eImp} boss={e.boss} look={e.look ?? 0} lungeTo={e.anim === "attack" || e.anim === "magic" || e.anim === "trick" ? PLAYER_POS : null} />}
               {!e.dead && (
                 <mesh position={[e.pos[0], 0.95 * e.scale, e.pos[2]]} onClick={(ev) => { ev.stopPropagation(); onPickTarget(e.id); }}>
                   <boxGeometry args={[0.9, 1.9 * e.scale, 0.6]} />
                   <meshBasicMaterial transparent opacity={0} depthWrite={false} />
                 </mesh>
               )}
-              <Html position={[e.pos[0], 2.05 * e.scale + 0.15, e.pos[2]]} center zIndexRange={[20, 10]} style={{ pointerEvents: "none" }}>
+              <Html position={[e.pos[0] - (!e.queen && e.scale > 1.2 && enemies.length === 1 ? 1.0 : 0), e.queen ? 2.3 : e.scale > 1.2 ? (enemies.length === 1 ? 1.85 : 2.5) : Math.min(1.86 * e.scale + 0.12, 2.1), e.pos[2]]} center zIndexRange={[20, 10]} style={{ pointerEvents: "none" }}>
                 {renderEnemyLabel(e.id)}
               </Html>
               <Html position={[e.pos[0], 1.3 * e.scale, e.pos[2]]} center zIndexRange={[30, 20]} style={{ pointerEvents: "none" }}>
@@ -231,6 +262,11 @@ export default function DescentStage({ biome, player, enemies, targetId, onPickT
           ))}
         </Suspense>
         {fx.map((f) => <FxNode key={f.id} fx={f} />)}
+        <EffectComposer multisampling={4} frameBufferType={HalfFloatType}>
+          <Bloom mipmapBlur intensity={0.7} luminanceThreshold={1.05} luminanceSmoothing={0.25} radius={0.7} />
+          <Vignette offset={0.3} darkness={0.6} />
+          <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+        </EffectComposer>
       </Canvas>
       <div style={{ position: "absolute", inset: 0, pointerEvents: "none", background: "radial-gradient(ellipse at 50% 45%, transparent 50%, rgba(0,0,0,0.55) 100%)" }} />
     </div>

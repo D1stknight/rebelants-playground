@@ -10,8 +10,8 @@
 import { randomBytes } from "crypto";
 import { redis } from "./redis";
 
-export type BoardGame = "descent" | "bounty" | "gp" | "siege";
-export const BOARD_GAMES: BoardGame[] = ["descent", "bounty", "gp", "siege"];
+export type BoardGame = "descent" | "bounty" | "gp" | "siege" | "war"; // war = the rebuilt Siege (/siege/war), scored differently, so on boards of its own
+export const BOARD_GAMES: BoardGame[] = ["descent", "bounty", "gp", "siege", "war"];
 export const isBoardGame = (g: unknown): g is BoardGame => typeof g === "string" && (BOARD_GAMES as string[]).includes(g);
 
 // "best": keep the player's highest (or lowest, for times) result; "sum": add every run
@@ -35,6 +35,12 @@ export const BOARDS: Record<BoardGame, BoardDef[]> = {
     { id: "earned", label: "Prize Money", unit: "REBEL", kind: "sum" },
     { id: "races", label: "Most Races", unit: "races", kind: "sum" },
   ],
+  war: [
+    { id: "score", label: "High Score", unit: "points", kind: "best" },
+    { id: "wave", label: "Furthest Wave", unit: "wave", kind: "best" },
+    { id: "kills", label: "Most Husks", unit: "husks", kind: "sum" },
+    { id: "held", label: "Gate Holders", unit: "victories", kind: "sum" },
+  ],
   siege: [
     { id: "score", label: "High Score", unit: "points", kind: "best" },
     { id: "wave", label: "Furthest Wave", unit: "wave", kind: "best" },
@@ -55,9 +61,9 @@ const K = {
 const clampInt = (v: unknown, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.floor(Number(v) || 0)));
 
 // ── The Siege: a session per defence ───────────────────────────────────────────────
-export type SiegeSession = { id: string; userId: string; playerId: string; faction: string; startedAt: number };
-export async function openSiegeSession(o: { userId: string; playerId: string; faction: string }): Promise<SiegeSession> {
-  const s: SiegeSession = { id: `s${Date.now().toString(36)}${randomBytes(9).toString("hex")}`, userId: o.userId, playerId: o.playerId, faction: String(o.faction || "").slice(0, 24), startedAt: Date.now() };
+export type SiegeSession = { id: string; userId: string; playerId: string; faction: string; startedAt: number; game?: "siege" | "war"; /** endless: what the defence it carries on from had already earned */ base?: { wave: number; score: number; kills: number } };
+export async function openSiegeSession(o: { userId: string; playerId: string; faction: string; game?: "siege" | "war"; base?: SiegeSession["base"] }): Promise<SiegeSession> {
+  const s: SiegeSession = { id: `s${Date.now().toString(36)}${randomBytes(9).toString("hex")}`, userId: o.userId, playerId: o.playerId, faction: String(o.faction || "").slice(0, 24), startedAt: Date.now(), game: o.game || "siege", ...(o.base ? { base: o.base } : {}) };
   await redis.set(K.siege(s.id), JSON.stringify(s), { ex: 4 * 60 * 60 });
   return s;
 }
@@ -82,6 +88,25 @@ export function checkSiege(stats: any, sess: SiegeSession) {
   const kills = clampInt(stats.kills, 0, wave * 60);
   const held = !!stats.won && wave >= SIEGE_WAVES;
   return { wave, score, kills, held };
+}
+
+// ── The rebuilt Siege: 8 waves with the Colossus at the end, then endless ──
+export const WAR_WAVES = 8;
+/** the most it can honestly show: 20 s a wave at the very least, about 130 husks and 7,500 points a wave with every bonus */
+export function checkWar(stats: any, sess: SiegeSession) {
+  const secs = Math.max(0, (Date.now() - sess.startedAt) / 1000), b = sess.base || { wave: 0, score: 0, kills: 0 };
+  const wave = clampInt(stats.wave, 0, b.wave + Math.floor(secs / 20) + 1), fresh = Math.max(0, wave - b.wave) + 1;
+  const score = clampInt(stats.score, 0, b.score + fresh * 7500), total = clampInt(stats.kills, 0, b.kills + fresh * 130);
+  // a victory counts once: when the eighth wave breaks, not again when the endless fight after it ends
+  return { wave, score, kills: Math.max(0, total - b.kills), total, held: !sess.base && !!stats.won && wave >= WAR_WAVES };
+}
+export async function saveWarHold(sess: SiegeSession, r: { wave: number; score: number; total: number }) { await redis.set(`ra:gb:war:hold:${sess.id}`, JSON.stringify({ userId: sess.userId, wave: r.wave, score: r.score, kills: r.total }), { ex: 60 * 60 }); }
+/** a held gate can be carried into endless mode once */
+export async function takeWarHold(id: unknown, userId: string): Promise<SiegeSession["base"] | null> {
+  const s = String(id || ""); if (!/^s[0-9a-z]{6,14}[0-9a-f]{18}$/.test(s)) return null;
+  const key = `ra:gb:war:hold:${s}`; const raw = await redis.get(key); if (!raw) return null;
+  const h = (typeof raw === "string" ? JSON.parse(raw) : raw) as any; if (h.userId !== userId) return null; await redis.del(key);
+  return { wave: Number(h.wave) || 0, score: Number(h.score) || 0, kills: Number(h.kills) || 0 };
 }
 
 // ── Recording a finished run ─────────────────────────────────────────────────────────
@@ -112,7 +137,7 @@ export function entryFor(game: BoardGame, s: any, paid: number): { values: Recor
       summary: `finished P${place}`,
     };
   }
-  // siege: already checked by checkSiege
+  // siege and war: already checked by checkSiege / checkWar
   return { values: { kills: s.kills, held: s.held ? 1 : 0 }, best: { score: s.score, wave: s.wave }, summary: s.held ? "held the gate" : `fell on wave ${s.wave}` };
 }
 

@@ -6,7 +6,7 @@ import { BIOMES, getBiome, type Biome } from "./biomes";
 import { ENEMIES, type EnemyKind } from "./enemies";
 import { RELICS, type Relic } from "./relics";
 import { DESCENT_CASHOUT_FLOORS, DESCENT_TOTAL_FLOORS, DESCENT_DEATH_PENALTY, getDescentFaction, type DescentFaction } from "../../lib/descentConfig";
-import { CARD_POOL, starterDeck, type Card } from "../../lib/descentCards";
+import { FACTION_POOL, upgradeCard, CARD_POOL, starterDeck, type Card } from "../../lib/descentCards";
 
 // ── Seeded RNG ────────────────────────────────────────────────────────────────
 function hash32(s: string): number {
@@ -36,7 +36,7 @@ export const ALL_FACTION_IDS = ["ashigaru", "ronin", "samurai", "bushi", "warrio
 export const ENEMY_NAMES: Record<EnemyKind, string> = {
   scout_beetle: "Hollowed Scout", worker_drone: "Husk Worker", spider_drone: "Webbed Forager", crystal_mite: "Shardback Drone",
   spider_queen: "The Brood Mother", flame_wasp: "Ember Soldier", ice_mantis: "Frostbitten Major", acid_slug: "Bile Carrier",
-  twin_mantis: "The Twin Generals", elite_guard: "Royal Guard", the_queen: "THE CORRUPTED QUEEN",
+  twin_mantis: "The Twin Generals", elite_guard: "Royal Guard", the_queen: "Corrupted Queen",
 };
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -48,6 +48,7 @@ export type Enemy = {
   hp: number; maxHp: number; block: number; strength: number; baseDmg: number;
   poison: number; burn: number; stun: number; vulnerable: number; weak: number;
   intent: Intent; turn: number; alive: boolean;
+  stage?: number;               // the Queen: 1 → 2 at two thirds, 3 at one third
 };
 
 export type Player = {
@@ -77,7 +78,19 @@ export type Ev =
   | { t: "turn"; n: number };
 
 export type RewardOffer = { kind: "card"; card: Card; title: string; desc: string } | { kind: "relic"; relic: Relic; title: string; desc: string } | { kind: "heal"; title: string; desc: string } | { kind: "cashout"; title: string; desc: string } | { kind: "skip"; title: string; desc: string };
-export type Phase = "intro" | "battle" | "reward" | "dead" | "victory" | "cashout";
+export type Phase = "intro" | "battle" | "reward" | "path" | "room" | "dead" | "victory" | "cashout";
+
+// ── Tunnels: after every boon you choose how to reach the next floor ──────────
+export type TunnelKind = "hunt" | "royal" | "camp" | "shrine" | "smuggler";
+export const TUNNELS: Record<TunnelKind, { name: string; text: string; color: string }> = {
+  hunt: { name: "Hunting tunnel", text: "You catch them tired: enemies start with 15% less HP.", color: "#f0a35a" },
+  royal: { name: "Royal tunnel", text: "Enemies have 35% more HP and hit harder. The boon after it is rare or better, with a relic.", color: "#ff5f8f" },
+  camp: { name: "Ember camp", text: "Rest or sharpen a card first. No boon after the fight.", color: "#ffcf6b" },
+  shrine: { name: "Old shrine", text: "A bargain waits: burn a card, or pay in blood for power.", color: "#b48cff" },
+  smuggler: { name: "Smuggler", text: "Spend REBEL you have not banked on cards, relics and upgrades.", color: "#6fd6a8" },
+};
+export type RoomAct = { id: string; title: string; desc: string; pick?: "upgrade" | "remove" | "copy"; cost?: number; card?: Card; relic?: Relic; used?: boolean; blocked?: string };
+export type Room = { kind: "camp" | "shrine" | "smuggler"; acts: RoomAct[] };
 
 export type Run = {
   seed: string; factionId: string; faction: DescentFaction;
@@ -88,11 +101,12 @@ export type Run = {
   turnNo: number; rng: number;
   unbanked: number; banked: number; phase: Phase;
   rewardOffers: RewardOffer[];
+  paths: TunnelKind[]; tunnel: TunnelKind; room: Room | null; pending: RoomAct | null; trail: TunnelKind[];
   startedAt: number; turns: number; kills: number; crits: number; cardsPlayed: number; maxFloorReached: number;
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-const clone = (r: Run): Run => ({ ...r, player: { ...r.player, powers: { ...r.player.powers } }, enemies: r.enemies.map((e) => ({ ...e, intent: { ...e.intent } })), draw: [...r.draw], hand: [...r.hand], discard: [...r.discard], exhaust: [...r.exhaust], relics: [...r.relics], deck: [...r.deck] });
+const clone = (r: Run): Run => ({ ...r, player: { ...r.player, powers: { ...r.player.powers } }, enemies: r.enemies.map((e) => ({ ...e, intent: { ...e.intent } })), draw: [...r.draw], hand: [...r.hand], discard: [...r.discard], exhaust: [...r.exhaust], relics: [...r.relics], deck: [...r.deck], paths: [...r.paths], trail: [...r.trail], room: r.room ? { ...r.room, acts: r.room.acts.map((a) => ({ ...a })) } : null });
 function nextRoll(run: Run, tag: string): number { run.rng++; return roll(run.seed, `${tag}.${run.rng}`); }
 function shuffle<T>(run: Run, arr: T[]): T[] {
   const a = [...arr];
@@ -170,7 +184,7 @@ export function newRun(seed: string, factionId: string): Run {
   const run: Run = {
     seed, factionId, faction, floor: 1, enemies: [], player: basePlayer(), relics: [],
     deck: starterDeck(factionId), draw: [], hand: [], discard: [], exhaust: [], turnNo: 0, rng: 0,
-    unbanked: 0, banked: 0, phase: "intro", rewardOffers: [], startedAt: Date.now(), turns: 0, kills: 0, crits: 0, cardsPlayed: 0, maxFloorReached: 1,
+    unbanked: 0, banked: 0, phase: "intro", rewardOffers: [], paths: [], tunnel: "hunt", room: null, pending: null, trail: [], startedAt: Date.now(), turns: 0, kills: 0, crits: 0, cardsPlayed: 0, maxFloorReached: 1,
   };
   const l1 = floorLineup(1); run.enemies = l1.map((k, i) => makeEnemy(run, 1, i, k, l1.length));
   return run;
@@ -234,8 +248,26 @@ function damagePlayer(run: Run, raw: number, evs: Ev[], kind?: "poison" | "burn"
   return dmg;
 }
 
+/** The Queen changes twice: she steals your best card, then she stops holding back. */
+function queenStages(run: Run, evs: Ev[]) {
+  for (const e of run.enemies) {
+    if (e.kind !== "the_queen" || !e.alive || e.hp <= 0) continue;
+    const st = e.stage || 1;
+    if (st < 2 && e.hp <= e.maxHp * 0.66) {
+      e.stage = 2; e.block += 18; evs.push({ t: "anim", who: { enemy: e.id }, anim: "defend" }); evs.push({ t: "block", who: { enemy: e.id }, amount: 18 });
+      const piles: Card[][] = [run.draw, run.discard, run.hand]; let best: { pile: Card[]; i: number; v: number } | null = null;
+      const worth = (c: Card) => ({ starter: 0, common: 1, faction: 2, rare: 2.5, legendary: 4 }[c.rarity] + (c.up ? 0.5 : 0) + c.cost * 0.1);
+      for (const pile of piles) pile.forEach((c, i) => { const v = worth(c); if (!best || v > best.v) best = { pile, i, v }; });
+      const b = best as { pile: Card[]; i: number; v: number } | null;
+      if (b) { const [c] = b.pile.splice(b.i, 1); run.exhaust.push(c); evs.push({ t: "text", text: `The Queen steals ${c.name}`, tone: "bad" }); }
+    } else if (st === 2 && e.hp <= e.maxHp * 0.33) {
+      e.stage = 3; e.strength += 3; e.poison = 0; e.burn = 0; evs.push({ t: "anim", who: { enemy: e.id }, anim: "defend" }); evs.push({ t: "status", who: { enemy: e.id }, status: "strength", amount: 3 }); evs.push({ t: "text", text: "The Queen sheds her poison and fire", tone: "boom" });
+    }
+  }
+}
+
 function checkEnemyDeaths(run: Run, evs: Ev[]) {
-  const p = run.player;
+  const p = run.player; queenStages(run, evs);
   for (const e of run.enemies) {
     if (!e.alive || e.hp > 0) continue;
     e.alive = false; run.kills++;
@@ -354,7 +386,7 @@ export function endTurn(run0: Run): { run: Run; evs: Ev[] } {
     else {
       const it = e.intent;
       if (it.kind === "guard") { e.block += 8 + run.floor; evs.push({ t: "anim", who: { enemy: e.id }, anim: "defend" }); evs.push({ t: "block", who: { enemy: e.id }, amount: e.block }); }
-      else if (it.kind === "buff") { e.strength += 2; evs.push({ t: "anim", who: { enemy: e.id }, anim: "magic" }); evs.push({ t: "status", who: { enemy: e.id }, status: "strength", amount: 2 }); }
+      else if (it.kind === "buff") { e.strength += 2; evs.push({ t: "anim", who: { enemy: e.id }, anim: "defend" }); evs.push({ t: "status", who: { enemy: e.id }, status: "strength", amount: 2 }); }
       else {
         evs.push({ t: "anim", who: { enemy: e.id }, anim: it.kind === "special" ? "trick" : it.kind === "heavy" ? "magic" : "attack" });
         for (let h = 0; h < it.hits; h++) {
@@ -379,26 +411,31 @@ export function endTurn(run0: Run): { run: Run; evs: Ev[] } {
 }
 
 // ── Rewards ───────────────────────────────────────────────────────────────────
+function pickRelic(run: Run, tag: string, floorLegend = run.floor >= 6 ? 0.18 : 0.06): Relic | null {
+  const owned = new Set(run.relics.map((r) => r.id)); const rpool = RELICS.filter((r) => !owned.has(r.id)); if (!rpool.length) return null;
+  const rr = roll(run.seed, `rr${tag}`); const rarity = rr < floorLegend ? "legendary" : rr < floorLegend + 0.42 ? "rare" : "common";
+  const by = rpool.filter((r) => r.rarity === rarity); const cand = by.length ? by : rpool;
+  return cand[Math.floor(roll(run.seed, `rp${tag}`) * cand.length)];
+}
 export function makeRewardOffers(run: Run): RewardOffer[] {
-  const offers: RewardOffer[] = [];
-  const legendaryChance = run.floor >= 7 ? 0.2 : run.floor >= 4 ? 0.1 : 0.03, rareChance = run.floor >= 4 ? 0.4 : 0.3;
+  const offers: RewardOffer[] = []; const royal = run.tunnel === "royal";
+  if (run.tunnel === "camp") { // you already rested: only the way out, if there is one
+    offers.push({ kind: "skip", title: "Move on", desc: "You rested at the camp, so there is no boon here." });
+    if (canCashOut(run)) offers.push({ kind: "cashout", title: "Escape the hive", desc: `Bank ${run.unbanked} REBEL and leave` });
+    return offers;
+  }
+  const legendaryChance = (run.floor >= 7 ? 0.2 : run.floor >= 4 ? 0.1 : 0.03) + (royal ? 0.15 : 0), rareChance = royal ? 1 : run.floor >= 4 ? 0.4 : 0.3;
   const pickCard = (i: number): Card => {
     const rr = roll(run.seed, `cr${run.floor}.${i}`);
     const rarity = rr < legendaryChance ? "legendary" : rr < legendaryChance + rareChance ? "rare" : "common";
     const pool = CARD_POOL.filter((c) => c.rarity === rarity && !offers.some((o) => o.kind === "card" && o.card.id === c.id));
     return pool[Math.floor(roll(run.seed, `cp${run.floor}.${i}`) * pool.length)];
   };
-  for (let i = 0; i < 3; i++) { const c = pickCard(i); offers.push({ kind: "card", card: c, title: c.name, desc: c.text }); }
-  const owned = new Set(run.relics.map((r) => r.id));
-  const rpool = RELICS.filter((r) => !owned.has(r.id));
-  if (rpool.length && roll(run.seed, `relic${run.floor}`) < (run.floor % 2 === 0 ? 0.85 : 0.45)) {
-    const legendary = run.floor >= 6 ? 0.18 : 0.06;
-    const rr = roll(run.seed, `rr${run.floor}`);
-    const rarity = rr < legendary ? "legendary" : rr < legendary + 0.42 ? "rare" : "common";
-    const by = rpool.filter((r) => r.rarity === rarity); const cand = by.length ? by : rpool;
-    const relic = cand[Math.floor(roll(run.seed, `rp${run.floor}`) * cand.length)];
-    offers.push({ kind: "relic", relic, title: relic.name, desc: relic.flavor });
-  }
+  // one of your faction's own cards shows up on about every other floor
+  const own = FACTION_POOL[run.factionId] || []; const showOwn = own.length > 0 && roll(run.seed, `fc${run.floor}`) < 0.5;
+  for (let i = 0; i < (showOwn ? 2 : 3); i++) { const c = pickCard(i); offers.push({ kind: "card", card: c, title: c.name, desc: c.text }); }
+  if (showOwn) { const c = own[Math.floor(roll(run.seed, `fp${run.floor}`) * own.length)]; offers.push({ kind: "card", card: c, title: c.name, desc: c.text }); }
+  if (royal || roll(run.seed, `relic${run.floor}`) < (run.floor % 2 === 0 ? 0.85 : 0.45)) { const relic = pickRelic(run, String(run.floor)); if (relic) offers.push({ kind: "relic", relic, title: relic.name, desc: relic.flavor }); }
   offers.push({ kind: "heal", title: "Mend", desc: `Restore ${HEAL_REWARD} HP` });
   if (canCashOut(run)) offers.push({ kind: "cashout", title: "Escape the hive", desc: `Bank ${run.unbanked} REBEL and leave` });
   return offers;
@@ -411,8 +448,90 @@ export function chooseReward(run0: Run, offer: RewardOffer): Run {
   else if (offer.kind === "heal") run.player.hp = Math.min(run.player.maxHp, run.player.hp + HEAL_REWARD);
   else if (offer.kind === "relic") { run.relics.push(offer.relic); run.player = applyRelic(run.player, offer.relic); }
   else if (offer.kind === "cashout") { run.phase = "cashout"; run.banked = run.unbanked; return run; }
-  run.floor++; run.maxFloorReached = Math.max(run.maxFloorReached, run.floor);
+  run.phase = "path"; run.rewardOffers = []; run.paths = makePaths(run);
+  return run;
+}
+
+// ── The way down ──────────────────────────────────────────────────────────────
+export const isBossFloor = (f: number) => f === 4 || f === 8 || f === 10;
+/** Three tunnels to the next floor (two before a boss). The same seed gives the same tunnels. */
+export function makePaths(run: Run): TunnelKind[] {
+  const next = run.floor + 1; const last = run.trail[run.trail.length - 1];
+  if (isBossFloor(next)) return ["camp", roll(run.seed, `pb${next}`) < 0.5 ? "smuggler" : "shrine"];
+  const rest: TunnelKind[] = (["royal", "camp", "shrine", "smuggler"] as TunnelKind[]).filter((k) => !(k === "camp" && last === "camp"));
+  const a = rest.splice(Math.floor(roll(run.seed, `pa${next}`) * rest.length), 1)[0]; const b = rest[Math.floor(roll(run.seed, `pc${next}`) * rest.length)];
+  return ["hunt", a, b];
+}
+
+export function choosePath(run0: Run, kind: TunnelKind): Run {
+  if (run0.phase !== "path" || !run0.paths.includes(kind)) return run0;
+  const run = clone(run0); run.tunnel = kind; run.trail.push(kind); run.paths = [];
+  if (kind === "hunt" || kind === "royal") return enterFloor(run);
+  run.phase = "room"; run.pending = null; run.room = makeRoom(run, kind);
+  return run;
+}
+
+const SMITH = "Upgrade a card in your deck";
+function makeRoom(run: Run, kind: "camp" | "shrine" | "smuggler"): Room {
+  const f = run.floor + 1;
+  if (kind === "camp") { const h = Math.round(run.player.maxHp * 0.3); return { kind, acts: [{ id: "rest", title: "Rest", desc: `Restore ${h} HP` }, { id: "smith", title: "Sharpen", desc: SMITH, pick: "upgrade" }] }; }
+  if (kind === "shrine") {
+    const pool: RoomAct[] = [{ id: "burn", title: "Burn a card", desc: "Remove a card from your deck for good", pick: "remove" }, { id: "blood", title: "Blood for steel", desc: "Lose 8 HP. Two random cards are upgraded" }, { id: "flesh", title: "Flesh for a relic", desc: "Lose 10 max HP. Gain a relic" }, { id: "echo", title: "Echo", desc: "Lose 6 HP. Copy a card in your deck", pick: "copy" }];
+    const first = Math.floor(roll(run.seed, `sh${f}`) * pool.length); const a = pool.splice(first, 1)[0]; const b = pool[Math.floor(roll(run.seed, `si${f}`) * pool.length)];
+    return { kind, acts: [a, b] };
+  }
+  const acts: RoomAct[] = []; const own = FACTION_POOL[run.factionId] || []; const rare = CARD_POOL.filter((c) => c.rarity !== "common");
+  const c1 = own.length ? own[Math.floor(roll(run.seed, `sm${f}`) * own.length)] : rare[0]; const c2 = rare[Math.floor(roll(run.seed, `sn${f}`) * rare.length)];
+  acts.push({ id: "c1", title: c1.name, desc: c1.text, card: c1, cost: 50 }, { id: "c2", title: c2.name, desc: c2.text, card: c2, cost: c2.rarity === "legendary" ? 120 : 70 });
+  const relic = pickRelic(run, `s${f}`); if (relic) acts.push({ id: "relic", title: relic.name, desc: relic.flavor, relic, cost: relic.rarity === "legendary" ? 200 : relic.rarity === "rare" ? 140 : 100 });
+  acts.push({ id: "smith", title: "Whetstone", desc: SMITH, pick: "upgrade", cost: 60 }, { id: "burn", title: "Lighten the pack", desc: "Remove a card from your deck", pick: "remove", cost: 50 });
+  return { kind, acts };
+}
+
+export function actBlocked(run: Run, a: RoomAct): string | null {
+  if (a.used) return "Done";
+  if (a.cost && run.unbanked < a.cost) return `Needs ${a.cost} REBEL`;
+  if ((a.id === "blood" && run.player.hp <= 8) || (a.id === "echo" && run.player.hp <= 6)) return "Not enough HP";
+  if (a.id === "flesh" && run.player.maxHp <= 40) return "Not enough HP";
+  if (a.pick === "upgrade" && !run.deck.some((c) => !c.up)) return "Everything is sharp";
+  if (a.pick === "remove" && run.deck.length <= 6) return "Your deck is already small";
+  return null;
+}
+
+/** Take an action in a room. Actions that need a card wait for pickCardFor(). Camps and shrines give one, the smuggler sells until you leave. */
+export function roomAct(run0: Run, id: string): Run {
+  if (run0.phase !== "room" || !run0.room) return run0;
+  const run = clone(run0); const a = run.room!.acts.find((x) => x.id === id); if (!a || actBlocked(run, a)) return run0;
+  if (a.pick) { run.pending = a; return run; }
+  const p = run.player;
+  if (a.id === "rest") p.hp = Math.min(p.maxHp, p.hp + Math.round(p.maxHp * 0.3));
+  else if (a.id === "blood") { p.hp -= 8; for (let i = 0; i < 2; i++) { const idx = run.deck.map((c, k) => (c.up ? -1 : k)).filter((k) => k >= 0); if (idx.length) { const k = idx[Math.floor(roll(run.seed, `bl${run.floor}.${i}`) * idx.length)]; run.deck[k] = upgradeCard(run.deck[k]); } } }
+  else if (a.id === "flesh") { p.maxHp -= 10; p.hp = Math.min(p.hp, p.maxHp); const r = pickRelic(run, `f${run.floor}`); if (r) { run.relics.push(r); run.player = applyRelic(p, r); } }
+  else if (a.card) run.deck.push(a.card);
+  else if (a.relic) { run.relics.push(a.relic); run.player = applyRelic(p, a.relic); }
+  return settle(run, a);
+}
+export function pickCardFor(run0: Run, deckIdx: number): Run {
+  if (run0.phase !== "room" || !run0.pending || !run0.deck[deckIdx]) return run0;
+  const run = clone(run0); const a = run.room!.acts.find((x) => x.id === run.pending!.id)!; const c = run.deck[deckIdx];
+  if (a.pick === "upgrade") { if (c.up) return run0; run.deck[deckIdx] = upgradeCard(c); }
+  else if (a.pick === "remove") run.deck.splice(deckIdx, 1);
+  else { run.deck.push(c); run.player.hp = Math.max(1, run.player.hp - 6); }
+  return settle(run, a);
+}
+export function cancelPick(run0: Run): Run { const run = clone(run0); run.pending = null; return run; }
+function settle(run: Run, a: RoomAct): Run {
+  if (a.cost) run.unbanked = Math.max(0, run.unbanked - a.cost);
+  a.used = true; run.pending = null;
+  return run.room!.kind === "smuggler" ? run : enterFloor(run);
+}
+export function leaveRoom(run0: Run): Run { return run0.phase === "room" ? enterFloor(clone(run0)) : run0; }
+
+function enterFloor(run: Run): Run {
+  run.floor++; run.maxFloorReached = Math.max(run.maxFloorReached, run.floor); run.room = null; run.pending = null;
   const lineup = floorLineup(run.floor); run.enemies = lineup.map((k, i) => makeEnemy(run, run.floor, i, k, lineup.length));
+  if (run.tunnel === "hunt") for (const e of run.enemies) e.hp = Math.max(1, Math.round(e.hp * 0.85));
+  if (run.tunnel === "royal") for (const e of run.enemies) { e.maxHp = e.hp = Math.round(e.hp * 1.35); e.baseDmg = Math.round(e.baseDmg * 1.2); e.scale *= 1.1; e.intent = rollIntent(run, e); }
   run.phase = "intro"; run.rewardOffers = [];
   return run;
 }

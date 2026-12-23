@@ -1,0 +1,102 @@
+// @ts-nocheck
+// components/arena/UniverseCharacter.tsx
+// A Rebel Universe fighter in a shared r3f scene: recorded sword moves, real gloves, a blade that leaves a trail.
+// Same props as ArenaCharacter, plus lungeTo (the fighter closes in to strike, then steps back).
+import React, { useEffect, useMemo, useRef } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
+import { useGLTF } from "@react-three/drei";
+import * as THREE from "three";
+import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
+import type { ArenaAnim, ArenaCharacterProps } from "./ArenaCharacter";
+import { learnGrip, normSword, holdSword } from "../SiegeWar/rig";
+import { Trail } from "../SiegeWar/fx";
+import { CHAMPS, KITS } from "../SiegeWar/kits";
+import { addHorns, dressFighter, fighterUniforms } from "./husk";
+
+const M = "/siege-war/m/";
+export const hasChampion = (f: string) => !!(CHAMPS as any)[f];
+const bodyUrl = (f: string, husk: boolean, alt: number) => M + (husk ? (alt % 2 ? "foe2" : "foe1") : "champ_" + f) + ".glb";
+const swordUrl = (f: string, husk: boolean) => M + (husk ? "soulrender" : (CHAMPS as any)[f].s) + "_drawn.glb";
+
+// [clip, second the blade lands, second the move is over]
+const ATTACKS: [string, number, number][] = [["sword_combo", 0.8, 1.16], ["sword_combo2", 0.74, 1.08], ["sword_combo", 1.7, 2.04], ["sword_down_slash", 0.62, 1.15], ["sword_combo", 2.63, 3.05]];
+const FOE_ATTACKS: [string, number, number][] = [["sword_down_slash", 0.62, 1.15], ["sword_combo", 0.8, 1.16], ["sword_combo", 1.7, 2.04]];
+const MOVE: Record<string, [string, number, number]> = { magic: ["sword_spin_attack", 1.1, 1.7], trick: ["sword_kick", 0.55, 1.15] };
+const FOE_MOVE: Record<string, [string, number, number]> = { magic: ["sword_power_slash", 0.85, 1.5], trick: ["sword_jump_attack", 1.24, 1.9] };
+
+const grips = new WeakMap<object, any>();
+const blades = new Map<string, THREE.Mesh>();
+function gripOf(gltf: any) { let g = grips.get(gltf); if (!g) { const by = Object.fromEntries(gltf.animations.map((a: any) => [a.name, a])); g = learnGrip(gltf.scene, [by.sword_idle, by.sword_combo, by.sword_power_slash].filter(Boolean)); grips.set(gltf, g); } return g; }
+function bladeOf(url: string, gltf: any) { let b = blades.get(url); if (!b) { b = normSword(gltf, 1.1); b.material = b.material.clone(); Object.assign(b.material, { metalness: 0.7, roughness: 0.28, envMapIntensity: 1.4 }); blades.set(url, b); } return b; }
+
+type Props = ArenaCharacterProps & { lungeTo?: [number, number, number] | null; /** ms from the start of a strike to contact */ impactMs?: Partial<Record<ArenaAnim, number>>; boss?: boolean; look?: number };
+
+export default function UniverseCharacter({ factionId, anim, animKey, position = [0, 0, 0], rotationY = 0, scale = 1, corrupted = false, corruptColor = "#ff5a1f", holdOn = ["lose"], speedRef, flashKey = 0, idleSpeed = 1, dissolveAt = null, actionSpeed = 1.2, lungeTo = null, impactMs, boss = false, look = 0 }: Props) {
+  const burl = bodyUrl(factionId, corrupted, look), surl = swordUrl(factionId, corrupted);
+  const gltf = useGLTF(burl) as any, sgltf = useGLTF(surl) as any;
+  const world = useThree((s) => s.scene);
+  const group = useRef<THREE.Group>(null), st = useRef({ end: 0, hold: false, cur: null as any, lt: 9, lhit: 0, lunge: null as any, trailTo: 0 });
+
+  const fig = useMemo(() => {
+    const body = clone(gltf.scene), u = fighterUniforms(), tint = new THREE.Color(corruptColor);
+    dressFighter(body, u, corrupted, tint);
+    const grip = gripOf(gltf), sw = bladeOf(surl, sgltf).clone(); sw.frustumCulled = false; sw.castShadow = true;
+    holdSword(body, sw, grip);
+    if (boss) addHorns(body);
+    const mixer = new THREE.AnimationMixer(body), acts: Record<string, THREE.AnimationAction> = {};
+    for (const c of gltf.animations) acts[c.name] = mixer.clipAction(c);
+    return { body, u, sw, mixer, acts };
+  }, [gltf, sgltf, surl, corrupted, corruptColor, boss]);
+
+  const trail = useMemo(() => new Trail(world, corrupted ? [3.2, 0.8, 0.25] : (KITS as any)[factionId]?.c.map((x: number) => x * 0.8) ?? [1, 1.4, 3]), [world, corrupted, factionId]);
+  useEffect(() => () => { world.remove(trail.m); trail.m.geometry.dispose(); trail.mat.dispose(); }, [world, trail]);
+
+  const play = (name: string, o: { from?: number; speed?: number; loop?: boolean; fade?: number }) => {
+    const a = fig.acts[name] || fig.acts.sword_idle; if (!a) return;
+    const s = st.current;
+    if (s.cur !== a) { a.reset(); if (s.cur) a.crossFadeFrom(s.cur, o.fade ?? 0.1, false); }
+    a.enabled = true; a.paused = false; a.setEffectiveWeight(1); a.time = o.from ?? 0; a.timeScale = o.speed ?? 1;
+    a.setLoop(o.loop ? THREE.LoopRepeat : THREE.LoopOnce, o.loop ? Infinity : 1); a.clampWhenFinished = true; a.play(); s.cur = a;
+  };
+  const idle = (fade = 0.2) => { st.current.end = 0; play("sword_idle", { loop: true, speed: idleSpeed, fade }); };
+
+  useEffect(() => { st.current.cur = null; idle(0); return () => { fig.mixer.stopAllAction(); }; }, [fig]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    const s = st.current; s.hold = holdOn.includes(anim);
+    if (anim === "idle") return idle();
+    if (anim === "lose") { s.end = 0; return play("knockdown", { from: 0.15, speed: 1.05, fade: 0.08 }); }
+    if (anim === "defend") { play("sword_block", { speed: 1.3, fade: 0.08 }); s.end = 0.85; return; }
+    if (anim === "hit") { play("sword_hit", { from: 0.1, speed: 1.6, fade: 0.05 }); s.end = 0.95; return; }
+    if (anim === "win") { play(fig.acts.game_cheer ? "game_cheer" : "sword_idle", { fade: 0.25 }); s.end = 2.7; return; }
+    const set = corrupted ? FOE_ATTACKS : ATTACKS;
+    const [clip, hit, end] = anim === "attack" ? set[(animKey + look) % set.length] : (corrupted ? FOE_MOVE : MOVE)[anim];
+    const imp = (impactMs?.[anim] ?? 440) / 1000;
+    play(clip, { from: Math.max(0, hit - imp * actionSpeed), speed: actionSpeed, fade: 0.08 });
+    s.end = end; s.lhit = imp; s.trailTo = hit + 0.2;
+    if (lungeTo) { s.lunge = lungeTo; s.lt = s.lt < imp + 0.3 ? Math.min(s.lt, imp * 0.6) : 0; } // chained strikes stay close
+  }, [anim, animKey, fig]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { if (flashKey > 0) fig.u.hit.value = 1; }, [flashKey, fig]);
+
+  const a = useMemo(() => new THREE.Vector3(), []), b = useMemo(() => new THREE.Vector3(), []);
+  useFrame((_, raw) => {
+    const dt = Math.min(raw, 0.05) * (speedRef ? speedRef.current : 1), s = st.current, g = group.current; if (!g) return;
+    fig.mixer.update(dt); fig.u.hit.value *= Math.exp(-raw * 10);
+    if (s.end && s.cur && s.cur.time >= Math.min(s.end, s.cur.getClip().duration - 0.03) && !s.hold) idle();
+    // close in, strike, step back
+    let k = 0, ry = rotationY;
+    if (s.lunge) { s.lt += dt; const i = s.lhit; k = s.lt < i ? 1 - Math.pow(1 - s.lt / i, 2.4) : s.lt < i + 0.26 ? 1 : Math.max(0, 1 - (s.lt - i - 0.26) / 0.34); if (s.lt > i + 0.62) s.lunge = null; }
+    let x = position[0], z = position[2];
+    if (k > 0 && s.lunge) { const dx = s.lunge[0] - x, dz = s.lunge[2] - z, l = Math.hypot(dx, dz) || 1, go = Math.max(0, l - 1.15); x += (dx / l) * go * k; z += (dz / l) * go * k; const want = Math.atan2(dx, dz); let d = (want - rotationY) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; ry = rotationY + d * k; }
+    g.position.set(x, position[1], z); g.rotation.y = ry; g.scale.setScalar(scale);
+    if (dissolveAt != null) { const q = Math.min(1, (performance.now() - dissolveAt) / 1300); fig.u.dis.value = q; g.visible = q < 1; }
+    if (s.end && s.trailTo && s.cur && s.cur.time < s.trailTo && (anim === "attack" || anim === "magic" || anim === "trick")) { fig.sw.updateWorldMatrix(true, false); a.set(0, 0.2, 0).applyMatrix4(fig.sw.matrixWorld); b.set(0, 0.95, 0).applyMatrix4(fig.sw.matrixWorld); trail.push(a, b); }
+    trail.update(dt, 7);
+  });
+
+  return <group ref={group} position={position} rotation={[0, rotationY, 0]} scale={scale}><primitive object={fig.body} /></group>;
+}
+
+export function preloadUniverse(f: string) { if (hasChampion(f)) { useGLTF.preload(bodyUrl(f, false, 0)); useGLTF.preload(swordUrl(f, false)); } }
+export function preloadHusks() { for (const n of ["foe1", "foe2", "soulrender_drawn"]) useGLTF.preload(M + n + ".glb"); }

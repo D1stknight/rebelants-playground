@@ -38,6 +38,7 @@ export type Card = {
   text: string;
   effect: CardEffect;
   factionId?: string;
+  up?: boolean;            // upgraded in a camp, a shrine or by the smuggler
 };
 
 export const POWERS: Record<string, { name: string; text: string }> = {
@@ -60,14 +61,14 @@ export const FOCUS = C({ id: "focus", name: "Focus", type: "skill", cost: 0, tar
 // ── faction specials (one per faction, in the starter deck) ───────────────────
 export const FACTION_CARDS: Record<string, Card> = {
   ashigaru:  C({ id: "spear_wall", name: "Spear Wall", type: "attack", cost: 2, target: "enemy", rarity: "faction", factionId: "ashigaru", text: "Deal 10 damage. Gain 8 Block.", effect: { dmg: 10, block: 8 } }),
-  ronin:     C({ id: "iaido", name: "Iaido", type: "attack", cost: 2, target: "enemy", rarity: "faction", factionId: "ronin", text: "Deal 18 damage. Exhaust.", effect: { dmg: 18, exhaust: true } }),
-  samurai:   C({ id: "bushido_cut", name: "Bushido Cut", type: "attack", cost: 2, target: "enemy", rarity: "faction", factionId: "samurai", text: "Deal 12 damage. Apply 2 Vulnerable.", effect: { dmg: 12, vulnerable: 2 } }),
-  bushi:     C({ id: "fortify", name: "Fortify", type: "skill", cost: 2, target: "self", rarity: "faction", factionId: "bushi", text: "Gain 14 Block. Heal 6.", effect: { block: 14, heal: 6 } }),
-  warrior:   C({ id: "berserk", name: "Berserk", type: "attack", cost: 2, target: "enemy", rarity: "faction", factionId: "warrior", text: "Deal 20 damage. Lose 5 HP.", effect: { dmg: 20, selfDamage: 5 } }),
-  shogun:    C({ id: "command", name: "Command", type: "skill", cost: 1, target: "self", rarity: "faction", factionId: "shogun", text: "Gain 2 Strength. Draw 1.", effect: { strength: 2, draw: 1 } }),
+  ronin:     C({ id: "iaido", name: "Iaido", type: "attack", cost: 2, target: "enemy", rarity: "faction", factionId: "ronin", text: "Deal 20 damage. Gain 6 Block. Draw 1.", effect: { dmg: 20, block: 6, draw: 1 } }),
+  samurai:   C({ id: "bushido_cut", name: "Bushido Cut", type: "attack", cost: 2, target: "enemy", rarity: "faction", factionId: "samurai", text: "Deal 15 damage. Apply 2 Vulnerable.", effect: { dmg: 15, vulnerable: 2 } }),
+  bushi:     C({ id: "fortify", name: "Fortify", type: "skill", cost: 2, target: "self", rarity: "faction", factionId: "bushi", text: "Gain 13 Block. Heal 2.", effect: { block: 13, heal: 2 } }),
+  warrior:   C({ id: "berserk", name: "Berserk", type: "attack", cost: 2, target: "enemy", rarity: "faction", factionId: "warrior", text: "Deal 24 damage. Gain 1 Strength. Lose 2 HP.", effect: { dmg: 24, strength: 1, selfDamage: 2 } }),
+  shogun:    C({ id: "command", name: "Command", type: "skill", cost: 1, target: "self", rarity: "faction", factionId: "shogun", text: "Gain 2 Strength and 3 Block. Draw 1.", effect: { strength: 2, block: 3, draw: 1 } }),
   buke:      C({ id: "poison_blade", name: "Poison Blade", type: "attack", cost: 1, target: "enemy", rarity: "faction", factionId: "buke", text: "Deal 5 damage. Apply 6 Poison.", effect: { dmg: 5, poison: 6 } }),
   kenshi:    C({ id: "twin_strike", name: "Twin Strike", type: "attack", cost: 1, target: "enemy", rarity: "faction", factionId: "kenshi", text: "Deal 5 damage twice.", effect: { dmg: 5, hits: 2 } }),
-  wokou:     C({ id: "plunder", name: "Plunder", type: "attack", cost: 2, target: "enemy", rarity: "faction", factionId: "wokou", text: "Deal 9 damage. Loot 15 REBEL.", effect: { dmg: 9, rebel: 15 } }),
+  wokou:     C({ id: "plunder", name: "Plunder", type: "attack", cost: 1, target: "enemy", rarity: "faction", factionId: "wokou", text: "Deal 10 damage. Loot 8 REBEL.", effect: { dmg: 10, rebel: 8 } }),
   sohei:     C({ id: "prayer", name: "Prayer", type: "skill", cost: 1, target: "self", rarity: "faction", factionId: "sohei", text: "Heal 12. Exhaust.", effect: { heal: 12, exhaust: true } }),
   yamabushi: C({ id: "mountain_wind", name: "Mountain Wind", type: "attack", cost: 2, target: "enemy", rarity: "faction", factionId: "yamabushi", text: "Deal 9 damage. Stun 1 turn.", effect: { dmg: 9, stun: 1 } }),
 };
@@ -108,7 +109,44 @@ export const CARD_POOL: Card[] = [
   C({ id: "thunderclap", name: "Thunderclap", type: "attack", cost: 2, target: "all", rarity: "legendary", text: "Deal 9 damage to ALL enemies. Stun them for 1 turn.", effect: { dmg: 9, stun: 1 } }),
 ];
 
-export const CARD_BY_ID: Record<string, Card> = Object.fromEntries([STRIKE, GUARD, FOCUS, ...Object.values(FACTION_CARDS), ...CARD_POOL].map((c) => [c.id, c]));
+
+// ── two more cards that only your own faction is offered between floors ───────
+const F = (factionId: string, id: string, name: string, type: CardType, cost: number, target: CardTarget, text: string, effect: CardEffect): Card => ({ id, name, type, cost, target, rarity: "faction", factionId, text, effect });
+export const FACTION_POOL: Record<string, Card[]> = {
+  ronin: [F("ronin", "wandering_edge", "Wandering Edge", "attack", 1, "enemy", "Deal 10 damage. Draw 1.", { dmg: 10, draw: 1 }), F("ronin", "last_stand", "Last Stand", "attack", 2, "enemy", "Deal 13 damage twice. Exhaust.", { dmg: 13, hits: 2, exhaust: true })],
+  samurai: [F("samurai", "twin_fang", "Twin Fang", "attack", 1, "enemy", "Deal 6 damage twice.", { dmg: 6, hits: 2 }), F("samurai", "honor_guard", "Honor Guard", "skill", 1, "self", "Gain 7 Block. Gain 1 Strength.", { block: 7, strength: 1 })],
+  kenshi: [F("kenshi", "shadow_star", "Shadow Star Storm", "attack", 2, "enemy", "Deal 4 damage four times.", { dmg: 4, hits: 4 }), F("kenshi", "vanish", "Vanish", "skill", 0, "self", "Gain 6 Block. Draw 1. Exhaust.", { block: 6, draw: 1, exhaust: true })],
+  shogun: [F("shogun", "imperial_decree", "Imperial Decree", "skill", 1, "all", "Apply 2 Weak and 1 Vulnerable to ALL enemies.", { weak: 2, vulnerable: 1 }), F("shogun", "dragon_fan", "Dragon Fan", "attack", 2, "all", "Deal 9 damage to ALL enemies. Apply 2 Burn.", { dmg: 9, burn: 2 })],
+  ashigaru: [F("ashigaru", "spear_volley", "Spear Volley", "attack", 1, "all", "Deal 3 damage to ALL enemies twice.", { dmg: 3, hits: 2 }), F("ashigaru", "shield_line", "Shield Line", "skill", 1, "all", "Gain 8 Block. Apply 1 Weak to ALL enemies.", { block: 8, weak: 1 })],
+  sohei: [F("sohei", "temple_bell", "Temple Bell", "attack", 2, "all", "Deal 8 damage to ALL enemies. Apply 2 Weak.", { dmg: 8, weak: 2 }), F("sohei", "thousand_strikes", "Thousand Strikes", "attack", 2, "enemy", "Deal 3 damage six times.", { dmg: 3, hits: 6 })],
+  wokou: [F("wokou", "powder_keg", "Powder Keg", "attack", 2, "all", "Deal 11 damage to ALL enemies. Apply 3 Burn. Exhaust.", { dmg: 11, burn: 3, exhaust: true }), F("wokou", "krakens_grip", "Kraken's Grip", "attack", 1, "enemy", "Deal 7 damage. Stun 1 turn. Exhaust.", { dmg: 7, stun: 1, exhaust: true })],
+  buke: [F("buke", "piercing_arrow", "Piercing Arrow", "attack", 1, "enemy", "Deal 9 damage. Ignores Block.", { dmg: 9, ignoreBlock: true }), F("buke", "rain_of_a_hundred", "Rain of a Hundred", "attack", 2, "all", "Deal 3 damage to ALL enemies three times.", { dmg: 3, hits: 3 })],
+  bushi: [F("bushi", "crescent_moon", "Crescent Moon", "attack", 2, "enemy", "Deal 13 damage. Gain 8 Block.", { dmg: 13, block: 8 }), F("bushi", "code_of_honor", "Code of Honor", "skill", 1, "self", "Gain 8 Block. Draw 1.", { block: 8, draw: 1 })],
+  warrior: [F("warrior", "earthbreaker", "Earthbreaker", "attack", 2, "all", "Deal 12 damage to ALL enemies.", { dmg: 12 }), F("warrior", "battle_rage", "Battle Rage", "skill", 0, "self", "Lose 3 HP. +5 damage on every hit this turn.", { selfDamage: 3, tempStrength: 5 })],
+  yamabushi: [F("yamabushi", "tengu_gale", "Tengu Gale", "attack", 1, "all", "Deal 6 damage to ALL enemies.", { dmg: 6 }), F("yamabushi", "mountain_seal", "Mountain Seal", "skill", 1, "self", "Gain 14 Block. Exhaust.", { block: 14, exhaust: true })],
+};
+
+/** The same card, sharper: bigger numbers (in the text too), or one Energy cheaper for powers. */
+export function upgradeCard(c: Card): Card {
+  if (c.up) return c;
+  const e: CardEffect = { ...c.effect }; let text = c.text, cost = c.cost;
+  const num = (re: RegExp, to: number) => { text = text.replace(re, (m, n) => m.replace(String(n), String(to))); };
+  if (e.power) { if (cost > 0) cost -= 1; }
+  else if (e.dmg || e.block || (e.heal && !e.dmg)) {
+    if (e.dmg) { const v = e.dmg + ((e.hits || 1) > 1 || e.xCost ? Math.max(1, Math.round(e.dmg * 0.35)) : Math.max(3, Math.round(e.dmg * 0.35))); num(/[Dd]eal (\d+)/, v); e.dmg = v; }
+    if (e.block) { const v = e.block + Math.max(3, Math.round(e.block * 0.35)); num(/(\d+) Block/, v); e.block = v; }
+    if (e.heal) { const v = e.heal + 4; num(/Heal (\d+)/, v); e.heal = v; }
+  }
+  else if (e.poison) { num(/(\d+) Poison/, e.poison + 3); e.poison += 3; }
+  else if (e.strength) { num(/(\d+) Strength/, e.strength + 1); e.strength += 1; }
+  else if (e.tempStrength) { num(/\+(\d+) damage/, e.tempStrength + 2); e.tempStrength += 2; }
+  else if (e.weak) { num(/(\d+) Weak/, e.weak + 1); e.weak += 1; }
+  else if (e.energy) { num(/(\d+) Energy/, e.energy + 1); e.energy += 1; }
+  else if (e.draw) { num(/Draw (\d+)/, e.draw + 1); e.draw += 1; }
+  return { ...c, up: true, name: `${c.name}+`, text, cost, effect: e };
+}
+
+export const CARD_BY_ID: Record<string, Card> = Object.fromEntries([STRIKE, GUARD, FOCUS, ...Object.values(FACTION_CARDS), ...Object.values(FACTION_POOL).flat(), ...CARD_POOL].map((c) => [c.id, c]));
 
 export function starterDeck(factionId: string): Card[] {
   const special = FACTION_CARDS[factionId] || FACTION_CARDS.samurai;

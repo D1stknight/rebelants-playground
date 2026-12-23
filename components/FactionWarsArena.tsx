@@ -10,14 +10,16 @@
 // `window.__fwArenaFinish()` resolves once the finishing move is over, so the game can wait for it before moving on.
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { uniKit, hasChampion, championUrl, championSword } from "./fight/mocap";
 import { useGLTF, PerformanceMonitor } from "@react-three/drei";
 import { EffectComposer, Bloom, ChromaticAberration, SMAA, ToneMapping, Vignette } from "@react-three/postprocessing";
 import { BlendFunction, ToneMappingMode, type ChromaticAberrationEffect } from "postprocessing";
-import { CanvasTexture, Color, Fog, HalfFloatType, Object3D as Object3DCtor, SRGBColorSpace, Vector2, type PerspectiveCamera, type PointLight, type SpotLight } from "three";
+import { Color, Fog, HalfFloatType, Object3D as Object3DCtor, Vector2, type PerspectiveCamera, type PointLight, type SpotLight } from "three";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { FightStage, type StageEvent } from "./fight/stage";
-import { finishersFor, type Finisher } from "./fight/finishers";
+import { autoFinisher, finishersFor, type Finisher } from "./fight/finishers";
 import { fightAudio } from "./fight/audio";
+import { arenaFor, homeOf, buildArena, THEMES, type ArenaScene } from "./fight/arenas";
 
 export type FWAnim = "idle" | "attack" | "magic" | "trick" | "defend" | "hit" | "win" | "lose";
 export type FWBattleAnim = "idle" | "clash" | "win" | "lose";
@@ -44,6 +46,12 @@ export type FactionWarsArenaProps = {
   preload?: string[];
   /** Banner shown during the fly-in when a new match-up starts, e.g. "TERRITORY 3 · SHOGUN'S HOLD". */
   title?: string;
+  /** picks which of the two home arenas is used; the same seed always gives the same place */
+  arenaSeed?: string;
+  /** PvP: both players see the same place, whoever is on the left */
+  arenaShared?: boolean;
+  /** a fixed place (a key of THEMES), used by previews */
+  arena?: string;
   /** Let the player pick the finishing move when they win (solo). Otherwise it's picked automatically. */
   finisherChoice?: boolean;
   /** optional game sound hooks (useFWAudio().sfx) for the finishing moves */
@@ -61,8 +69,10 @@ declare global {
 type Side = "player" | "enemy";
 const SIDE_X: Record<Side, number> = { player: -0.78, enemy: 0.78 };
 const SUPPORTED = ["ashigaru", "buke", "bushi", "kenshi", "ronin", "samurai", "shogun", "sohei", "warrior", "wokou", "yamabushi"];
-const modelPath = (f: string) => `/faction-wars/characters/${SUPPORTED.includes(f) ? f : "samurai"}/${SUPPORTED.includes(f) ? f : "samurai"}.glb`;
-export function preloadFaction(f: string) { useGLTF.preload(modelPath(f)); }
+const modelPath = (f: string) => hasChampion(f) ? championUrl(f) : `/faction-wars/characters/${SUPPORTED.includes(f) ? f : "samurai"}/${SUPPORTED.includes(f) ? f : "samurai"}.glb`;
+// a faction whose Universe fighter is not forged yet has no sword of its own; any small file keeps the hook order
+const swordPath = (f: string) => championSword(hasChampion(f) ? f : "ronin");
+export function preloadFaction(f: string) { useGLTF.preload(modelPath(f)); useGLTF.preload(swordPath(f)); }
 
 // ── palette from a faction colour ─────────────────────────────────────────────
 function mix(a: string, b: string, t: number) { return "#" + new Color(a).lerp(new Color(b), t).getHexString(); }
@@ -83,34 +93,36 @@ function palette(defenderColor: string, playerColor: string) {
 type Director = { punch: number; shake: number; intro: number | null; ko: { side: Side; at: number } | null; lowHp: { player: boolean; enemy: boolean } };
 const newDirector = (): Director => ({ punch: 0, shake: 0, intro: null, ko: null, lowHp: { player: false, enemy: false } });
 
-function Atmosphere({ fog, dir }: { fog: string; dir: React.MutableRefObject<Director> }) {
+function Atmosphere({ fog, dir, deep }: { fog: string; dir: React.MutableRefObject<Director>; deep?: boolean }) {
   const { scene } = useThree();
   const fogRef = useRef<Fog | null>(null);
   useEffect(() => { const f = new Fog(new Color(fog), 4.5, 15); fogRef.current = f; scene.fog = f; return () => { scene.fog = null; }; }, [scene, fog]);
   useFrame((_, dt) => {
     const f = fogRef.current; if (!f) return;
     const low = dir.current.lowHp.player || dir.current.lowHp.enemy;
-    const targetFar = dir.current.ko ? 12 : low ? 11 : 15;
+    const targetFar = deep ? 30 : dir.current.ko ? 12 : low ? 11 : 15;
     f.far += (targetFar - f.far) * Math.min(1, dt * 2);
   });
   return null;
 }
 
-function Motes({ color, count = 45 }: { color: string; count?: number }) {
-  const ref = useRef<any>(null);
-  const seeds = useMemo(() => Array.from({ length: count }, (_, i) => ({ x: (Math.sin(i * 12.9898) * 43758.5453) % 1, y: (Math.sin(i * 78.233) * 43758.5453) % 1, z: (Math.sin(i * 39.346) * 43758.5453) % 1, s: 0.5 + ((i * 7) % 5) / 5 })), [count]);
-  useFrame(({ clock }) => {
-    const g = ref.current; if (!g) return; const t = clock.getElapsedTime();
-    g.children.forEach((m: any, i: number) => { const sd = seeds[i]; m.position.set(sd.x * 9 - 4.5, ((sd.y * 3 + t * 0.1 * sd.s) % 3) + 0.1, sd.z * 6 - 4); m.scale.setScalar(0.011 + Math.sin(t * 2 + i) * 0.004); });
-  });
-  return (
-    <group ref={ref}>
-      {seeds.map((_, i) => (<mesh key={i}><sphereGeometry args={[1, 6, 6]} /><meshBasicMaterial color={color} transparent opacity={0.6} /></mesh>))}
-    </group>
-  );
+
+const CAM_BASE = { y: 1.02, z: 4.35, lookY: 1.16, fov: 40 };
+
+/** the place the duel is fought in: built once per arena, ticked with the stage's mood */
+function ArenaPlace({ stage, low, home }: { stage: FightStage; low: boolean; home: string }) {
+  const { gl, scene } = useThree(); const ref = useRef<ArenaScene | null>(null);
+  useEffect(() => { const a = buildArena(gl, home, low); a.group.userData.guardians = a.guardians; ref.current = a; scene.add(a.group); const env = scene.environment; scene.environment = a.env; (scene as any).environmentIntensity = 0.7; return () => { scene.remove(a.group); scene.environment = env; a.dispose(); ref.current = null; }; }, [gl, scene, low, home]);
+  useFrame((_, dt) => ref.current?.update(Math.min(0.05, dt) * Math.max(0.3, stage.timeScale), stage.mood, !!stage.cam));
+  return null;
 }
 
-const CAM_BASE = { y: 1.1, z: 4.15, lookY: 0.98, fov: 36 };
+/** the home fighter, twice, as giants of stone (once its model is there) */
+function Guardians({ home, low }: { home: string; low: boolean }) {
+  const g = useGLTF(modelPath(homeOf(home))) as any; const { scene } = useThree(); const done = useRef<any>(null);
+  useFrame(() => { const a = scene.getObjectByName("arena-" + home); if (a && done.current !== a) { done.current = a; if (!low && hasChampion(homeOf(home))) a.userData.guardians?.(g); } });
+  return null;
+}
 
 function CameraRig({ dir, stage }: { dir: React.MutableRefObject<Director>; stage: FightStage }) {
   const { camera } = useThree();
@@ -118,7 +130,7 @@ function CameraRig({ dir, stage }: { dir: React.MutableRefObject<Director>; stag
   useEffect(() => { stage.fx.camera = camera; }, [camera, stage]);
   useFrame(({ clock }, dt) => {
     const d = dir.current; const t = clock.getElapsedTime(); const now = performance.now();
-    let tx = Math.sin(t * 0.25) * 0.1, ty = CAM_BASE.y + Math.sin(t * 0.4) * 0.03, tz = CAM_BASE.z, lx = 0, ly = CAM_BASE.lookY, lz = 0, ease = 6, fov = CAM_BASE.fov;
+    let tx = Math.sin(t * 0.22) * 0.42, ty = CAM_BASE.y - 0.12 + Math.sin(t * 0.31) * 0.08, tz = CAM_BASE.z, lx = 0, ly = CAM_BASE.lookY, lz = 0, ease = 6, fov = CAM_BASE.fov;
     const shot = stage.cam;
     if (shot) {
       tx = shot.pos.x; ty = shot.pos.y; tz = shot.pos.z; lx = shot.look.x; ly = shot.look.y; lz = shot.look.z; ease = shot.ease || 4; fov = shot.fov || CAM_BASE.fov;
@@ -138,20 +150,23 @@ function CameraRig({ dir, stage }: { dir: React.MutableRefObject<Director>; stag
     const s = d.shake;
     const c = cur.current; const a = Math.min(1, dt * ease);
     c.x += (tx - c.x) * a; c.y += (ty - c.y) * a; c.z += (tz - c.z) * a; c.lx += (lx - c.lx) * a; c.ly += (ly - c.ly) * a; c.lz += (lz - c.lz) * a; c.fov += (fov - c.fov) * a;
-    camera.position.set(c.x + (Math.random() - 0.5) * s * 0.09, c.y + (Math.random() - 0.5) * s * 0.06, c.z);
-    const pc = camera as PerspectiveCamera; if (Math.abs(pc.fov - c.fov) > 0.01) { pc.fov = c.fov; pc.updateProjectionMatrix(); }
+    camera.position.set(c.x + (Math.random() - 0.5) * s * 0.09, Math.max(0.2, c.y + (Math.random() - 0.5) * s * 0.06), c.z);
+    const pc = camera as PerspectiveCamera;
+    // a tall, narrow arena keeps both fighters in frame by widening the lens
+    const want = pc.aspect < 1.2 ? (2 * Math.atan(Math.tan((c.fov * Math.PI) / 360) * (1.2 / pc.aspect)) * 180) / Math.PI : c.fov;
+    if (Math.abs(pc.fov - want) > 0.01) { pc.fov = want; pc.updateProjectionMatrix(); }
     camera.lookAt(c.lx, c.ly, c.lz);
   });
   return null;
 }
 
-function Lights({ pal, playerColor, enemyColor, dir }: { pal: ReturnType<typeof palette>; playerColor: string; enemyColor: string; dir: React.MutableRefObject<Director> }) {
+function Lights({ pal, playerColor, enemyColor, dir, stage }: { pal: ReturnType<typeof palette>; playerColor: string; enemyColor: string; dir: React.MutableRefObject<Director>; stage: FightStage }) {
   const amb = useRef<any>(null); const key = useRef<any>(null); const pl = useRef<PointLight | null>(null); const el = useRef<PointLight | null>(null); const spot = useRef<SpotLight | null>(null);
   const red = useMemo(() => new Color("#ff3b3b"), []);
   const pc = useMemo(() => new Color(playerColor), [playerColor]); const ec = useMemo(() => new Color(enemyColor), [enemyColor]);
   useFrame(({ clock }, dt) => {
     const d = dir.current; const t = clock.getElapsedTime(); const a = Math.min(1, dt * 4);
-    const dim = d.ko ? 0.6 : 1;
+    const dim = (d.ko ? 0.6 : 1) * (1 - stage.mood.dark * 0.45);
     if (amb.current) amb.current.intensity += (1.15 * dim - amb.current.intensity) * a;
     if (key.current) key.current.intensity += (1.9 * dim - key.current.intensity) * a;
     const pulse = 0.5 + 0.5 * Math.sin(t * 6);
@@ -159,7 +174,7 @@ function Lights({ pal, playerColor, enemyColor, dir }: { pal: ReturnType<typeof 
     if (el.current) { el.current.color.copy(ec); if (d.lowHp.enemy) el.current.color.lerp(red, 0.5 + 0.5 * pulse); el.current.intensity += ((d.lowHp.enemy ? 2.2 + pulse * 1.6 : 2.2) - el.current.intensity) * a; }
     if (spot.current) {
       const winnerX = d.ko ? -SIDE_X[d.ko.side] : 0;
-      spot.current.intensity += ((d.ko ? 10 : 0) - spot.current.intensity) * a;
+      spot.current.intensity += ((d.ko && !stage.fin ? 10 : 0) - spot.current.intensity) * a;
       spot.current.position.set(winnerX, 4.2, 1.2); spot.current.target.position.set(winnerX, 0.8, 0.1); spot.current.target.updateMatrixWorld();
     }
   });
@@ -176,21 +191,6 @@ function Lights({ pal, playerColor, enemyColor, dir }: { pal: ReturnType<typeof 
   );
 }
 
-/** the sky behind the arena, drawn into the scene (so glow / tone mapping treat it like everything else) */
-function Sky({ pal, playerColor, enemyColor }: { pal: ReturnType<typeof palette>; playerColor: string; enemyColor: string }) {
-  const { scene } = useThree();
-  useEffect(() => {
-    const c = document.createElement("canvas"); c.width = 512; c.height = 288; const g = c.getContext("2d")!;
-    const sky = g.createRadialGradient(256, 40, 10, 256, 40, 420); sky.addColorStop(0, pal.skyTop); sky.addColorStop(0.6, pal.skyBottom); sky.addColorStop(1, "#000000");
-    g.fillStyle = sky; g.fillRect(0, 0, 512, 288);
-    for (const [x, col] of [[0.22, playerColor], [0.78, enemyColor]] as const) {
-      const r = g.createRadialGradient(512 * x, 160, 4, 512 * x, 160, 230); r.addColorStop(0, col + "38"); r.addColorStop(1, col + "00"); g.fillStyle = r; g.fillRect(0, 0, 512, 288);
-    }
-    const t = new CanvasTexture(c); t.colorSpace = SRGBColorSpace; const prev = scene.background; scene.background = t;
-    return () => { scene.background = prev; t.dispose(); };
-  }, [scene, pal.skyTop, pal.skyBottom, playerColor, enemyColor]);
-  return null;
-}
 
 /** a light behind each fighter that traces their outline — dark armour (Ronin, Wokou, Warrior) reads against the dark arena */
 function RimLights({ playerColor, enemyColor, dir }: { playerColor: string; enemyColor: string; dir: React.MutableRefObject<Director> }) {
@@ -228,32 +228,18 @@ function ArenaPost({ dir, stage, on }: { dir: React.MutableRefObject<Director>; 
   );
 }
 
-function Ground({ ring }: { ring: string }) {
-  return (
-    <group>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.0, 0]} receiveShadow>
-        <circleGeometry args={[3.8, 48]} />
-        <meshStandardMaterial color="#0b0c12" roughness={0.95} metalness={0.05} />
-      </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.005, 0]}>
-        <ringGeometry args={[3.6, 3.8, 64]} />
-        <meshBasicMaterial color={ring} transparent opacity={0.35} />
-      </mesh>
-      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.008, 0]}>
-        <ringGeometry args={[1.25, 1.3, 48]} />
-        <meshBasicMaterial color={ring} transparent opacity={0.16} />
-      </mesh>
-    </group>
-  );
-}
 
 /** loads both fighters' models into the fight engine and ticks it */
 function Fighters({ stage, player, enemy }: { stage: FightStage; player: ArenaFighter; enemy: ArenaFighter }) {
-  const gp = useGLTF(modelPath(player.id)) as any;
-  const ge = useGLTF(modelPath(enemy.id)) as any;
-  useEffect(() => { const m = cloneSkinned(gp.scene); m.scale.setScalar(0.011); stage.setFighter("player", m, player.id, player.color); // eslint-disable-next-line react-hooks/exhaustive-deps
+  const gp = useGLTF(modelPath(player.id)) as any, sp = useGLTF(swordPath(player.id)) as any;
+  const ge = useGLTF(modelPath(enemy.id)) as any, se = useGLTF(swordPath(enemy.id)) as any;
+  const enter = (side: Side, f: ArenaFighter, g: any, s: any) => {
+    if (hasChampion(f.id)) { const { model, kit } = uniKit(g, s, cloneSkinned); stage.setFighter(side, model, f.id, f.color, 0.78, kit); }
+    else { const m = cloneSkinned(g.scene); m.scale.setScalar(0.011); stage.setFighter(side, m, f.id, f.color); }
+  };
+  useEffect(() => { enter("player", player, gp, sp); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gp.scene, player.id, stage]);
-  useEffect(() => { const m = cloneSkinned(ge.scene); m.scale.setScalar(0.011); stage.setFighter("enemy", m, enemy.id, enemy.color); // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { enter("enemy", enemy, ge, se); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ge.scene, enemy.id, stage]);
   useFrame((_, dt) => stage.update(dt));
   return <primitive object={stage.group} />;
@@ -278,7 +264,7 @@ function useAnimChannel(propAnim: FWAnim) {
 type Float = { id: number; side: Side; text: string; color: string; big: boolean };
 type Choice = { side: Side; options: Finisher[]; until: number };
 
-export default function FactionWarsArena({ player, enemy, battleAnim, registerGlobals = true, height = "clamp(250px, 44vw, 380px)", preload, title, finisherChoice = false, sfx }: FactionWarsArenaProps) {
+export default function FactionWarsArena({ player, enemy, battleAnim, registerGlobals = true, height = "clamp(250px, 44vw, 380px)", preload, title, finisherChoice = false, sfx, arenaSeed = "", arenaShared = false, arena }: FactionWarsArenaProps) {
   const p = useAnimChannel(player.anim);
   const e = useAnimChannel(enemy.anim);
   const dir = useRef<Director>(newDirector());
@@ -363,9 +349,9 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
       // every delayed step checks it still belongs to this knock-out (a new match-up can arrive before the 5 s choice runs out)
       const same = () => stage.f[winner] === W && stage.koSide === loser;
       later(1100, () => { if (same()) setChoice({ side: winner, options, until: performance.now() + 5000 }); });
-      later(6100, () => { if (same() && finState.current.active && !finState.current.running && !stage.fin) runFinisher(winner, options[Math.floor(Math.random() * options.length)]); });
+      later(6100, () => { if (same() && finState.current.active && !finState.current.running && !stage.fin) runFinisher(winner, autoFinisher(W.faction)); });
     } else {
-      later(1900, () => { if (stage.f[winner] === W && stage.koSide === loser) runFinisher(winner, options[Math.floor(Math.random() * options.length)]); });
+      later(1900, () => { if (stage.f[winner] === W && stage.koSide === loser) runFinisher(winner, autoFinisher(W.faction)); });
     }
   }, [stage, later, runFinisher, finishDone]);
 
@@ -439,7 +425,11 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
   const [, force] = useState(0);
   useEffect(() => { if (!choice) return; const t = setInterval(() => force((x) => x + 1), 100); return () => clearInterval(t); }, [choice]);
 
-  const pal = useMemo(() => palette(enemy.color, player.color), [enemy.color, player.color]);
+  const place = arena && THEMES[arena] ? arena : arenaFor(enemy.id, player.id, arenaSeed, arenaShared);
+  const pal = useMemo(() => { const p0 = palette(enemy.color, player.color); const th = THEMES[place]; return { ...p0, skyTop: th.fog, skyBottom: "#05070c", fog: th.fog, ambient: th.ambient, key: th.key, motes: th.wc }; }, [enemy.color, player.color, place]);
+  const low = useMemo(() => typeof window !== "undefined" && (window.matchMedia?.("(pointer: coarse)").matches || (navigator.hardwareConcurrency || 8) <= 4), []);
+  const [bars, setBars] = useState(false);
+  useEffect(() => stage.on((ev) => { if (ev.type === "finisherStart") setBars(true); if (ev.type === "finisherEnd") setBars(false); }), [stage]);
   const clash = battleAnim === "clash";
   const playerLost = battleAnim === "lose", enemyLost = battleAnim === "win";
 
@@ -462,14 +452,13 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
       <div style={{ position: "absolute", inset: 0, background: `radial-gradient(ellipse at 22% 55%, ${player.color}33 0%, transparent 55%), radial-gradient(ellipse at 78% 55%, ${enemy.color}33 0%, transparent 55%)`, transition: "background .5s" }} />
       <Canvas dpr={[1, 1.5]} shadows gl={{ alpha: false, antialias: true, powerPreference: "high-performance" }} camera={{ position: [0, CAM_BASE.y, CAM_BASE.z], fov: CAM_BASE.fov, near: 0.1, far: 60 }} style={{ position: "absolute", inset: 0 }}>
         <PerformanceMonitor onDecline={() => setFxOn(false)} flipflops={1} />
-        <Sky pal={pal} playerColor={player.color} enemyColor={enemy.color} />
-        <Atmosphere fog={pal.fog} dir={dir} />
+        <ArenaPlace stage={stage} low={low} home={place} />
+        <Suspense fallback={null}><Guardians home={place} low={low} /></Suspense>
+        <Atmosphere fog={pal.fog} dir={dir} deep />
         <CameraRig dir={dir} stage={stage} />
-        <Lights pal={pal} playerColor={player.color} enemyColor={enemy.color} dir={dir} />
+        <Lights pal={pal} playerColor={player.color} enemyColor={enemy.color} dir={dir} stage={stage} />
         <RimLights playerColor={player.color} enemyColor={enemy.color} dir={dir} />
         <ArenaPost dir={dir} stage={stage} on={fxOn} />
-        <Ground ring={pal.ring} />
-        <Motes color={pal.motes} />
         <Suspense fallback={null}>
           <Fighters stage={stage} player={player} enemy={enemy} />
         </Suspense>
@@ -483,6 +472,9 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
           {f.text}
         </div>
       ))}
+
+      {/* film bars while a finishing move plays */}
+      {(["top", "bottom"] as const).map((s) => <div key={s} style={{ position: "absolute", left: 0, right: 0, [s]: 0, height: bars ? "8%" : 0, background: "#000", transition: "height .35s ease", pointerEvents: "none", zIndex: 1 }} />)}
 
       {/* overlays */}
       {nameTag(player, "left", playerLost)}
@@ -544,4 +536,4 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
   );
 }
 
-SUPPORTED.forEach((f) => useGLTF.preload(modelPath(f)));
+SUPPORTED.forEach((f) => { if (!hasChampion(f)) useGLTF.preload(modelPath(f)); });

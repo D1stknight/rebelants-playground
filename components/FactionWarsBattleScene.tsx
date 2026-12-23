@@ -168,9 +168,11 @@ export interface BattleSceneProps {
   // Optional slot for leaderboard rendered inside final_result.
   // PvP passes null; AI mode passes its <FWLeaderboardPanel /> here.
   leaderboardSlot?: React.ReactNode;
+  // PvP passes the challenge id, so both players (and spectators) fight in the same arena.
+  arenaSeed?: string;
 }
 
-export function FactionWarsBattleScene({ state, actions, enableHealing = true, showMovePicker = true, enableHowToPlay = true, leaderboardSlot = null }: BattleSceneProps) {
+export function FactionWarsBattleScene({ state, actions, enableHealing = true, showMovePicker = true, enableHowToPlay = true, leaderboardSlot = null, arenaSeed = "" }: BattleSceneProps) {
   // Destructure state into local names so the original JSX doesn't need rewriting
   const {
     phase,
@@ -306,6 +308,8 @@ export function FactionWarsBattleScene({ state, actions, enableHealing = true, s
               enemy={{ id: currentDefenderFD.id, name: currentDefenderFD.name, color: currentDefenderFD.color, borderColor: currentDefenderFD.borderColor, anim: enemy3DAnim, hp: enemyHp, label: "Territory Defender", symbolSrc: factionImgPath(currentDefenderFD.id,"symbol") }}
               battleAnim={battleAnim}
               preload={[...team, ...defenders]}
+              arenaSeed={arenaSeed ? `${arenaSeed}|${currentTerritory}` : ""}
+              arenaShared
               title={`TERRITORY ${currentTerritory+1} · ${currentDefenderFD.name.toUpperCase()}\u2019S HOLD`}
               height="clamp(220px, min(44vw, calc(100vh - 360px)), 420px)"
             />

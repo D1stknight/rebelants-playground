@@ -162,7 +162,6 @@ export default function ArenaCharacter({ factionId, anim, animKey, position = [0
   );
 }
 
-SUPPORTED.forEach((f) => useGLTF.preload(modelPath(f)));
 
 /** Warm the GLB + all 8 animation clips for a faction so it appears instantly when it enters the arena. */
 export function preloadFaction(factionId: string) {

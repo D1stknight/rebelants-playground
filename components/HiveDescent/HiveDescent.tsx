@@ -128,7 +128,7 @@ const HiveDescent: React.FC = () => {
     { n: "01", t: "PLAY CARDS, NOT BUTTONS", c: "#f87171", d: "Each turn you draw 5 cards and get 3 energy. The gold number on a card is its cost. Strike hits, Guard blocks, your faction card does something only you can do." },
     { n: "02", t: "READ THE INTENT", c: "#67e8f9", d: "The badge over every enemy is its next move — ⚔ Attack 6 means 6 damage is coming. Block soaks damage for one turn only, so guard the turn it matters and hit the rest of the time." },
     { n: "03", t: "ONE LIFE BAR, TEN FLOORS", c: "#4ade80", d: "Your HP does not refill between floors. Every point you lose on floor 1 is gone on floor 10 unless you Mend at a boon, heal with a card, or carry a relic that does it for you." },
-    { n: "04", t: "BUILD ON THE WAY DOWN", c: "#fbbf24", d: "After each floor pick a boon: a new card for your deck, a relic that lasts all run, or +30 HP. Bosses guard floors 4, 8 and 10. On 3, 6 and 9 you may escape and bank your REBEL." },
+    { n: "04", t: "BUILD ON THE WAY DOWN", c: "#fbbf24", d: "After each floor take a boon, then pick your tunnel: an easy hunt, a royal fight for better loot, a camp, a shrine or the smuggler. Bosses guard floors 4, 8 and 10. On 3, 6 and 9 you may escape and bank your REBEL." },
   ];
   return (
     <div style={{ minHeight: "100vh", color: "#fff", overflowX: "hidden", fontFamily: FONT, background: "#050308", position: "relative" }}>

@@ -6,9 +6,9 @@ import dynamic from "next/dynamic";
 import type { ArenaAnim } from "../arena/ArenaCharacter";
 import type { StageActor, StageFx } from "./DescentStage";
 import { enemySlots, PLAYER_POS, FX_LIFE } from "./DescentStage";
-import { biomeOf, beginBattle, playCard, endTurn, chooseReward, canPlay, cardCost, aliveEnemies, HEAL_REWARD, type Run, type Ev, type RewardOffer, type Enemy, type Who } from "./descentEngine";
+import { biomeOf, beginBattle, playCard, endTurn, chooseReward, choosePath, roomAct, pickCardFor, cancelPick, leaveRoom, actBlocked, isBossFloor, TUNNELS, canPlay, cardCost, aliveEnemies, HEAL_REWARD, type Run, type Ev, type RewardOffer, type TunnelKind, type Enemy, type Who } from "./descentEngine";
 import { getRarityColor } from "./relics";
-import { rarityColor, POWERS, type Card } from "../../lib/descentCards";
+import { rarityColor, upgradeCard, POWERS, type Card } from "../../lib/descentCards";
 import { DESCENT_TOTAL_FLOORS } from "../../lib/descentConfig";
 import { useDescentAudio } from "../../lib/useDescentAudio";
 
@@ -155,7 +155,7 @@ export default function DescentBattle({ run, onRun, onAbandon }: Props) {
         case "heal": { const k = key(ev.who); setDispHp((h) => ({ ...h, [k]: (h[k] ?? 0) + ev.amount })); float(ev.who === "player" ? "player" : ev.who.enemy, `+${ev.amount}`, "#4ade80"); await sleep(260 * f); break; }
         case "status": { const label = ev.status === "energy" ? `⚡ +${ev.amount}` : POWERS[ev.status] ? POWERS[ev.status].name : `${ev.status} +${ev.amount}`; float(ev.who === "player" ? "player" : ev.who.enemy, label, ev.who === "player" ? "#fbbf24" : "#c084fc"); if (ev.status === "poison") spawnFx("poison", ev.who, "#a3e635"); if (POWERS[ev.status]) spawnFx("glyph", "player", "#c084fc"); await sleep(220 * f); break; }
         case "draw": await sleep(120 * f); break;
-        case "text": pushLog(ev.text, ev.tone ?? "info"); await sleep(160 * f); break;
+        case "text": pushLog(ev.text, ev.tone ?? "info"); if (ev.text.startsWith("The Queen")) { setBanner(ev.text.includes("steals") ? "THE QUEEN RISES" : "THE QUEEN'S FURY"); setShake((k) => k + 1); later(2400, () => setBanner(null)); } await sleep(160 * f); break;
         case "turn": if (ev.n > 1) pushLog(`— turn ${ev.n} —`, "info"); break;
         case "enemyDown": { pushLog(`${ev.name} destroyed · +${ev.rebel} REBEL`, "good"); audio.sfx.enemyDie(); const id = ev.enemy; later(350, () => { setDissolve((d) => ({ ...d, [String(id)]: performance.now() })); spawnFx("dissolve", { enemy: id }, biome.particleColor); }); later(1900, () => setGone((g) => ({ ...g, [String(id)]: true }))); await sleep(900); break; }
         case "floorClear": await sleep(1100); pushLog(`Floor ${ev.floor} cleared`, "boom"); audio.sfx.floorClear(); setFlash("rgba(255,255,255,0.35)"); later(300, () => setFlash(null)); await sleep(1000); break;
@@ -219,7 +219,7 @@ export default function DescentBattle({ run, onRun, onAbandon }: Props) {
   const p = run.player;
   const playerActor: StageActor = { id: -1, factionId: run.factionId, anim: pAnim.anim, animKey: pAnim.key, dead: !!dead.player, scale: 1, flashKey: flashes.player || 0, pos: PLAYER_POS };
   const slots = enemySlots(run.enemies.length);
-  const enemyActors: StageActor[] = run.enemies.map((e, i) => ({ e, i })).filter(({ e }) => (e.alive || dead[String(e.id)]) && !gone[String(e.id)]).map(({ e, i }) => ({ id: e.id, factionId: e.factionId, anim: eAnims[e.id]?.anim ?? "idle", animKey: eAnims[e.id]?.key ?? 0, dead: !!dead[String(e.id)] || !e.alive, scale: e.scale, flashKey: flashes[String(e.id)] || 0, pos: slots[i], dissolveAt: dissolve[String(e.id)] ?? null }));
+  const enemyActors: StageActor[] = run.enemies.map((e, i) => ({ e, i })).filter(({ e }) => (e.alive || dead[String(e.id)]) && !gone[String(e.id)]).map(({ e, i }) => ({ id: e.id, factionId: e.factionId, boss: e.isBoss, queen: e.kind === "the_queen", stage: e.stage || 1, look: i, anim: eAnims[e.id]?.anim ?? "idle", animKey: eAnims[e.id]?.key ?? 0, dead: !!dead[String(e.id)] || !e.alive, scale: e.scale, flashKey: flashes[String(e.id)] || 0, pos: slots[i], dissolveAt: dissolve[String(e.id)] ?? null }));
   const enemyById = useMemo(() => Object.fromEntries(run.enemies.map((e) => [e.id, e])) as Record<number, Enemy>, [run.enemies]);
 
   const renderEnemyLabel = useCallback((id: number) => {
@@ -228,8 +228,8 @@ export default function DescentBattle({ run, onRun, onAbandon }: Props) {
     const isT = id === targetId;
     const statuses = [e.poison > 0 && `☠${e.poison}`, e.burn > 0 && `🔥${e.burn}`, e.stun > 0 && `💫${e.stun}`, e.vulnerable > 0 && `▼${e.vulnerable}`, e.weak > 0 && `≈${e.weak}`, e.strength > 0 && `↑${e.strength}`].filter(Boolean) as string[];
     return (
-      <div style={{ width: 168, fontFamily: FONT, textAlign: "center", transform: "translateY(-6px)", filter: isT ? "drop-shadow(0 0 10px #ffd166aa)" : "none" }}>
-        <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.14em", color: isT ? "#ffd166" : "#fff", textShadow: "0 1px 6px #000" }}>{e.isBoss ? "☠ " : ""}{e.name.toUpperCase()}</div>
+      <div style={{ width: e.kind === "the_queen" ? 230 : 168, fontFamily: FONT, textAlign: "center", transform: "translateY(-6px)", filter: isT ? "drop-shadow(0 0 10px #ffd166aa)" : "none" }}>
+        <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.14em", color: isT ? "#ffd166" : "#fff", textShadow: "0 1px 6px #000" }}>{e.isBoss ? "☠ " : ""}{e.name.toUpperCase()}{(e.stage || 1) > 1 ? (e.stage === 3 ? " · FURY" : " · WINGED") : ""}</div>
         <div style={{ margin: "4px auto 0", height: 6, width: 120, background: "rgba(0,0,0,0.6)", borderRadius: 4, overflow: "hidden", border: "1px solid rgba(255,255,255,0.15)" }}>
           <div style={{ height: "100%", width: `${pct * 100}%`, background: `linear-gradient(90deg, ${biome.particleColor}, #ff3366)`, transition: "width .3s" }} />
         </div>
@@ -264,7 +264,7 @@ export default function DescentBattle({ run, onRun, onAbandon }: Props) {
 
   return (
     <div style={{ position: "fixed", inset: 0, background: "#000", color: "#fff", overflow: "hidden", fontFamily: FONT }}>
-      <DescentStage biome={biome} player={playerActor} enemies={enemyActors} targetId={targetId} onPickTarget={onPickTarget} shake={shake} speedRef={speedRef} fx={fx} renderEnemyLabel={renderEnemyLabel} renderEnemyFloats={renderEnemyFloats} />
+      <DescentStage biome={biome} player={playerActor} enemies={enemyActors} impact={IMPACT} targetId={targetId} onPickTarget={onPickTarget} shake={shake} speedRef={speedRef} fx={fx} renderEnemyLabel={renderEnemyLabel} renderEnemyFloats={renderEnemyFloats} />
       {flash && <div style={{ position: "absolute", inset: 0, background: flash, pointerEvents: "none", animation: "hdFlash .35s ease-out both" }} />}
 
       {/* top bar */}
@@ -304,7 +304,7 @@ export default function DescentBattle({ run, onRun, onAbandon }: Props) {
       </div>
 
       {/* log */}
-      <div style={{ position: "absolute", right: 14, bottom: isMobile ? 236 : 250, width: isMobile ? 160 : 260, pointerEvents: "none", textAlign: "right" }}>
+      <div style={{ position: "absolute", left: 14, bottom: isMobile ? 256 : 250, width: isMobile ? 190 : 260, pointerEvents: "none", textAlign: "left" }}>
         {log.map((l, i) => (<div key={l.id} style={{ fontSize: isMobile ? 9 : 11, opacity: 0.35 + (i / Math.max(1, log.length - 1)) * 0.65, color: l.tone === "good" ? "#4ade80" : l.tone === "bad" ? "#f87171" : l.tone === "boom" ? "#fbbf24" : "#e5e7eb", textShadow: "0 1px 4px #000", marginTop: 2 }}>{l.text}</div>))}
       </div>
 
@@ -322,29 +322,29 @@ export default function DescentBattle({ run, onRun, onAbandon }: Props) {
           </div>
         </div>
 
-        <div style={{ display: "flex", alignItems: "flex-end", gap: isMobile ? 6 : 12 }}>
+        <div style={{ display: "flex", flexWrap: isMobile ? "wrap" : "nowrap", justifyContent: "space-between", alignItems: isMobile ? "center" : "flex-end", gap: isMobile ? 6 : 12 }}>
           {/* energy + piles */}
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, minWidth: isMobile ? 54 : 70 }}>
+          <div style={{ display: "flex", flexDirection: isMobile ? "row" : "column", alignItems: "center", gap: isMobile ? 10 : 6, minWidth: isMobile ? 54 : 70 }}>
             <div style={{ width: isMobile ? 48 : 60, height: isMobile ? 48 : 60, borderRadius: "50%", border: "2px solid #fbbf24", background: "radial-gradient(circle at 40% 35%, #fde68a, #b45309)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: isMobile ? 18 : 22, fontWeight: 900, color: "#1a1206", boxShadow: "0 0 24px #fbbf2466" }}>{p.energy}<span style={{ fontSize: 10, opacity: 0.7 }}>/{p.maxEnergy + (p.powers.momentum || 0)}</span></div>
             <button type="button" onClick={() => setShowPile(showPile === "draw" ? null : "draw")} style={{ fontFamily: FONT, background: "rgba(0,0,0,0.6)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 8, padding: "3px 8px", color: "#fff", fontSize: 9, cursor: "pointer" }}>DRAW {run.draw.length}</button>
           </div>
 
           {/* hand */}
-          <div style={{ flex: 1, display: "flex", gap: isMobile ? 4 : 8, justifyContent: run.hand.length > 6 ? "flex-start" : "center", alignItems: "flex-end", overflowX: run.hand.length > 6 ? "auto" : "visible", overflowY: "visible", padding: "16px 8px 4px" }}>
+          <div style={{ flex: isMobile ? "1 0 100%" : 1, minWidth: 0, order: isMobile ? -1 : 0, display: "flex", gap: isMobile ? 5 : 8, justifyContent: run.hand.length > (isMobile ? 5 : 6) ? "flex-start" : "center", alignItems: "flex-end", overflowX: run.hand.length > (isMobile ? 5 : 6) ? "auto" : "visible", overflowY: "visible", padding: isMobile ? "14px 2px 2px" : "16px 8px 4px" }}>
             {run.hand.map((c, i) => {
               const cost = c.effect.xCost ? p.energy : cardCost(run, c);
               const ok = canPlay(run, i) && !busy && run.phase === "battle";
               const sel = selected === i; const col = TYPE_COLOR[c.type]; const rc = rarityColor(c.rarity);
               return (
                 <button key={`${c.id}-${i}`} type="button" onClick={() => onCardClick(i)} title={c.text}
-                  style={{ fontFamily: FONT, flex: "0 0 auto", width: isMobile ? 84 : 118, height: isMobile ? 118 : 156, borderRadius: 12, textAlign: "left", padding: isMobile ? 6 : 9, position: "relative",
-                    border: `1px solid ${sel ? "#ffd166" : ok ? col + "99" : "rgba(255,255,255,0.12)"}`, background: ok ? `linear-gradient(180deg, ${col}22, rgba(8,8,14,0.92))` : "rgba(10,10,14,0.85)",
+                  style={{ fontFamily: FONT, flex: "0 0 auto", width: isMobile ? "calc((100vw - 42px) / 5)" : 122, height: isMobile ? 124 : 160, minWidth: isMobile ? 62 : 0, borderRadius: 12, textAlign: "left", padding: isMobile ? 6 : 9, position: "relative",
+                    border: `1px solid ${sel ? "#ffd166" : ok ? col + "99" : "rgba(255,255,255,0.12)"}`, background: ok ? `linear-gradient(180deg, ${col}55, #14101a 46%, #0c0a10)` : "#0d0b11",
                     color: ok ? "#fff" : "rgba(255,255,255,0.35)", cursor: ok ? "pointer" : "not-allowed", boxShadow: sel ? "0 0 26px #ffd16688" : ok ? `0 0 14px ${col}33` : "none",
                     transform: sel ? "translateY(-14px) scale(1.04)" : "none", transition: "all .15s", animation: `hdCard .35s ${i * 0.05}s ease-out both` }}>
                   <div style={{ position: "absolute", top: -8, left: -8, width: 24, height: 24, borderRadius: "50%", background: ok ? "#fbbf24" : "#555", color: "#1a1206", fontWeight: 900, fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center", border: "2px solid #000" }}>{c.effect.xCost ? "X" : cost}</div>
-                  <div style={{ fontSize: isMobile ? 10 : 12, fontWeight: 900, lineHeight: 1.1, color: ok ? rc : undefined }}>{c.name}</div>
+                  <div style={{ fontSize: isMobile ? 11 : 14, fontWeight: 900, lineHeight: 1.15, color: ok ? rc : undefined }}>{c.name}</div>
                   <div style={{ fontSize: 8, letterSpacing: "0.15em", color: col, marginTop: 3 }}>{c.type.toUpperCase()}{c.target === "all" ? " · ALL" : ""}</div>
-                  <div style={{ fontSize: isMobile ? 9 : 10, marginTop: 6, lineHeight: 1.3, opacity: 0.9 }}>{c.text}</div>
+                  <div style={{ fontSize: isMobile ? 10 : 12, marginTop: 5, lineHeight: 1.28, opacity: 0.92 }}>{c.text}</div>
                   {!isMobile && <div style={{ position: "absolute", bottom: 6, right: 8, fontSize: 9, opacity: 0.35 }}>{i + 1}</div>}
                 </button>
               );
@@ -353,7 +353,7 @@ export default function DescentBattle({ run, onRun, onAbandon }: Props) {
           </div>
 
           {/* end turn */}
-          <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 6, minWidth: isMobile ? 64 : 90 }}>
+          <div style={{ display: "flex", flexDirection: isMobile ? "row-reverse" : "column", alignItems: "center", gap: isMobile ? 10 : 6, minWidth: isMobile ? 64 : 90 }}>
             <button type="button" onClick={doEndTurn} disabled={!canEnd} style={{ fontFamily: FONT, width: isMobile ? 62 : 88, height: isMobile ? 62 : 88, borderRadius: "50%", border: `2px solid ${canEnd ? "#f87171" : "rgba(255,255,255,0.15)"}`, background: canEnd ? "radial-gradient(circle at 40% 35%, #fca5a5, #7f1d1d)" : "rgba(0,0,0,0.5)", color: canEnd ? "#fff" : "rgba(255,255,255,0.3)", fontSize: isMobile ? 9 : 11, fontWeight: 900, letterSpacing: "0.12em", cursor: canEnd ? "pointer" : "not-allowed", boxShadow: canEnd ? "0 0 24px #f8717166" : "none" }}>{busy ? "…" : "END\nTURN"}</button>
             <button type="button" onClick={() => setShowPile(showPile === "discard" ? null : "discard")} style={{ fontFamily: FONT, background: "rgba(0,0,0,0.6)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 8, padding: "3px 8px", color: "#fff", fontSize: 9, cursor: "pointer" }}>DISCARD {run.discard.length}</button>
           </div>
@@ -380,6 +380,8 @@ export default function DescentBattle({ run, onRun, onAbandon }: Props) {
 
       {showHelp && <HelpOverlay onClose={closeHelp} factionCard={run.deck.find((c) => c.rarity === "faction")} />}
       {run.phase === "reward" && !busy && <RewardOverlay run={run} onChoose={(o) => onRun(chooseReward(run, o))} />}
+      {run.phase === "path" && <PathOverlay run={run} onPick={(k) => { audio.sfx.card(); onRun(choosePath(run, k)); }} />}
+      {run.phase === "room" && <RoomOverlay run={run} onRun={(r) => { audio.sfx.card(); onRun(r); }} />}
 
       <style>{`
         @keyframes hdFlash{from{opacity:.9}to{opacity:0}}
@@ -412,7 +414,7 @@ function HelpOverlay({ onClose, factionCard }: { onClose: () => void; factionCar
     { n: "1", c: "#f87171", t: "PLAY YOUR HAND", d: `You get 3 ⚡ and 5 cards every turn. Click a card (or press its number) to play it. Strike = 6 damage, Guard = 5 Block${factionCard ? `, ${factionCard.name} = "${factionCard.text}"` : ""}.` },
     { n: "2", c: "#67e8f9", t: "READ THE INTENT, THEN DECIDE", d: "Every enemy shows its next move. The HUD adds it up: INCOMING 10 − 🛡 5 = 5 TO YOU. If that number is big, Guard. If it's 0, spend everything on damage." },
     { n: "3", c: "#4ade80", t: "ONE LIFE BAR", d: "Your HP carries across all 10 floors and does not refill. Kill fast, block the heavy turns, take Mend when you're hurt." },
-    { n: "4", c: "#fbbf24", t: "WHEN YOUR ENERGY IS SPENT", d: "The hive takes its turn on its own. Then you draw a fresh hand. Kill everything on the floor and you pick a boon before the next one." },
+    { n: "4", c: "#fbbf24", t: "WHEN YOUR ENERGY IS SPENT", d: "The hive takes its turn on its own. Then you draw a fresh hand. Kill everything on the floor and you pick a boon, then a tunnel to the next one." },
   ];
   return (
     <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.82)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 60, overflowY: "auto", fontFamily: FONT }}>
@@ -443,17 +445,18 @@ function HelpOverlay({ onClose, factionCard }: { onClose: () => void; factionCar
 }
 
 function RewardOverlay({ run, onChoose }: { run: Run; onChoose: (o: RewardOffer) => void }) {
-  const [sel, setSel] = useState<number | null>(null);
-  const offers = run.rewardOffers.filter((o) => o.kind !== "cashout");
+  const offers = run.rewardOffers.filter((o) => o.kind !== "cashout"); const rested = offers.every((o) => o.kind === "skip");
+  const [sel, setSel] = useState<number | null>(rested ? 0 : null);
   const cash = run.rewardOffers.find((o) => o.kind === "cashout");
   const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
   return (
     <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.78)", backdropFilter: "blur(6px)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 50, overflowY: "auto" }}>
       <div style={{ fontSize: 11, letterSpacing: "0.5em", color: "#fbbf24" }}>FLOOR {run.floor} CLEARED · +{run.unbanked} REBEL UNBANKED</div>
-      <div style={{ fontSize: "clamp(22px, 4vw, 34px)", fontWeight: 900, letterSpacing: "0.15em", marginTop: 6 }}>CHOOSE YOUR BOON</div>
+      <div style={{ fontSize: "clamp(22px, 4vw, 34px)", fontWeight: 900, letterSpacing: "0.15em", marginTop: 6 }}>{rested ? "FLOOR CLEARED" : "CHOOSE YOUR BOON"}</div>
       <div style={{ fontSize: 11, opacity: 0.6, marginTop: 4 }}>HP {run.player.hp}/{run.player.maxHp} · Deck {run.deck.length} cards · Next: Floor {run.floor + 1}</div>
       <div style={{ display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "center", width: "100%", maxWidth: 980, marginTop: 22 }}>
-        {offers.map((o, i) => {
+        {rested && <div style={{ fontSize: 13, opacity: 0.8 }}>You rested at the camp, so there is no boon this time.</div>}
+        {!rested && offers.map((o, i) => {
           const isSel = sel === i;
           const c = o.kind === "card" ? rarityColor(o.card.rarity) : o.kind === "relic" ? getRarityColor(o.relic.rarity) : o.kind === "heal" ? "#4ade80" : "#fbbf24";
           const tag = o.kind === "card" ? `${o.card.rarity.toUpperCase()} CARD · ${o.card.type.toUpperCase()} · ${o.card.effect.xCost ? "X" : o.card.cost} ⚡` : o.kind === "relic" ? `${o.relic.rarity.toUpperCase()} RELIC` : o.kind === "heal" ? "HEAL" : "BANK IT";
@@ -469,7 +472,7 @@ function RewardOverlay({ run, onChoose }: { run: Run; onChoose: (o: RewardOffer)
         })}
       </div>
       <button type="button" disabled={sel == null} onClick={() => sel != null && onChoose(offers[sel])} style={{ fontFamily: FONT, marginTop: 22, padding: "14px 34px", borderRadius: 14, border: "1px solid rgba(255,255,255,0.2)", background: sel == null ? "rgba(255,255,255,0.08)" : "linear-gradient(180deg,#ff3399,#a3126b)", color: sel == null ? "rgba(255,255,255,0.35)" : "#fff", fontWeight: 900, letterSpacing: "0.2em", fontSize: 13, cursor: sel == null ? "not-allowed" : "pointer", boxShadow: sel == null ? "none" : "0 0 30px #ff339966" }}>
-        ⚔ DESCEND TO FLOOR {run.floor + 1}
+        {rested ? "ON TO THE TUNNELS" : "TAKE IT"}
       </button>
       <div style={{ fontSize: 10, opacity: 0.55, marginTop: 10, letterSpacing: "0.15em" }}>{DESCENT_TOTAL_FLOORS} FLOORS · BOSSES ON 4 · 8 · 10 · DIE AND YOU KEEP HALF</div>
       {cash && (
@@ -477,6 +480,101 @@ function RewardOverlay({ run, onChoose }: { run: Run; onChoose: (o: RewardOffer)
           ⚑ OR ESCAPE NOW · BANK {run.unbanked} REBEL AND END THE RUN
         </button>
       )}
+    </div>
+  );
+}
+
+const OVER: React.CSSProperties = { position: "absolute", inset: 0, background: "rgba(5,2,8,0.86)", backdropFilter: "blur(6px)", padding: 16, zIndex: 50, overflowY: "auto", display: "flex" };
+const PILL: React.CSSProperties = { fontFamily: FONT, padding: "12px 26px", borderRadius: 12, border: "1px solid rgba(255,255,255,0.22)", background: "rgba(255,255,255,0.07)", color: "#fff", fontWeight: 800, letterSpacing: "0.12em", fontSize: 12, cursor: "pointer" };
+
+/** A tunnel mouth, lit from inside by what waits in it. */
+function Mouth({ kind }: { kind: TunnelKind }) {
+  const c = TUNNELS[kind].color; const id = `hdm-${kind}`;
+  const glyph: Record<TunnelKind, React.ReactNode> = {
+    hunt: <path d="M42 92 L70 58 M64 56 L73 55 L72 64 M78 92 L50 58 M56 56 L47 55 L48 64" />,
+    royal: <path d="M40 84 L36 58 L50 70 L60 50 L70 70 L84 58 L80 84 Z" />,
+    camp: <path d="M60 50 C74 64 76 74 70 84 C68 78 65 76 62 72 C60 80 52 80 50 86 C44 74 54 66 60 50 Z M42 94 L78 94" />,
+    shrine: <path d="M38 58 L82 58 M43 66 L77 66 M48 58 L46 94 M72 58 L74 94" />,
+    smuggler: <path d="M50 58 C38 72 38 94 60 94 C82 94 82 72 70 58 Z M50 58 L70 58 M54 50 L66 50" />,
+  };
+  return (
+    <svg viewBox="0 0 120 112" width="100%" aria-hidden style={{ display: "block" }}>
+      <defs><radialGradient id={id} cx="50%" cy="74%" r="62%"><stop offset="0" stopColor={c} stopOpacity=".85" /><stop offset=".5" stopColor={c} stopOpacity=".28" /><stop offset="1" stopColor="#050208" /></radialGradient></defs>
+      <path d="M4 112 L8 62 L18 34 L38 14 L62 5 L86 15 L103 36 L112 66 L116 112 Z" fill="#1d1620" stroke="#3a2d3c" strokeWidth="1.5" />
+      <path d="M18 112 L20 68 L30 42 L46 25 L62 19 L79 27 L92 44 L100 70 L102 112 Z" fill={`url(#${id})`} />
+      <g fill="none" stroke="#fff" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" opacity=".95">{glyph[kind]}</g>
+    </svg>
+  );
+}
+
+function PathOverlay({ run, onPick }: { run: Run; onPick: (k: TunnelKind) => void }) {
+  const next = run.floor + 1, boss = isBossFloor(next), m = typeof window !== "undefined" && window.innerWidth < 640;
+  return (
+    <div style={OVER}>
+      <div style={{ margin: "auto", width: "100%", maxWidth: 860, textAlign: "center" }}>
+        <div style={{ fontSize: "clamp(20px, 4vw, 32px)", fontWeight: 900 }}>Choose your tunnel</div>
+        <div style={{ fontSize: 12, opacity: 0.75, marginTop: 6 }}>{boss ? `A boss waits on floor ${next}. One stop before it.` : `All of them lead to floor ${next}.`} HP {run.player.hp}/{run.player.maxHp}, {run.unbanked} REBEL unbanked</div>
+        <div style={{ display: "flex", flexDirection: m ? "column" : "row", gap: 12, justifyContent: "center", marginTop: 20 }}>
+          {run.paths.map((k, i) => (
+            <button key={k} type="button" onClick={() => onPick(k)} style={{ animation: `hdCard .4s ${i * 0.07}s ease-out both`, flex: m ? "none" : "0 1 260px", display: "flex", flexDirection: m ? "row" : "column", alignItems: "center", gap: 12, padding: m ? 10 : 16, textAlign: m ? "left" : "center", fontFamily: FONT, color: "#fff", background: "#0d0810", border: `1px solid ${TUNNELS[k].color}66`, borderRadius: 14, cursor: "pointer" }}>
+              <span style={{ width: m ? 92 : "82%", flex: "none" }}><Mouth kind={k} /></span>
+              <span><span style={{ display: "block", fontSize: 17, fontWeight: 900, color: TUNNELS[k].color }}>{TUNNELS[k].name}</span><span style={{ display: "block", fontSize: 12, lineHeight: 1.45, opacity: 0.88, marginTop: 4 }}>{TUNNELS[k].text}</span></span>
+            </button>
+          ))}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function MiniCard({ c, onClick, dim }: { c: Card; onClick?: () => void; dim?: boolean }) {
+  return (
+    <button type="button" disabled={!onClick} onClick={onClick} style={{ fontFamily: FONT, textAlign: "left", padding: 10, minHeight: 92, borderRadius: 12, border: `1px solid ${rarityColor(c.rarity)}88`, background: "#120b16", color: "#fff", cursor: onClick ? "pointer" : "default", opacity: dim ? 0.4 : 1 }}>
+      <span style={{ display: "flex", justifyContent: "space-between", gap: 6, fontSize: 13, fontWeight: 900 }}><span style={{ color: c.up ? "#ffd166" : "#fff" }}>{c.name}</span><span style={{ color: "#fbbf24" }}>{c.effect.xCost ? "X" : c.cost}</span></span>
+      <span style={{ display: "block", fontSize: 11, lineHeight: 1.35, opacity: 0.85, marginTop: 5 }}>{c.text}</span>
+    </button>
+  );
+}
+
+function RoomOverlay({ run, onRun }: { run: Run; onRun: (r: Run) => void }) {
+  const room = run.room!; const t = TUNNELS[room.kind]; const [sel, setSel] = useState<number | null>(null);
+  const pend = run.pending; useEffect(() => { setSel(null); }, [pend]);
+  const head = (a: string, b: string) => (<><div style={{ fontSize: "clamp(20px, 4vw, 32px)", fontWeight: 900, color: t.color }}>{a}</div><div style={{ fontSize: 12, opacity: 0.78, marginTop: 6 }}>{b}</div></>);
+  if (pend) {
+    const picked = sel != null ? run.deck[sel] : null;
+    const verb = pend.pick === "upgrade" ? "Upgrade" : pend.pick === "remove" ? "Remove" : "Copy";
+    return (
+      <div style={{ ...OVER, flexDirection: "column", overflow: "hidden" }}>
+        <div style={{ textAlign: "center" }}>{head(`${verb} which card?`, pend.pick === "remove" ? "It is gone for the rest of the run." : pend.pick === "copy" ? "You will have two of it." : "A card can be upgraded once.")}</div>
+        <div style={{ flex: 1, minHeight: 0, overflowY: "auto", width: "100%", maxWidth: 900, margin: "14px auto", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10, padding: 3, alignContent: "start" }}>
+          {run.deck.map((c, i) => { const no = pend.pick === "upgrade" && c.up; return <div key={i} style={{ display: "grid", borderRadius: 13, outline: sel === i ? `2px solid ${t.color}` : "none" }}><MiniCard c={c} dim={!!no} onClick={no ? undefined : () => setSel(i)} /></div>; })}
+        </div>
+        {picked && pend.pick === "upgrade" && <div style={{ width: "100%", maxWidth: 420, margin: "0 auto 10px", display: "grid", gridTemplateColumns: "1fr auto 1fr", gap: 8, alignItems: "center" }}><MiniCard c={picked} /><span style={{ color: t.color, fontSize: 20 }}>→</span><MiniCard c={upgradeCard(picked)} /></div>}
+        <div style={{ display: "flex", gap: 10, justifyContent: "center", paddingBottom: 4 }}>
+          <button type="button" style={PILL} onClick={() => onRun(cancelPick(run))}>Back</button>
+          <button type="button" disabled={!picked} style={{ ...PILL, background: picked ? t.color : "rgba(255,255,255,0.05)", color: picked ? "#120a10" : "rgba(255,255,255,0.4)", cursor: picked ? "pointer" : "not-allowed" }} onClick={() => sel != null && onRun(pickCardFor(run, sel))}>{verb}{picked ? ` ${picked.name}` : ""}</button>
+        </div>
+      </div>
+    );
+  }
+  const sub = room.kind === "camp" ? "Pick one, then the fight." : room.kind === "shrine" ? "Take one bargain, or walk past." : `You carry ${run.unbanked} REBEL you have not banked. Buy as much as you like.`;
+  return (
+    <div style={OVER}>
+      <div style={{ margin: "auto", width: "100%", maxWidth: 860, textAlign: "center" }}>
+        <div style={{ width: "clamp(64px, 14vh, 120px)", margin: "0 auto 8px" }}><Mouth kind={room.kind} /></div>
+        {head(t.name, sub)}
+        <div style={{ fontSize: 12, marginTop: 4, color: "#ff9db4" }}>HP {run.player.hp}/{run.player.maxHp}</div>
+        <div style={{ display: "grid", gridTemplateColumns: typeof window !== "undefined" && window.innerWidth < 640 ? "1fr 1fr" : "repeat(auto-fit, minmax(150px, 230px))", gap: 10, justifyContent: "center", marginTop: 18 }}>
+          {room.acts.map((a) => { const no = actBlocked(run, a); const c = a.card ? rarityColor(a.card.rarity) : a.relic ? getRarityColor(a.relic.rarity) : t.color; return (
+            <button key={a.id} type="button" disabled={!!no} onClick={() => onRun(roomAct(run, a.id))} style={{ fontFamily: FONT, textAlign: "left", padding: 14, borderRadius: 14, border: `1px solid ${c}77`, background: "#120b16", color: "#fff", opacity: no ? 0.45 : 1, cursor: no ? "not-allowed" : "pointer" }}>
+              <span style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 15, fontWeight: 900 }}><span style={{ color: c }}>{a.title}</span>{a.card && <span style={{ color: "#fbbf24" }}>{a.card.effect.xCost ? "X" : a.card.cost}⚡</span>}</span>
+              <span style={{ display: "block", fontSize: 12, lineHeight: 1.4, opacity: 0.88, marginTop: 5 }}>{a.desc}</span>
+              {a.relic && <span style={{ display: "block", fontSize: 11, marginTop: 5, color: c }}>{describeRelic(a.relic.effect)}</span>}
+              {(a.cost || no) && <span style={{ display: "block", fontSize: 12, fontWeight: 800, marginTop: 8, color: no ? "#ff9db4" : "#fbbf24" }}>{no || `${a.cost} REBEL`}</span>}
+            </button>); })}
+        </div>
+        {room.kind !== "camp" && <button type="button" style={{ ...PILL, marginTop: 20 }} onClick={() => onRun(leaveRoom(run))}>{room.kind === "smuggler" ? `On to floor ${run.floor + 1}` : "Walk past"}</button>}
+      </div>
     </div>
   );
 }

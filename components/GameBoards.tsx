@@ -5,7 +5,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 type Row = { rank: number; playerId: string; playerName: string; value: number };
 type Board = { id: string; label: string; unit: string; kind: "best" | "sum"; rows: Row[] };
 type Data = { ok: boolean; boards: Board[]; trackBoards: { trackId: string; rows: Row[] }[]; me: null | { stats: Record<string, any>; ranks: Record<string, number | null> }; recent: { ts: number; playerId: string; playerName: string; summary: string }[] };
-export type BoardGameId = "descent" | "bounty" | "gp" | "siege";
+export type BoardGameId = "descent" | "bounty" | "gp" | "siege" | "war";
 
 const ICON: Record<string, string> = { floor: "🕳️", slain: "👑", kills: "☠️", earned: "⚡", board: "🎯", bounties: "💰", wins: "🏆", podiums: "🥇", races: "🏁", score: "⭐", wave: "🌊", held: "🛡️" };
 const fmtMs = (ms: number) => { const m = Math.floor(ms / 60000), s = Math.floor((ms % 60000) / 1000), c = Math.floor((ms % 1000) / 10); return `${m}:${String(s).padStart(2, "0")}.${String(c).padStart(2, "0")}`; };
@@ -23,6 +23,7 @@ const MINE: Record<BoardGameId, { k: string; l: string }[]> = {
   descent: [{ k: "runs", l: "Runs" }, { k: "floor", l: "Deepest floor" }, { k: "slain", l: "Queen kills" }, { k: "kills", l: "Enemies slain" }, { k: "earned", l: "REBEL banked" }],
   bounty: [{ k: "runs", l: "Hunts" }, { k: "board", l: "Best board" }, { k: "bounties", l: "Bounties" }, { k: "kills", l: "Kills" }, { k: "earned", l: "REBEL earned" }],
   gp: [{ k: "races", l: "Races" }, { k: "wins", l: "Wins" }, { k: "podiums", l: "Podiums" }, { k: "earned", l: "Prize money" }],
+  war: [{ k: "runs", l: "Defences" }, { k: "score", l: "High score" }, { k: "wave", l: "Furthest wave" }, { k: "kills", l: "Husks slain" }, { k: "held", l: "Gate held" }],
   siege: [{ k: "runs", l: "Defences" }, { k: "score", l: "High score" }, { k: "wave", l: "Furthest wave" }, { k: "kills", l: "Spiders slain" }, { k: "held", l: "Gate held" }],
 };
 

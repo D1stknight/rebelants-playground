@@ -8,11 +8,13 @@ export const EASE: Record<Ease, (u: number) => number> = {
 };
 
 export type WeaponId = "katana" | "wakizashi" | "yari" | "naginata" | "bo" | "kanabo" | "ono" | "yumi" | "arrow" | "shuriken" | "kunai" | "tessen" | "scroll" | "cutlass" | "bomb" | "gourd" | "shakujo" | "conch" | "teppo" | "orb" | "keg";
-export type Limb = "hL" | "hR" | "fL" | "fR" | "wR" | "wL";
+/** "sw" = the recorded fighter's own sword, "th" = its throwing (right) hand: neither is mirrored */
+export type Limb = "hL" | "hR" | "fL" | "fR" | "wR" | "wL" | "sw" | "th";
 export type Ev =
   | { k: "hit"; limb: Limb; power: 1 | 2 | 3; at?: "HEAD" | "CHEST" | "BELLY" }
-  | { k: "proj"; what: "orb" | "shuriken" | "kunai" | "arrow"; from: Limb; dur: number; power: 1 | 2 | 3; n?: number; gap?: number; arc?: number }
+  | { k: "proj"; what: "orb" | "shuriken" | "kunai" | "arrow" | "wave"; from: Limb; dur: number; power: 1 | 2 | 3; n?: number; gap?: number; arc?: number }
   | { k: "weapon"; R?: WeaponId | null; L?: WeaponId | null }
+  | { k: "clip"; clip: import("./mocap").ClipRef }          // the recorded part moves on to another clip (combos)
   | { k: "vis"; on: boolean }
   | { k: "smoke" }
   | { k: "charge"; limb: Limb }
@@ -21,6 +23,8 @@ export type Ev =
 export interface Key { t: number; p: string | Partial<Pose>; e?: Ease }
 export interface ActionDef {
   name: string; keys: Key[]; loop?: boolean; next?: string; ev?: [number, Ev][];
+  clip?: import("./mocap").ClipRef;                        // recorded joints for this action (Universe fighters)
+  step?: { n: string; t: number; limb?: string };                         // rx keys are multiples of the step that brings the blade to the target
   offensive?: boolean; guard?: [number, number];   // blocking between these times
   weapons?: { R?: WeaponId | null; L?: WeaponId | null };
 }
@@ -91,7 +95,7 @@ export function mirror(p: Pose): Pose {
     ftLy: -p.ftRy, ftRy: -p.ftLy, ftLp: p.ftRp, ftRp: p.ftLp, wR: m3(p.wL), wL: m3(p.wR), uR: m3(p.uL), uL: m3(p.uR),
   };
 }
-export const mirrorLimb = (l: Limb): Limb => (l[1] === "L" ? (l[0] + "R") : (l[0] + "L")) as Limb;
+export const mirrorLimb = (l: Limb): Limb => (l === "sw" || l === "th" ? l : l[1] === "L" ? (l[0] + "R") : (l[0] + "L")) as Limb;
 
 // ── actions ───────────────────────────────────────────────────────────────────
 export const ACTIONS: Record<string, ActionDef> = {

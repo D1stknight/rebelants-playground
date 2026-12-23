@@ -1,0 +1,102 @@
+// components/Raid3D/RaidBattle3D.tsx — the live raid in 3D (battle.ts), with the raid's own scoreboard on top.
+// Same props as RaidBattleCanvas. If a device can't run it, or it doesn't load in time, the canvas version plays instead.
+import React, { useEffect, useRef, useState } from "react";
+import RaidBattleCanvas from "../RaidBattleCanvas";
+
+type Props = React.ComponentProps<typeof RaidBattleCanvas>;
+type Feed = { id: number; text: string; tone: "good" | "bad" | "boom" };
+const alphaOf = (rgba: string, a: number) => rgba.replace(/[\d.]+\)$/, `${a})`);
+const LOAD_MS = 14000;
+
+// the fight sounds the arena already ships, plus the war horn and drum
+const FIGHT = new Set(["block_1", "block_2", "body_fall_1", "explosion_1", "gold_1", "slash_hit_1", "slash_hit_2", "swing_blade_1", "swing_blade_2", "swing_blade_3"]);
+class Sounds {
+  c: AudioContext | null = null; b: Record<string, AudioBuffer> = {}; last: Record<string, number> = {};
+  constructor() { try { const A = (window as any).AudioContext || (window as any).webkitAudioContext; this.c = new A(); for (const n of [...FIGHT, "horn", "horn_boss", "taiko"]) void fetch(`${FIGHT.has(n) ? "/audio/fight" : "/siege-war/snd"}/${n}.mp3`).then((r) => r.arrayBuffer()).then((a) => this.c!.decodeAudioData(a)).then((x) => { this.b[n] = x; }).catch(() => {}); } catch {} }
+  play(n: string, v = 1, r = 1) { const c = this.c, b = this.b[n]; if (!c || !b || c.state !== "running") return; if (c.currentTime - (this.last[n] ?? -1) < 0.05) return; this.last[n] = c.currentTime; const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = r * (0.94 + Math.random() * 0.12); g.gain.value = v * 0.6; s.connect(g).connect(c.destination); s.start(); }
+  close() { void this.c?.close().catch(() => {}); }
+}
+
+export default function RaidBattle3D(props: Props) {
+  const [flat, setFlat] = useState(false);
+  return flat ? <RaidBattleCanvas {...props} /> : <Battle {...props} onFail={() => setFlat(true)} />;
+}
+
+function Battle({ slots, faction, enemy, stepMs = 1150, onUnitResolved, onComplete, height, onFail }: Props & { onFail: () => void }) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null), wrapRef = useRef<HTMLDivElement | null>(null);
+  const [feed, setFeed] = useState<Feed[]>([]), [ready, setReady] = useState(false);
+  const [hud, setHud] = useState({ allyAlive: slots.length, enemyAlive: slots.length, carriersHome: 0, current: 0, done: false, phase: "MARCH" as "MARCH" | "BATTLE" | "FINALE" });
+  const [speed, setSpeed] = useState(1); const speedRef = useRef(1); speedRef.current = speed;
+  const cb = useRef({ onUnitResolved, onComplete, onFail }); cb.current = { onUnitResolved, onComplete, onFail };
+  const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
+  const H = height ?? (isMobile ? 380 : 540);
+
+  useEffect(() => {
+    const canvas = canvasRef.current, wrap = wrapRef.current; if (!canvas || !wrap) return;
+    let dead = false, raf = 0, started = false, B: any = null, fid = 0; const snd = new Sounds();
+    const fail = () => { if (dead || started) return; dead = true; cb.current.onFail(); };
+    const timer = window.setTimeout(fail, LOAD_MS);
+    const on = (e: any) => {
+      if (dead) return;
+      if (e.k === "sfx") snd.play(e.n, e.v, e.r);
+      else if (e.k === "feed") setFeed((f) => [...f.slice(-4), { id: ++fid, text: e.text, tone: e.tone }]);
+      else if (e.k === "unit") cb.current.onUnitResolved?.(e.i, e.survived);
+      else if (e.k === "done") cb.current.onComplete?.();
+      else if (e.k === "hud") setHud((h) => ({ ...h, allyAlive: e.ally, enemyAlive: e.enemy, carriersHome: e.home, ...(e.current != null ? { current: e.current } : {}), ...(e.phase ? { phase: e.phase } : {}), ...(e.done ? { done: true } : {}) }));
+    };
+    const size = () => B?.size(wrap.clientWidth || 900, H); window.addEventListener("resize", size);
+    import("./battle").then((m: any) => m.createBattle(canvas, { slots, faction, enemy, stepMs, on, speed: () => speedRef.current })).then((b: any) => {
+      if (dead) { b.dispose(); return; }
+      clearTimeout(timer); started = true; B = b; size(); setReady(true); let last = performance.now();
+      const loop = (now: number) => { if (dead) return; raf = requestAnimationFrame(loop); const ms = Math.min(50, now - last); last = now; b.update(ms); b.draw(); }; raf = requestAnimationFrame(loop);
+    }).catch((err: any) => { console.warn("raid 3d", err); fail(); });
+    return () => { dead = true; clearTimeout(timer); cancelAnimationFrame(raf); window.removeEventListener("resize", size); B?.dispose(); snd.close(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const FONT = "'Noto Serif JP', 'Hiragino Mincho ProN', serif";
+  const survivors = slots.filter(s => s.survived).length;
+  const carriers = slots.filter(s => s.role === "carrier" && s.survived).length;
+  const finaleTitle = hud.done ? (survivors >= Math.ceil(slots.length * 0.65) && carriers >= 4 ? "LEGENDARY HAUL" : survivors >= Math.ceil(slots.length * 0.4) && carriers >= 1 ? "RAID SUCCESSFUL" : survivors >= 5 ? "CRATE SECURED" : "ROUTED") : "";
+  const finaleColor = finaleTitle === "LEGENDARY HAUL" ? "#fbbf24" : finaleTitle === "RAID SUCCESSFUL" ? "#60a5fa" : finaleTitle === "CRATE SECURED" ? "#34d399" : "#f87171";
+
+  return (
+    <div ref={wrapRef} style={{ position: "relative", width: "100%", borderRadius: 18, overflow: "hidden", background: "#050a16", border: `1px solid ${faction.colors.primary}44`, boxShadow: `0 0 60px ${alphaOf(faction.colors.glow, 0.2)}, 0 30px 60px rgba(0,0,0,0.6)` }}>
+      <canvas ref={canvasRef} style={{ display: "block", width: "100%", height: H }} />
+      {!ready && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "#fde68a", fontFamily: FONT, fontSize: 14 }}>The armies are taking the field…</div>}
+
+      {/* top HUD */}
+      <div style={{ position: "absolute", top: 0, left: 0, right: 0, display: "flex", justifyContent: "space-between", alignItems: "center", padding: "10px 14px", fontFamily: FONT, fontSize: isMobile ? 9 : 12, letterSpacing: "0.18em", textTransform: "uppercase", color: "#cbd5e1", background: `linear-gradient(90deg, ${alphaOf(faction.colors.glow, 0.4)}, rgba(0,0,0,0.45) 42%, rgba(0,0,0,0.45) 58%, ${alphaOf(enemy.colors.glow, 0.4)})`, pointerEvents: "none" }}>
+        <span><b style={{ color: faction.colors.text }}>{faction.name}</b> · {hud.allyAlive}/{slots.length} · 🎒 {hud.carriersHome}</span>
+        <span style={{ color: "#fde68a", fontWeight: 900 }}>{hud.phase === "MARCH" ? (isMobile ? "⚔ THE CHARGE" : "⚔ ARMIES TAKE THE FIELD") : hud.phase === "BATTLE" ? `ANT ${hud.current} / ${slots.length}` : "⚔ BATTLE OVER"}</span>
+        <span>{hud.enemyAlive}/{slots.length} · <b style={{ color: enemy.colors.text }}>{enemy.name}</b></span>
+      </div>
+      <div style={{ position: "absolute", top: isMobile ? 32 : 40, left: 14, right: 14, display: "flex", gap: 10, pointerEvents: "none" }}>
+        <div style={{ flex: 1, height: 5, background: "rgba(0,0,0,0.6)", borderRadius: 3, overflow: "hidden" }}><div style={{ width: `${(hud.allyAlive / slots.length) * 100}%`, height: "100%", background: `linear-gradient(90deg, ${faction.colors.primary}, ${faction.colors.text})`, transition: "width .5s" }} /></div>
+        <div style={{ flex: 1, height: 5, background: "rgba(0,0,0,0.6)", borderRadius: 3, overflow: "hidden", display: "flex", justifyContent: "flex-end" }}><div style={{ width: `${(hud.enemyAlive / slots.length) * 100}%`, height: "100%", background: `linear-gradient(90deg, ${enemy.colors.text}, ${enemy.colors.primary})`, transition: "width .5s" }} /></div>
+      </div>
+
+      {!hud.done && (
+        <button type="button" onClick={() => setSpeed(s => (s === 1 ? 4 : 1))}
+          style={{ position: "absolute", top: isMobile ? 42 : 52, right: 12, fontFamily: FONT, fontSize: 9, letterSpacing: "0.2em", textTransform: "uppercase", padding: "6px 12px", borderRadius: 999, border: "1px solid rgba(255,255,255,0.25)", background: speed > 1 ? "rgba(253,224,71,0.2)" : "rgba(0,0,0,0.55)", color: speed > 1 ? "#fde68a" : "rgba(255,255,255,0.75)", cursor: "pointer" }}>
+          {speed > 1 ? "⏩ 4× — NORMAL" : "⏩ SKIP"}
+        </button>
+      )}
+
+      {hud.done && (
+        <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", pointerEvents: "none", animation: "raidBannerIn .7s cubic-bezier(.2,.9,.3,1.2) both" }}>
+          <div style={{ fontFamily: FONT, fontSize: "clamp(24px,5vw,54px)", fontWeight: 900, letterSpacing: isMobile ? "0.12em" : "0.32em", textAlign: "center", textTransform: "uppercase", color: finaleColor, textShadow: `0 0 30px ${finaleColor}, 0 0 80px ${finaleColor}88`, padding: "14px 34px", border: `1px solid ${finaleColor}66`, borderRadius: 999, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(5px)" }}>
+            {finaleTitle}
+          </div>
+        </div>
+      )}
+
+      <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: "10px 14px 12px", background: "linear-gradient(180deg, rgba(0,0,0,0), rgba(0,0,0,0.8))", pointerEvents: "none", display: "flex", flexDirection: "column", gap: 3 }}>
+        {feed.slice(-3).map((f, i, arr) => (
+          <div key={f.id} style={{ fontFamily: FONT, fontSize: isMobile ? 10 : 12, letterSpacing: "0.04em", color: f.tone === "good" ? "#86efac" : f.tone === "boom" ? "#fdba74" : "#fca5a5", opacity: 0.4 + (i + 1) / arr.length * 0.6, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", textShadow: "0 1px 2px #000" }}>{f.text}</div>
+        ))}
+      </div>
+      <style>{`@keyframes raidBannerIn{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:scale(1)}}`}</style>
+    </div>
+  );
+}
