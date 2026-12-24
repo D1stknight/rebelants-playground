@@ -10,12 +10,14 @@ export function learnGrip(root,clips){
   const mixer=new THREE.AnimationMixer(root), R=bone(root,'RightHand'), L=bone(root,'LeftHand');
   const fist=(s)=>{const o=V(); for(const f of ['Index','Middle','Ring','Pinky']) for(const k of [1,2,3]) o.add(bone(root,`${s}Hand${f}${k}`).getWorldPosition(V())); return o.multiplyScalar(1/12)};
   const knuckle=()=>{const a=V(); for(const f of ['Index','Middle','Ring','Pinky']) a.add(bone(root,`RightHand${f}1`).getWorldPosition(V())); return a.multiplyScalar(.25)};
-  const ax=V(), pos=V(), kn=V(); let n=0,m=0; const inv=new THREE.Matrix4();
-  for(const c of clips){ const a=mixer.clipAction(c); a.play(); for(let t=0;t<c.duration;t+=1/15){ mixer.setTime(t); root.updateMatrixWorld(true); inv.copy(R.matrixWorld).invert(); const r=fist('Right'), l=fist('Left'), d=r.distanceTo(l); pos.add(r.clone().applyMatrix4(inv)); kn.add(knuckle().applyMatrix4(inv)); m++; if(d>.03&&d<.17){ ax.add(l.clone().sub(r).normalize().transformDirection(inv)); n++ } } a.stop(); }
+  const ax=V(), pos=V(), kn=V(), sm=[]; let n=0,m=0; const inv=new THREE.Matrix4();
+  for(const c of clips){ const a=mixer.clipAction(c); a.play(); for(let t=0;t<c.duration;t+=1/15){ mixer.setTime(t); root.updateMatrixWorld(true); inv.copy(R.matrixWorld).invert(); const r=fist('Right'), l=fist('Left'), d=r.distanceTo(l); pos.add(r.clone().applyMatrix4(inv)); kn.add(knuckle().applyMatrix4(inv)); m++; sm.push([d,l.clone().sub(r).normalize().transformDirection(inv)]) } a.stop(); }
+  // both fists on the hilt; wide sleeves can keep them further apart, then the closest moments count
+  const near=sm.some(q=>q[0]>.03&&q[0]<.17)?.17:Math.min(...sm.map(q=>q[0]))+.05; for(const [d,v] of sm) if(d>.03&&d<near){ ax.add(v); n++ }
   mixer.uncacheRoot(root);
   pos.multiplyScalar(1/m); kn.multiplyScalar(1/m); ax.normalize();
   const edge=kn.clone().sub(pos); edge.addScaledVector(ax,-edge.dot(ax)).normalize();
-  return {pos,down:ax,edge,samples:n};
+  return {pos,down:ax,edge,samples:n,near};
 }
 // blade geometry turned so: grip at origin, blade along +Y, edge along +X, length metres
 export function normSword(gltf,length,mat){

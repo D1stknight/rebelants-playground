@@ -476,6 +476,7 @@ export class FightStage {
       F.mo?.step(sim);
       F.rig.apply(pose, this.hitstop > 0 ? F.shake : 0, sim);
       F.placeHands();
+      F.mo?.cloth?.step(sim);
       F.swordTrail(this.fx);
       if (sim > 0 && F.mo && F.offensive && F.rig.model.visible) { const el = 0.55; if (F.act?.def.clip?.sword === false && !F.mo.sword.visible) for (const h of ["R", "L"] as const) { aura(this, F, F.rig.hand(h), el); aura(this, F, F.rig.foot(h), el * 0.8); } else { const b = F.blade(); if (b) aura(this, F, b[0].lerp(b[1], this.rand()), 0.8); } }
       if (F.flash > 0) { F.flash -= dt; F.rig.tint("hit"); if (F.flash <= 0) F.rig.tint(F.look === "none" ? "none" : F.look, F.lookColor, F.lookK); }

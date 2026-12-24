@@ -2,6 +2,7 @@
 // The engine still decides where a fighter stands and when a blow lands; this layer supplies how the body gets there.
 // A hidden twin of the skeleton plays the clip and its joints are copied over the code-driven pose, so the two can blend
 // (finishing moves stay code-driven, because two bodies have to meet in them).
+import { makeCloth, type Cloth } from "../SiegeWar/cloth";
 import * as THREE from "three";
 import { learnGrip, normSword, holdSword } from "../SiegeWar/rig";
 import { CHAMPS } from "../SiegeWar/kits";
@@ -35,11 +36,14 @@ export class Mocap {
   private mixer: THREE.AnimationMixer; private acts: Record<string, THREE.AnimationAction> = {}; private cur: THREE.AnimationAction | null = null;
   private pairs: { to: THREE.Object3D; from: THREE.Object3D; hips: boolean }[] = []; private twin: THREE.Object3D; private grounded = 0;
   private fingers: { b: THREE.Object3D; rest: THREE.Quaternion; grip: THREE.Quaternion; side: "L" | "R" }[] = [];
+  /** a cape or other loose cloth, if this fighter wears one */
+  cloth: Cloth | null = null;
   private tTip = new THREE.Object3D(); private reachCache: Record<string, number> = {};
   constructor(private rig: Rig, private kit: UniKit) {
     const twin = (this.twin = kit.twin); const byName: Record<string, THREE.Object3D> = {}; twin.traverse((o: any) => { if (o.isBone) byName[o.name] = o; });
     rig.model.traverse((o: any) => { if (o.isBone && byName[o.name]) this.pairs.push({ to: o, from: byName[o.name], hips: /Hips$/.test(o.name) }); });
     const meshes: THREE.Object3D[] = []; twin.traverse((o: any) => { if (o.isMesh) meshes.push(o); }); meshes.forEach((m) => m.parent?.remove(m));
+    this.cloth = makeCloth(rig.model);
     this.grounded = rig.model.position.y; twin.position.set(0, this.grounded, 0);
     const tp = holdSword(twin, this.tTip, kit.grip); this.tTip.position.set(0, BLADE * 0.86, 0); void tp;
     this.sword = kit.blade; this.sword.castShadow = true; this.sword.frustumCulled = false; holdSword(rig.model, this.sword, kit.grip); this.sword.add(this.tipO, this.midO); this.tipO.position.y = BLADE * 0.86; this.midO.position.y = BLADE * 0.35;

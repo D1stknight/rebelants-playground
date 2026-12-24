@@ -2,6 +2,7 @@
 // components/arena/UniverseCharacter.tsx
 // A Rebel Universe fighter in a shared r3f scene: recorded sword moves, real gloves, a blade that leaves a trail.
 // Same props as ArenaCharacter, plus lungeTo (the fighter closes in to strike, then steps back).
+import { makeCloth } from "../SiegeWar/cloth";
 import React, { useEffect, useMemo, useRef } from "react";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useGLTF } from "@react-three/drei";
@@ -41,11 +42,12 @@ export default function UniverseCharacter({ factionId, anim, animKey, position =
     const body = clone(gltf.scene), u = fighterUniforms(), tint = new THREE.Color(corruptColor);
     dressFighter(body, u, corrupted, tint);
     const grip = gripOf(gltf), sw = bladeOf(surl, sgltf).clone(); sw.frustumCulled = false; sw.castShadow = true;
+    const cloth = makeCloth(body);
     holdSword(body, sw, grip);
     if (boss) addHorns(body);
     const mixer = new THREE.AnimationMixer(body), acts: Record<string, THREE.AnimationAction> = {};
     for (const c of gltf.animations) acts[c.name] = mixer.clipAction(c);
-    return { body, u, sw, mixer, acts };
+    return { body, u, sw, mixer, acts, cloth };
   }, [gltf, sgltf, surl, corrupted, corruptColor, boss]);
 
   const trail = useMemo(() => new Trail(world, corrupted ? [3.2, 0.8, 0.25] : (KITS as any)[factionId]?.c.map((x: number) => x * 0.8) ?? [1, 1.4, 3]), [world, corrupted, factionId]);
@@ -89,7 +91,7 @@ export default function UniverseCharacter({ factionId, anim, animKey, position =
     if (s.lunge) { s.lt += dt; const i = s.lhit; k = s.lt < i ? 1 - Math.pow(1 - s.lt / i, 2.4) : s.lt < i + 0.26 ? 1 : Math.max(0, 1 - (s.lt - i - 0.26) / 0.34); if (s.lt > i + 0.62) s.lunge = null; }
     let x = position[0], z = position[2];
     if (k > 0 && s.lunge) { const dx = s.lunge[0] - x, dz = s.lunge[2] - z, l = Math.hypot(dx, dz) || 1, go = Math.max(0, l - 1.15); x += (dx / l) * go * k; z += (dz / l) * go * k; const want = Math.atan2(dx, dz); let d = (want - rotationY) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; ry = rotationY + d * k; }
-    g.position.set(x, position[1], z); g.rotation.y = ry; g.scale.setScalar(scale);
+    g.position.set(x, position[1], z); g.rotation.y = ry; g.scale.setScalar(scale); fig.cloth?.step(dt);
     if (dissolveAt != null) { const q = Math.min(1, (performance.now() - dissolveAt) / 1300); fig.u.dis.value = q; g.visible = q < 1; }
     if (s.end && s.trailTo && s.cur && s.cur.time < s.trailTo && (anim === "attack" || anim === "magic" || anim === "trick")) { fig.sw.updateWorldMatrix(true, false); a.set(0, 0.2, 0).applyMatrix4(fig.sw.matrixWorld); b.set(0, 0.95, 0).applyMatrix4(fig.sw.matrixWorld); trail.push(a, b); }
     trail.update(dt, 7);
