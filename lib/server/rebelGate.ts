@@ -27,15 +27,20 @@ export async function limited(req: NextApiRequest, what: string, limit: number):
     return !(await rateLimit({ key: `ra:rebels:${what}:${ip}`, limit, windowSec: 600 })).allowed;
   } catch { return false; } // no counter: these are look-ups
 }
+export const GATE_OFF = "off"; // the player pressed Disconnect: nothing is read from any wallet until they sign again
 export function provenWallets(req: NextApiRequest): string[] {
+  if (readCookie(req, GATE_COOKIE) === GATE_OFF) return [];
   const out = [GATE_COOKIE, WALLET_SESSION_COOKIE].map((c) => verifyWalletSession(readCookie(req, c))).filter(Boolean) as string[];
   return [...new Set(out)];
 }
-/** every Rebel the wallets hold (or hold through a vault that delegated to them) */
-export async function ownedTokens(wallets: string[]): Promise<string[]> {
-  const all = await Promise.all(wallets.map((w) => universe(`/api/nft-wallet?address=${w}&collections=battle_for_colony&delegates=1`)));
-  return [...new Set(all.flatMap((r) => (Array.isArray(r?.tokens) ? r.tokens : []).map((t: any) => String(t?.tokenId || ""))).filter((t) => TOKEN.test(t)))];
+const short = (a: string) => `${a.slice(0, 6)}…${a.slice(-4)}`;
+/** every Rebel the wallets hold (or hold through a vault that delegated to them), and which wallet or vault it is in */
+export async function ownedWhere(wallets: string[]): Promise<Map<string, { where: string; vault: boolean }>> {
+  const out = new Map<string, { where: string; vault: boolean }>();
+  await Promise.all(wallets.map(async (w) => { const r = await universe(`/api/nft-wallet?address=${w}&collections=battle_for_colony&delegates=1`); for (const t of Array.isArray(r?.tokens) ? r.tokens : []) { const id = String(t?.tokenId || ""); if (TOKEN.test(id) && (!out.has(id) || out.get(id)!.vault)) out.set(id, { where: short(String(t?.vault || w)), vault: !!t?.vault }); } }));
+  return out;
 }
+export async function ownedTokens(wallets: string[]): Promise<string[]> { return [...(await ownedWhere(wallets)).keys()]; }
 export async function forgedAmong(tokens: string[]): Promise<Record<string, { buildId: string; thumb: string | null }>> {
   const out: Record<string, any> = {};
   for (let i = 0; i < tokens.length && i < 1200; i += 100) Object.assign(out, (await universe(`/api/forge-forged?t=${tokens.slice(i, i + 100).join(",")}`))?.forged || {});

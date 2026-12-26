@@ -25,7 +25,19 @@ export async function lightRig(rigUrl: string, movesUrl: string | null, kind: "r
     }
   }
   for (const a of root.listAnimations()) for (const c of a.listChannels()) { const p = c.getTargetPath(), n = c.getTargetNode()?.getName() || ""; if (p === "scale" || (p === "translation" && !/Hips/.test(n))) c.dispose(); }
+  // most tracks (fingers above all) stand still for a whole clip: one key is enough, and nothing at all if it is the rest pose.
+  // Clips share their time lines. Both make what follows several times faster.
+  const lines = new Map<string, any>();
+  for (const a of root.listAnimations()) for (const c of a.listChannels()) {
+    const s = c.getSampler(), n = c.getTargetNode(), i = s?.getInput(), o = s?.getOutput(); if (!s || !n || !i || !o || s.getInterpolation() === "CUBICSPLINE") continue;
+    const v = o.getArray()!, w = o.getElementSize(), t = i.getArray()!, d = o.getNormalized() ? 1 / 32767 : 1; let still = true; for (let k = w; k < v.length && still; k++) still = Math.abs(v[k] - v[k % w]) * d < 3e-4;
+    if (still) {
+      const rest = c.getTargetPath() === "rotation" ? n.getRotation() : c.getTargetPath() === "translation" ? n.getTranslation() : null; let same = !!rest; if (rest) for (let k = 0; k < w && same; k++) same = Math.abs(v[k] * d - rest[k]) < 3e-4;
+      if (same) { c.dispose(); s.dispose(); continue; } o.setArray(v.slice(0, w)); let z = lines.get("0"); if (!z) lines.set("0", (z = doc.createAccessor().setType("SCALAR").setArray(new Float32Array([0])).setBuffer(buf))); s.setInput(z); continue;
+    }
+    const key = t.length + ":" + t[0] + ":" + t[t.length - 1] + ":" + t[t.length >> 1], had = lines.get(key); if (had) s.setInput(had); else lines.set(key, i);
+  }
   const px = kind === "raid" ? 1024 : 1024;
-  await doc.transform(F.weld(), F.simplify({ simplifier: M.MeshoptSimplifier, ratio: kind === "raid" ? 0.3 : 0.36, error: 0.002 }), F.resample({ tolerance: 5e-4 }), F.dedup(), F.prune(), F.textureCompress({ encoder: sharp, targetFormat: "webp", resize: [px, px], quality: 80 }), F.meshopt({ encoder: M.MeshoptEncoder, level: "high" }));
+  await doc.transform(F.weld(), F.simplify({ simplifier: M.MeshoptSimplifier, ratio: kind === "raid" ? 0.3 : 0.36, error: 0.002 }), F.prune(), F.textureCompress({ encoder: sharp, targetFormat: "webp", resize: [px, px], quality: 80 }), F.meshopt({ encoder: M.MeshoptEncoder, level: "high" }));
   return io.writeBinary(doc);
 }
