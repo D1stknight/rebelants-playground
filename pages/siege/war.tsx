@@ -1,10 +1,10 @@
 // pages/siege/war.tsx — The Siege, rebuilt: launch from the wall, jump down and fight, climb back up (components/SiegeWar).
 // Full page, one engine per page load: links out are plain <a>, and coming back by client navigation reloads.
-import React, { useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import type { NextPage } from "next";
 import Head from "next/head";
 import { CSS, HTML } from "../../components/SiegeWar/markup";
-import WalletProof from "../../components/arena/WalletProof";
+import MyRebels from "../../components/arena/MyRebels";
 import GameBoards, { recordBoardRun } from "../../components/GameBoards";
 import { loadProfile, getEffectivePlayerId } from "../../lib/profile";
 
@@ -12,13 +12,14 @@ const HALL = `#hall{position:fixed;z-index:60;top:calc(66px + env(safe-area-inse
 
 const SiegeWar: NextPage = () => {
   const [open, setOpen] = useState(false), [wallet, setWallet] = useState(false), [pid, setPid] = useState("guest");
+  const close = useCallback(() => setWallet(false), []);
   // the server opens a session when a defence begins; the result goes on the boards once per session
   const sess = useRef<Promise<string | null>>(Promise.resolve(null)), last = useRef<Promise<string | null>>(Promise.resolve(null));
   useEffect(() => {
     const who = () => { try { return getEffectivePlayerId(loadProfile()) || "guest"; } catch { return "guest"; } }; const u = () => setPid(who()); u(); window.addEventListener("ra:identity-changed", u);
     const start = (faction: string, after?: string | null) => fetch("/api/boards/siege-start", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ game: "war", playerId: who(), faction, ...(after ? { after } : {}) }) }).then((r) => r.json()).then((j) => (j?.session as string) || null).catch(() => null);
     const w = window as any;
-    w.__warWallet = () => setWallet(true);
+    w.__warRebels = () => setWallet(true);
     w.__warBegin = (e: { faction: string }) => { setOpen(false); sess.current = start(e.faction); };
     w.__warEndless = (e: { faction: string }) => { setOpen(false); const prev = last.current; sess.current = prev.then((id) => (id ? start(e.faction, id) : null)); };
     w.__warEnd = (r: { won: boolean; score: number; kills: number; waves: number }) => {
@@ -46,7 +47,7 @@ const SiegeWar: NextPage = () => {
       <div dangerouslySetInnerHTML={{ __html: HTML }} />
       <style dangerouslySetInnerHTML={{ __html: HALL }} />
       <button id="hall" type="button" onClick={() => setOpen(true)}>Hall of the Gate</button>
-      {wallet && <div id="hallp" role="dialog" aria-label="Your Rebels"><button id="hall" type="button" onClick={() => setWallet(false)} style={{ zIndex: 71 }}>Close</button><div style={{ maxWidth: 520, margin: "0 auto", padding: "0 20px", color: "#f3ece2", display: "grid", gap: 14 }}><b style={{ fontSize: 24 }}>Bring your own Rebel</b><span>Connect the wallet that holds the Rebel you forged in Universe, then sign once.</span><WalletProof onDone={() => { setWallet(false); (document.querySelector("#gate button") as HTMLButtonElement | null)?.click(); }} /></div></div>}
+      {wallet && <MyRebels line="Press one to put it on the wall. It fights with its own looks and weapon, and with its faction's powers." onClose={close} onPick={(t) => (window as any).__warBring?.(t) ?? Promise.resolve("The castle is still loading. One moment.")} />}
       {open && <div id="hallp" role="dialog" aria-label="Hall of the Gate"><button id="hall" type="button" onClick={() => setOpen(false)} style={{ zIndex: 71 }}>Close</button><GameBoards game="war" playerId={pid} accent="#e8b45c" title="HALL OF THE GATE" /></div>}
     </>
   );
