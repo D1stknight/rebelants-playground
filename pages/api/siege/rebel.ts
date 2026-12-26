@@ -3,7 +3,7 @@
 // On the live site a player can only bring a Rebel from a wallet they proved is theirs (api/rebels/prove-wallet);
 // previews and Testing let anyone try any forged Rebel.
 import type { NextApiRequest, NextApiResponse } from "next";
-import { isLive, limited, movesOf, newestRig, ownedTokens, provenWallets, universe } from "../../../lib/server/rebelGate";
+import { chosenWeapon, isLive, limited, movesOf, newestRig, ownedTokens, provenWallets, universe } from "../../../lib/server/rebelGate";
 
 const FACTIONS = ["ronin", "samurai", "kenshi", "shogun", "ashigaru", "sohei", "wokou", "buke", "bushi", "warrior", "yamabushi"];
 const WEAPON: Record<string, string> = { "Celestial-Fang": "celestial_fang", "Eclipse-Edge": "eclipse_edge", Soulrender: "soulrender", "Stormbringer-Blade": "stormbringer_blade", "Whisper-of-Dawn": "whisper_of_dawn" };
@@ -15,12 +15,12 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   if (await limited(req, "gate", 40)) return res.status(429).json({ ok: false, error: "Too many tries. Wait a few minutes." });
   try {
     if (isLive(req)) { const w = provenWallets(req); if (!(await ownedTokens(w)).includes(token)) return res.status(403).json({ ok: false, wallet: !w.length, error: w.length ? `Rebel #${token} is not in your wallet` : "Connect the wallet that holds your Rebel first" }); }
-    const [build, nft] = await Promise.all([newestRig(token), universe(`/api/nft-token?tokenId=${token}`)]);
+    const [build, nft, chosen] = await Promise.all([newestRig(token), universe(`/api/nft-token?tokenId=${token}`), chosenWeapon(token)]);
     if (!build) return res.status(404).json({ ok: false, error: `Rebel #${token} is not forged yet. Forge it in Universe first.` });
     const moves = await movesOf(build.rig); if (!moves) return res.status(409).json({ ok: false, error: `Rebel #${token} has no weapon moves yet` });
     const trait = (n: string) => String((nft?.traits || []).find((t: any) => t?.trait_type === n)?.value || "");
     const gang = trait("Gang Names").toLowerCase();
-    return res.status(200).json({ ok: true, token, faction: FACTIONS.includes(gang) ? gang : "ronin", light: `/api/rebels/model?token=${token}&build=${encodeURIComponent(build.buildId)}&kind=fight`, rig: build.rig, moves, weapon: WEAPON[trait("Weapons").replace(/-2$/, "")] || "eclipse_edge", thumb: build.thumb });
+    return res.status(200).json({ ok: true, token, faction: FACTIONS.includes(gang) ? gang : "ronin", light: `/api/rebels/model?token=${token}&build=${encodeURIComponent(build.buildId)}&kind=fight`, rig: build.rig, moves, weapon: (chosen && Object.values(WEAPON).includes(chosen) && chosen) || WEAPON[trait("Weapons").replace(/-2$/, "")] || "eclipse_edge", thumb: build.thumb });
   } catch {
     return res.status(503).json({ ok: false, error: "The Forge did not answer. Try again." });
   }
