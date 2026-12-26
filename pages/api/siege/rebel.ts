@@ -7,6 +7,7 @@ import { chosenWeapon, isLive, limited, movesOf, newestRig, ownedTokens, provenW
 
 const FACTIONS = ["ronin", "samurai", "kenshi", "shogun", "ashigaru", "sohei", "wokou", "buke", "bushi", "warrior", "yamabushi"];
 const WEAPON: Record<string, string> = { "Celestial-Fang": "celestial_fang", "Eclipse-Edge": "eclipse_edge", Soulrender: "soulrender", "Stormbringer-Blade": "stormbringer_blade", "Whisper-of-Dawn": "whisper_of_dawn" };
+const LEFT = new Set(["soulrender", "stormbringer_blade", "whisper_of_dawn"]); // hilt over the left shoulder
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader("Cache-Control", "no-store");
   if (req.method !== "GET") { res.setHeader("Allow", "GET"); return res.status(405).json({ ok: false, error: "Method not allowed" }); }
@@ -20,7 +21,10 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const moves = await movesOf(build.rig); if (!moves) return res.status(409).json({ ok: false, error: `Rebel #${token} has no weapon moves yet` });
     const trait = (n: string) => String((nft?.traits || []).find((t: any) => t?.trait_type === n)?.value || "");
     const gang = trait("Gang Names").toLowerCase();
-    return res.status(200).json({ ok: true, token, faction: FACTIONS.includes(gang) ? gang : "ronin", light: `/api/rebels/model?token=${token}&build=${encodeURIComponent(build.buildId)}&kind=fight`, rig: build.rig, moves, weapon: (chosen && Object.values(WEAPON).includes(chosen) && chosen) || WEAPON[trait("Weapons").replace(/-2$/, "")] || "eclipse_edge", thumb: build.thumb });
+    // its weapon: the owner's choice, else its trait ("-2" = worn over the other shoulder). Arrows are no blade: Eclipse Edge then
+    const worn = trait("Weapons"), own = WEAPON[worn.replace(/-2$/, "")], pick = chosen && Object.values(WEAPON).includes(chosen.id) ? chosen : null, weapon = pick?.id || own || "eclipse_edge", side = LEFT.has(weapon) ? "L" : "R";
+    const hilt = pick ? pick.hilt : own && /-2$/.test(worn) ? (side === "L" ? "R" : "L") : side;
+    return res.status(200).json({ ok: true, token, faction: FACTIONS.includes(gang) ? gang : "ronin", light: `/api/rebels/model?token=${token}&build=${encodeURIComponent(build.buildId)}&kind=fight`, rig: build.rig, moves, weapon, hilt, thumb: build.thumb });
   } catch {
     return res.status(503).json({ ok: false, error: "The Forge did not answer. Try again." });
   }
