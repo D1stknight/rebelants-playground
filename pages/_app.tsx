@@ -6,6 +6,7 @@ import type { AppProps } from "next/app";
 import Head from "next/head";
 import Script from "next/script";
 import { WagmiProvider, http } from "wagmi";
+import { arbitrum, base, bsc, mainnet, optimism, polygon } from "wagmi/chains";
 import { RainbowKitProvider, getDefaultConfig } from "@rainbow-me/rainbowkit";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { apeChain } from "../lib/apechain";
@@ -18,9 +19,11 @@ const queryClient = new QueryClient();
 const wagmiConfig = getDefaultConfig({
   appName: "Rebel Ants Playground",
   projectId: process.env.NEXT_PUBLIC_WALLETCONNECT_PROJECT_ID || "MISSING_PROJECT_ID",
-  chains: [apeChain],
+  // The site only asks for signatures, never a transaction, so any of these networks will do: a wallet that is already
+  // on one of them is not asked to switch. Ethereum first: that is where the Rebels are.
+  chains: [mainnet, apeChain, base, arbitrum, optimism, polygon, bsc],
   transports: {
-    [apeChain.id]: http(),
+    [mainnet.id]: http(), [apeChain.id]: http(), [base.id]: http(), [arbitrum.id]: http(), [optimism.id]: http(), [polygon.id]: http(), [bsc.id]: http(),
   },
 });
 
