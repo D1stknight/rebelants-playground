@@ -151,7 +151,7 @@ export default function SignInAgain() {
       {kind === "wallet" && (
         <div className="ra-signin-row">
           {!isConnected ? (
-            <ConnectButton />
+            <ConnectButton chainStatus="none" showBalance={false} />
           ) : (
             <button className="ra-signin-btn main" type="button" onClick={signInWallet} disabled={busy || wrongWallet}>
               {busy ? "Check your wallet…" : "Sign with your wallet"}
