@@ -26,7 +26,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const checked = checkWar(stats, sess); if (checked.held) await saveWarHold(sess, checked);
       await recordBoards({ game, playerId: who.playerId, playerName, ...entryFor("war", checked, 0) });
       // the Siege badges, by the same rules: "reach wave N" counts the wave he fell in; the endless fight after a held gate is the same defence
-      await boardBadges("siege", who.user.userId, who.playerId, { ...checked, wave: Math.min(12, checked.wave + (checked.held ? 0 : 1)), after: !!sess.base, board: "ra:gb:war:points" }, 0).catch(() => undefined);
+      await boardBadges("siege", who.user.userId, who.playerId, { ...checked, kills: Math.min(checked.kills, checked.own), wave: Math.min(12, checked.wave + (checked.held ? 0 : 1)), after: !!sess.base, board: "ra:gb:war:points" }, 0).catch(() => undefined);
       return res.status(200).json({ ok: true, recorded: true });
     }
     if (game === "siege") {
