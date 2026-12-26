@@ -22,8 +22,26 @@ export const WAVES=[{n:34,cap:26,el:0,name:'The first charge'},{n:50,cap:36,el:2
  {n:72,cap:50,el:4,ram:1,boss:[1],hard:1.2,name:'The Warlord returns'},{n:90,cap:54,el:8,tower:1,ram:1,hard:1.25,name:'Night of the captains'},{n:112,cap:60,el:7,storm:1,tower:2,ram:2,hard:1.3,name:'The great push'},{n:84,cap:52,el:4,storm:1,boss:[1,2],hard:1.2,name:'The last stand'}];
 // after the last wave: harder every time, a boss every third
 export const endlessWave=k=>({n:90+k*10,cap:56,el:6+Math.floor(k/2),ram:k%2,tower:1+(k%3),storm:k%2===0,boss:k%3===2?[k%2?1:2]:0,name:'Endless '+(k+1),hard:1.45+k*.22});
+// g: what it helps. The numbers each one changes are in war.ts (GAIN)
 export const COUNCIL=[
- {k:'archers',n:'More archers',d:'The garrison on the wall shoots almost twice as fast.'},{k:'oil',n:'Boiling oil',d:'The cauldrons heat twice as fast and burn a wider stretch.'},{k:'gate',n:'Iron gate',d:'Repairs the gate fully and makes it a third stronger.'},{k:'blade',n:'Whetstone',d:'Your sword and bow hit half as hard again.'},{k:'siege',n:'Heavier shots',d:'Everything you launch lands a third wider.'},{k:'heart',n:'Rice and rest',d:'Full health, and a third more of it.'},{k:'storm',n:'Storm charm',d:'Your blue bar fills twice as fast.'},{k:'reload',n:'Fresh crew',d:'You reload a third faster on the wall.'},
- {k:'men',n:'Fresh soldiers',d:'More soldiers on the wall, all of them back on their feet.'},{k:'mend',n:'Masons',d:'The gate slowly repairs itself, all battle long.'},{k:'fire',n:'Fire arrows',d:'Your arrows burst where they land.'},{k:'swift',n:'Light boots',d:'You run faster, on the wall and below.'},{k:'thorn',n:'Broken ladders',d:'A ladder you push down stays down twice as long.'},{k:'leech',n:'Battle blood',d:'Every kill on the ground heals you more than twice as much.'},{k:'cheap',n:'Old scrolls',d:'All four powers cost a fifth less.'},{k:'oilman',n:'Oil men',d:'Every cauldron is hot right now, and heats faster from here on.'}];
+ {k:'archers',g:'Wall',n:'More archers',d:'Your soldiers on the wall shoot faster, all by themselves.'},
+ {k:'oil',g:'Wall',n:'Boiling oil',d:'The cauldrons are ready again sooner, and the oil burns a wider stretch.'},
+ {k:'gate',g:'Gate',n:'Iron gate',d:'Repairs the gate fully and makes it a third stronger. If the gate falls, you lose.'},
+ {k:'blade',g:'You',n:'Whetstone',d:'Your sword and bow hurt captains, bosses, rams and towers more.'},
+ {k:'siege',g:'Wall',n:'Heavier shots',d:'Everything you launch from the wall lands on a bigger area.'},
+ {k:'heart',g:'You',n:'Rice and rest',d:'Heals you fully and gives you a third more health.'},
+ {k:'storm',g:'Powers',n:'Storm charm',d:'Your blue bar fills twice as fast, so you can use your powers more often.'},
+ {k:'reload',g:'Wall',n:'Fresh crew',d:'Less waiting between your shots from the wall, trebuchets too.'},
+ {k:'men',g:'Wall',n:'Fresh soldiers',d:'More soldiers on the wall to shoot and to hold it.'},
+ {k:'mend',g:'Gate',n:'Masons',d:'The gate slowly repairs itself, all battle long.'},
+ {k:'fire',g:'You',n:'Fire arrows',d:'Your arrows explode where they land and hit everyone around.'},
+ {k:'swift',g:'You',n:'Light boots',d:'You run faster, on the wall and below.'},
+ {k:'thorn',g:'Wall',n:'Broken ladders',d:'A ladder you push down stays down twice as long.'},
+ {k:'leech',g:'You',n:'Battle blood',d:'Every kill on the ground gives you more health back.'},
+ {k:'cheap',g:'Powers',n:'Old scrolls',d:'All four powers cost less of your blue bar.'},
+ {k:'healer',g:'Helpers',n:'Field healer',d:'Heals all your helpers, and one who fell comes back to fight.'},{k:'oilman',g:'Wall',n:'Oil men',d:'Every cauldron is hot right now, and heats faster from here on.'}];
 // power, range, area, speed, out of 10, for the picking screen. Ronin leads
 export const STATS={ronin:[10,9,9,8],samurai:[8,7,8,6],kenshi:[6,8,5,10],shogun:[7,7,9,4],ashigaru:[5,8,6,9],sohei:[6,6,8,5],wokou:[7,7,6,8],buke:[7,8,7,6],bushi:[7,6,6,8],warrior:[9,5,10,3],yamabushi:[8,8,7,7]};
+
+// the helpers: up to five of the other champions fight at your side until they fall. hp, dmg against captains and bosses, sp = how fast they swing
+export const HELP={ronin:{hp:105,dmg:3,sp:1.2,d:'The strongest blade of all'},samurai:{hp:135,dmg:2.2,sp:1,d:'Tough, stands his ground'},kenshi:{hp:80,dmg:2.2,sp:1.5,d:'Very fast, easy to hurt'},shogun:{hp:105,dmg:2,sp:1,d:'Brings 4 more soldiers'},ashigaru:{hp:85,dmg:2,sp:1.35,d:'Quick on his feet'},sohei:{hp:95,dmg:1.7,sp:1,d:'Heals you when you are near'},wokou:{hp:100,dmg:2.4,sp:1.15,d:'Hits hard and often'},buke:{hp:145,dmg:1.8,sp:.95,d:'Very hard to bring down'},bushi:{hp:100,dmg:2.3,sp:1.15,d:'Good at everything'},warrior:{hp:165,dmg:2.8,sp:.8,d:'Slow, huge health and blows'},yamabushi:{hp:105,dmg:2.2,sp:1,d:'Calm and steady'}};
