@@ -25,6 +25,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       if (!sess || sess.game !== "war" || sess.userId !== who.user.userId || !(await firstRecord("gb-war", sess.id))) return res.status(200).json({ ok: true, recorded: false });
       const checked = checkWar(stats, sess); if (checked.held) await saveWarHold(sess, checked);
       await recordBoards({ game, playerId: who.playerId, playerName, ...entryFor("war", checked, 0) });
+      // the Siege badges, by the same rules: "reach wave N" counts the wave he fell in; the endless fight after a held gate is the same defence
+      await boardBadges("siege", who.user.userId, who.playerId, { ...checked, wave: Math.min(12, checked.wave + (checked.held ? 0 : 1)), after: !!sess.base, board: "ra:gb:war:points" }, 0).catch(() => undefined);
       return res.status(200).json({ ok: true, recorded: true });
     }
     if (game === "siege") {
@@ -104,18 +106,19 @@ async function boardBadges(game: "siege" | "descent" | "bounty" | "gp", userId: 
     }
   } else {
     const wave = n(s.wave, 0, 12);
-    counters.push({ key: "siege.runs", op: "add" }, { key: "siege.kills", op: "add", by: n(s.kills, 0, 2000) });
+    if (!s.after) counters.push({ key: "siege.runs", op: "add" });
+    counters.push({ key: "siege.kills", op: "add", by: n(s.kills, 0, 2000) });
     if (wave >= 5) award.push("siege.ram");
     if (wave >= 8) award.push("siege.towers");
     if (wave >= 11) award.push("siege.push");
     if (s.held) counters.push({ key: "siege.held", op: "add" }, { key: "siege.helddays", op: "day" });
     if (Number(s.score) >= 15000) award.push("siege.score15k");
-    if (Number(s.score) > 0 && (await isTop("ra:gb:siege:score", pid))) award.push("siege.top");
+    if (Number(s.score) > 0 && (await isTop(s.board || "ra:gb:siege:score", pid))) award.push("siege.top");
   }
   const g = game === "gp" ? "grand-prix" : game;
   // the Siege is free (no paid run): its defence counts as a Playground run here
-  await sendBadges([game === "siege" ? runEvent(userId, "siege", { award, counters }) : resultEvent(userId, g, { award, counters })]);
-  await heckleBoard(game, userId, s, award).catch(() => undefined);
+  await sendBadges([game === "siege" && !s.after ? runEvent(userId, "siege", { award, counters }) : resultEvent(userId, g, { award, counters })]);
+  if (!s.after) await heckleBoard(game, userId, s, award).catch(() => undefined);
 }
 
 /** Ant-Thony's line about the run (lib/server/heckle.ts): the same checked numbers as the badges above. */
