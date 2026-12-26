@@ -22,9 +22,9 @@ const SiegeWar: NextPage = () => {
     w.__warRebels = () => setWallet(true);
     w.__warBegin = (e: { faction: string }) => { setOpen(false); sess.current = start(e.faction); };
     w.__warEndless = (e: { faction: string }) => { setOpen(false); const prev = last.current; sess.current = prev.then((id) => (id ? start(e.faction, id) : null)); };
-    w.__warEnd = (r: { won: boolean; score: number; kills: number; waves: number }) => {
+    w.__warEnd = (r: { won: boolean; score: number; kills: number; own: number; waves: number }) => {
       const s = sess.current; sess.current = Promise.resolve(null); let name = "defender"; try { const p = loadProfile(); name = (p?.discordName || p?.name || name).trim() || name; } catch {}
-      last.current = s.then(async (id) => { if (!id) return null; await recordBoardRun({ game: "war", playerId: who(), playerName: name, session: id, stats: { wave: r.waves, score: r.score, kills: r.kills, won: r.won } }); return id; });
+      last.current = s.then(async (id) => { if (!id) return null; await recordBoardRun({ game: "war", playerId: who(), playerName: name, session: id, stats: { wave: r.waves, score: r.score, kills: r.kills, own: r.own, won: r.won } }); return id; });
     };
     return () => { window.removeEventListener("ra:identity-changed", u); };
   }, []);
