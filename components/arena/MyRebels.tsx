@@ -7,7 +7,7 @@ import WalletProof from "./WalletProof";
 
 type Rebel = { token: string; buildId: string; thumb: string | null; faction?: string; where?: string; vault?: boolean };
 type Mine = { ok: boolean; wallet: string | null; owned: number; rebels: Rebel[]; open: boolean; error?: string };
-type Gate = { ok: boolean; token: string; faction: string; light: string; weapon: string; error?: string };
+type Gate = { ok: boolean; token: string; faction: string; light: string; weapon: string; hilt?: string; error?: string };
 export const FORGE_URL = "https://rebeluniverse.io";
 const COL: Record<string, string> = { ronin: "#ff4a3a", samurai: "#ff6a1e", kenshi: "#2fe0c0", shogun: "#ffc04a", ashigaru: "#7be06a", sohei: "#ffa53a", wokou: "#35c6e6", buke: "#cfe88a", bushi: "#8aa8ff", warrior: "#ff4a1a", yamabushi: "#3fe0a0" };
 const BLADE: Record<string, string> = { eclipse_edge: "Eclipse Edge", celestial_fang: "Celestial Fang", whisper_of_dawn: "Whisper of Dawn", stormbringer_blade: "Stormbringer Blade", soulrender: "Soulrender" };
@@ -59,7 +59,7 @@ export default function MyRebels({ onPick, onClose, go, powers }: { onPick: (tok
     const st = stage.current; if (st) { st.busy = true; st.yawTo = null; st.sink(); }
     try {
       const g = await gate(t); if (selR.current !== t || !alive.current) return; if (!g.ok) { setMsg(g.error || "That Rebel could not be found."); setProg(null); if (st) st.busy = false; return; }
-      if (!st) { setProg(null); return; } st.look(g.faction, COL[g.faction] || "#ffb45a"); const m = await st.get(g.light, g.weapon, (k: number) => selR.current === t && alive.current && setProg(k)); if (selR.current !== t || !alive.current || stage.current !== st) return;
+      if (!st) { setProg(null); return; } st.look(g.faction, COL[g.faction] || "#ffb45a"); const m = await st.get(g.light, g.weapon, (k: number) => selR.current === t && alive.current && setProg(k), g.hilt); if (selR.current !== t || !alive.current || stage.current !== st) return;
       st.show(m); st.busy = false; setProg(null); snd("taiko", 0.4);
       // the neighbours next, so the arrows are quick
       const i = listR.current.findIndex((r) => r.token === t); for (const n of [listR.current[i + 1], listR.current[i - 1]]) if (n) void gate(n.token).then((x) => x.ok && stage.current?.warm(x.light)).catch(() => {});
@@ -74,7 +74,7 @@ export default function MyRebels({ onPick, onClose, go, powers }: { onPick: (tok
 
   const move = useCallback((d: number) => { const l = listR.current; if (l.length < 2) return; const i = l.findIndex((r) => r.token === selR.current); void focus(l[(i + d + l.length) % l.length].token); }, [focus]);
   const take = useCallback(async () => {
-    const t = selR.current, st = stage.current; if (!t || busy) return; setBusy(true); setMsg(""); snd("draw_1", 0.7); try { await st?.strike(); } catch {} if (!alive.current) return; setFlash(true); snd("thunder_1", 0.7); let e = ""; try { e = await onPick(t); } catch { e = "That Rebel could not be loaded. Try again."; } if (!e) return onClose(); if (!alive.current) return; setFlash(false); setBusy(false); setMsg(e); if (st) { st.yawTo = null; st.play("sword_idle"); }
+    const t = selR.current, st = stage.current; if (!t || busy) return; setBusy(true); setMsg(""); snd("draw_1", 0.7); try { await st?.strike(); } catch {} if (!alive.current) return; setFlash(true); snd("thunder_1", 0.7); let e = ""; try { e = await onPick(t); } catch { e = "That Rebel could not be loaded. Try again."; } if (!e) return onClose(); if (!alive.current) return; setFlash(false); setBusy(false); setMsg(e); if (st) { st.yawTo = null; st.stand(); }
   }, [busy, onPick, onClose]);
   useEffect(() => { const k = (e: KeyboardEvent) => { e.stopImmediatePropagation(); if (e.key === "Escape") return onClose(); if ((e.target as HTMLElement)?.tagName === "INPUT") return; if (e.key === "ArrowRight" || e.key === "d") move(1); else if (e.key === "ArrowLeft" || e.key === "a") move(-1); else if (e.key === "Enter" && (e.target as HTMLElement)?.tagName !== "BUTTON") void take(); }; window.addEventListener("keydown", k, true); return () => window.removeEventListener("keydown", k, true); }, [move, take, onClose]);
 
