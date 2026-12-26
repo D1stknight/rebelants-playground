@@ -47,7 +47,7 @@ const SiegeWar: NextPage = () => {
       <div dangerouslySetInnerHTML={{ __html: HTML }} />
       <style dangerouslySetInnerHTML={{ __html: HALL }} />
       <button id="hall" type="button" onClick={() => setOpen(true)}>Hall of the Gate</button>
-      {wallet && <MyRebels line="Press one to put it on the wall. It fights with its own looks and weapon, and with its faction's powers." onClose={close} onPick={(t) => (window as any).__warBring?.(t) ?? Promise.resolve("The castle is still loading. One moment.")} />}
+      {wallet && <MyRebels go="Take the wall" onClose={close} powers={(f) => (((window as any).__war?.MYTH?.[f] || []) as string[][]).map((x) => x[0]).join(", ")} onPick={(t) => (window as any).__warBring?.(t) ?? Promise.resolve("The castle is still loading. One moment.")} />}
       {open && <div id="hallp" role="dialog" aria-label="Hall of the Gate"><button id="hall" type="button" onClick={() => setOpen(false)} style={{ zIndex: 71 }}>Close</button><GameBoards game="war" playerId={pid} accent="#e8b45c" title="HALL OF THE GATE" /></div>}
     </>
   );
