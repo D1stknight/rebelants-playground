@@ -28,8 +28,8 @@ export function stageUI(o) {
     const b = el("button"), im = new Image(); b.dataset.f = f; im.alt = ""; im.src = o.faces + f + ".png"; b.append(im, el("span", "", KITS[f].n)); b.disabled = !CHAMPS[f]; if (b.disabled) b.title = "Not forged yet";
     b.onclick = () => !o.busy() && o.pick(f); $("fac").append(b);
   }
-  { const b = el("button", "own"); b.append(el("b", "", "+"), el("span", "", "Your Rebel")); b.onclick = () => { $("gate").hidden = !$("gate").hidden; if (!$("gate").hidden) $("tok").focus(); }; $("fac").append(b); }
-  $("gate").onsubmit = async (e) => { e.preventDefault(); const t = $("tok").value.replace(/\D/g, ""); if (t && (await o.bring(t))) $("gate").hidden = true; };
+  { const b = el("button", "own"); b.append(el("b", "", "+"), el("span", "", "Your Rebel")); b.onclick = () => { if (window.__warRebels) return window.__warRebels(); $("gate").hidden = !$("gate").hidden; if (!$("gate").hidden) $("tok").focus(); }; $("fac").append(b); }
+  $("gate").onsubmit = async (e) => { e.preventDefault(); const t = $("tok").value.replace(/\D/g, ""); if (t) { const er = await o.bring(t); $("gate").hidden = !er; if (er) { $("say").hidden = false; $("say").textContent = er; } } };
   for (const [id, b] of Object.entries(BLADES)) { const x = el("button"); x.dataset.b = id; x.append(el("b", "", b.n), el("span", "", b.d)); x.onclick = async () => { await o.blade(id); face(o.hero()); }; $("blades").append(x); }
   $("mv").onclick = () => o.move();
   document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => { $("menu").dataset.tab = b.dataset.t; document.querySelectorAll("#tabs button").forEach((q) => q.setAttribute("aria-pressed", q === b)); }));
@@ -39,7 +39,7 @@ export function stageUI(o) {
     $("bars").innerHTML = ["Power", "Range", "Area", "Speed"].map((n, i) => `<div>${n}<i><b style="width:${STATS[h.f][i] * 10}%"></b></i></div>`).join("");
     $("pow").innerHTML = ""; m.forEach(([n, d], i) => { const b = el("button"); b.append(el("em", "", i + 1)); const t = el("span"); t.append(el("b", "", n), el("small", "", d)); const c = el("s"); for (let q = 0; q < 4; q++) c.append(el("i", q <= i ? "on" : "")); c.title = COST[i] + "% of the blue bar"; b.append(t, c); b.onclick = () => o.demo(i); $("pow").append(b); });
     m.forEach(([n], i) => { $("w" + i).textContent = i + 1 + "  " + n; $("t" + i).textContent = n; });
-    const bl = o.look.blade || (h.guest ? "" : CHAMPS[h.f]?.s);
+    const bl = o.look.blade || (h.guest ? h.s : CHAMPS[h.f]?.s);
     document.querySelectorAll("#fac button[data-f]").forEach((b) => b.setAttribute("aria-pressed", !h.guest && b.dataset.f === h.f)); document.querySelectorAll("#blades button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.b === bl));
   }
   return { face };
