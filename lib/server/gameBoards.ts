@@ -92,13 +92,15 @@ export function checkSiege(stats: any, sess: SiegeSession) {
 
 // ── The rebuilt Siege: 12 waves with the Colossus at the end, then endless ──
 export const WAR_WAVES = 12;
-/** the most it can honestly show: 25 s a wave at the very least, about 170 husks and 1,800 points a wave (the game shows a third of what it counts), 3,000 for holding the gate */
+/** the most it can honestly show: 25 s a wave at the very least, about 600 husks and 1,800 points a wave (the game shows a third of what it counts), 3,000 for holding the gate */
 export function checkWar(stats: any, sess: SiegeSession) {
   const secs = Math.max(0, (Date.now() - sess.startedAt) / 1000), b = sess.base || { wave: 0, score: 0, kills: 0 };
   const wave = clampInt(stats.wave, 0, b.wave + Math.floor(secs / 25) + 1), fresh = Math.max(0, wave - b.wave) + 1;
-  const score = clampInt(stats.score, 0, b.score + fresh * 1800 + (stats.won ? 3000 : 0)), total = clampInt(stats.kills, 0, b.kills + fresh * 170);
+  const score = clampInt(stats.score, 0, b.score + fresh * 1800 + (stats.won ? 3000 : 0)), total = clampInt(stats.kills, 0, b.kills + fresh * 600);
+  // for the badges: the round's own husks, not the endless crowd behind them
+  const own = clampInt(stats.own, 0, fresh * 170);
   // a victory counts once: when the twelfth wave breaks, not again when the endless fight after it ends
-  return { wave, score, kills: Math.max(0, total - b.kills), total, held: !sess.base && !!stats.won && wave >= WAR_WAVES };
+  return { wave, score, kills: Math.max(0, total - b.kills), total, own, held: !sess.base && !!stats.won && wave >= WAR_WAVES };
 }
 export async function saveWarHold(sess: SiegeSession, r: { wave: number; score: number; total: number }) { await redis.set(`ra:gb:war:hold:${sess.id}`, JSON.stringify({ userId: sess.userId, wave: r.wave, score: r.score, kills: r.total }), { ex: 60 * 60 }); }
 /** a held gate can be carried into endless mode once */
