@@ -3,12 +3,25 @@
 import { FACT, KITS, CHAMPS, STATS } from "./kits";
 import { MYTH, COST, COL } from "./mythic";
 
+// every weapon of the game, for everyone. of = the champion who carries it in his picture; the last five are the Forge's.
+// up: what it changes (see UP in war.ts): blade = hurt to captains and bosses, reach, wsp = swing speed, storm = blue bar, leech, siege, reload
 export const BLADES = {
-  eclipse_edge: { n: "Eclipse Edge", d: "The blue bar fills a quarter faster", up: { storm: 1.25 } },
-  celestial_fang: { n: "Celestial Fang", d: "Sword and bow hit a quarter harder", up: { blade: 1.25 } },
+  night_blade: { n: "Night Blade", of: "ronin", d: "Hits captains and bosses 30% harder", up: { blade: 1.3 } },
+  red_katana: { n: "Red Katana", of: "samurai", d: "10% faster and 15% harder", up: { wsp: 1.1, blade: 1.15 } },
+  long_blade: { n: "Long Blade", of: "kenshi", d: "Reaches 20% further, 5% faster", up: { reach: 1.2, wsp: 1.05 } },
+  crown_tachi: { n: "Crown Tachi", of: "shogun", d: "Blue bar fills 15% faster, launches land 10% wider", up: { storm: 1.15, siege: 1.1 } },
+  field_spear: { n: "Field Spear", of: "ashigaru", d: "Reaches 40% further", up: { reach: 1.4 } },
+  naginata: { n: "Temple Glaive", of: "sohei", d: "Reaches 30% further, kills heal you a little more", up: { reach: 1.3, leech: 0.4 } },
+  sea_cutlass: { n: "Sea Cutlass", of: "wokou", d: "Swings 20% faster", up: { wsp: 1.2 } },
+  field_cleaver: { n: "Field Cleaver", of: "buke", d: "Hits 15% harder, you reload 12% faster", up: { blade: 1.15, reload: 0.88 } },
+  iron_club: { n: "Iron Club", of: "bushi", d: "Hits 45% harder, a bit slower", up: { blade: 1.45, wsp: 0.94 } },
+  great_cleaver: { n: "Great Cleaver", of: "warrior", d: "Hits 70% harder, reaches further, slow", up: { blade: 1.7, reach: 1.2, wsp: 0.84 } },
+  soul_staff: { n: "Soul Staff", of: "yamabushi", d: "Blue bar fills 20% faster, reaches 20% further", up: { storm: 1.2, reach: 1.2 } },
+  eclipse_edge: { n: "Eclipse Edge", d: "Blue bar fills 25% faster", up: { storm: 1.25 } },
+  celestial_fang: { n: "Celestial Fang", d: "Hits 25% harder", up: { blade: 1.25 } },
   whisper_of_dawn: { n: "Whisper of Dawn", d: "Kills on the ground heal you more", up: { leech: 1 } },
-  stormbringer_blade: { n: "Stormbringer", d: "Launches land a sixth wider", up: { siege: 1.16 } },
-  soulrender: { n: "Soulrender", d: "You reload a fifth faster", up: { reload: 0.8 } },
+  stormbringer_blade: { n: "Stormbringer", d: "Launches land 16% wider", up: { siege: 1.16 } },
+  soulrender: { n: "Soulrender", d: "You reload 20% faster", up: { reload: 0.8 } },
 };
 export const SKIES = {
   sunset: { n: "Sunset", lo: [0.1, 0.075, 0.13], hi: [0.022, 0.034, 0.085], hz: [1.5, 0.46, 0.09], moon: [1.9, 2.05, 2.3], sun: 0xffc48a, sunK: 2.7, war: 0xff8a44, warK: 1.7, sky: 0x8a86a8, gnd: 0x4a2a1c, hemK: 1.5, fog: 0x33180f, env: 0.95 },
@@ -30,7 +43,8 @@ export function stageUI(o) {
   }
   { const b = el("button", "own"); b.append(el("b", "", "+"), el("span", "", "Your Rebel")); b.onclick = () => { if (window.__warRebels) return window.__warRebels(); $("gate").hidden = !$("gate").hidden; if (!$("gate").hidden) $("tok").focus(); }; $("fac").append(b); }
   $("gate").onsubmit = async (e) => { e.preventDefault(); const t = $("tok").value.replace(/\D/g, ""); if (t) { const er = await o.bring(t); $("gate").hidden = !er; if (er) { $("say").hidden = false; $("say").textContent = er; } } };
-  for (const [id, b] of Object.entries(BLADES)) { const x = el("button"); x.dataset.b = id; x.append(el("b", "", b.n), el("span", "", b.d)); x.onclick = async () => { await o.blade(id); face(o.hero()); }; $("blades").append(x); }
+  for (const [id, b] of Object.entries(BLADES)) { const x = el("button"); x.dataset.b = id; const im = new Image(); im.src = (window.__warBase || "") + "m/arm_" + id + ".webp"; im.alt = ""; x.append(im, el("b", "", b.n)); x.onclick = async () => { await o.blade(id); face(o.hero()); }; x.onmouseenter = () => tell(id); x.onmouseleave = () => tell(cur); $("blades").append(x); }
+  let cur = ""; function tell(id) { const b = BLADES[id]; if (!b) return; $("bld").textContent = ""; $("bld").append(el("b", "", b.n + ". "), b.d + ". " + (b.of ? "The " + KITS[b.of].n + "'s own." : "From the Forge.")); }
   $("mv").onclick = () => o.move();
   document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => { $("menu").dataset.tab = b.dataset.t; document.querySelectorAll("#tabs button").forEach((q) => q.setAttribute("aria-pressed", q === b)); }));
   function face(h) {
@@ -40,7 +54,7 @@ export function stageUI(o) {
     $("pow").innerHTML = ""; m.forEach(([n, d], i) => { const b = el("button"); b.append(el("em", "", i + 1)); const t = el("span"); t.append(el("b", "", n), el("small", "", d)); const c = el("s"); for (let q = 0; q < 4; q++) c.append(el("i", q <= i ? "on" : "")); c.title = COST[i] + "% of the blue bar"; b.append(t, c); b.onclick = () => o.demo(i); $("pow").append(b); });
     m.forEach(([n], i) => { $("w" + i).textContent = i + 1 + "  " + n; $("t" + i).textContent = n; });
     const bl = o.look.blade || (h.guest ? h.s : CHAMPS[h.f]?.s);
-    document.querySelectorAll("#fac button[data-f]").forEach((b) => b.setAttribute("aria-pressed", !h.guest && b.dataset.f === h.f)); document.querySelectorAll("#blades button").forEach((b) => b.setAttribute("aria-pressed", b.dataset.b === bl));
+    document.querySelectorAll("#fac button[data-f]").forEach((b) => b.setAttribute("aria-pressed", !h.guest && b.dataset.f === h.f)); document.querySelectorAll("#blades button").forEach((b) => { b.setAttribute("aria-pressed", b.dataset.b === bl); b.classList.toggle("mine", BLADES[b.dataset.b].of === h.f); b.style.order = b.dataset.b === (h.guest ? h.s : CHAMPS[h.f]?.s) ? -1 : 0; }); cur = bl; tell(bl);
   }
   return { face };
 }

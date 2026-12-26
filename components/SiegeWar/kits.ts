@@ -13,7 +13,8 @@ export const KITS={
  bushi:{n:'Bushi',c:[1.4,3.6,1],w:'Trap stakes',d:'Stakes that pin whoever steps on them.',r:3,rl:1.1,treb:0},
  warrior:{n:'Warrior',c:[4.4,1.6,.4],w:'Greatstone',d:'A huge, slow boulder that flattens a wide circle.',r:6.6,rl:2.1,treb:1},
  yamabushi:{n:'Yamabushi',c:[1.2,2,4.6],w:'Storm orb',d:'Lightning that chains through the horde. Hold for a bigger storm.',r:4.4,rl:1.4,treb:0}};
-export const CHAMPS={ronin:{t:'101',s:'eclipse_edge'},samurai:{t:'102',s:'stormbringer_blade'},kenshi:{t:'103',s:'eclipse_edge'},shogun:{t:'104',s:'eclipse_edge'},ashigaru:{t:'105',s:'whisper_of_dawn'},sohei:{t:'106',s:'soulrender'},wokou:{t:'107',s:'eclipse_edge'},bushi:{t:'109',s:'whisper_of_dawn'},buke:{t:'108',s:'celestial_fang'},warrior:{t:'110',s:'stormbringer_blade'},yamabushi:{t:'111',s:'stormbringer_blade'}};
+// s = the weapon in his picture (arms.ts)
+export const CHAMPS={ronin:{t:'101',s:'night_blade'},samurai:{t:'102',s:'red_katana'},kenshi:{t:'103',s:'long_blade'},shogun:{t:'104',s:'crown_tachi'},ashigaru:{t:'105',s:'field_spear'},sohei:{t:'106',s:'naginata'},wokou:{t:'107',s:'sea_cutlass'},bushi:{t:'109',s:'iron_club'},buke:{t:'108',s:'field_cleaver'},warrior:{t:'110',s:'great_cleaver'},yamabushi:{t:'111',s:'soul_staff'}};
 // n foes over the wave, how many at once, elites, engines (rams, towers), boss: 1 Warlord, 2 the Colossus, night weather
 // twelve rounds, lined up with the Siege badges of the Rebel Economy: rams at 5, twin towers at 8, the great push at 11, the last boss at 12.
 // n husks, cap on the field at once, el captains, boss: who comes, one after the other (1 the Warlord, 2 the Colossus), hard: their health and blows
