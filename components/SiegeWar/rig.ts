@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
 import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 export const loader=new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
-const V=()=>new THREE.Vector3();
+const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 export const bone=(root,n)=>root.getObjectByName('mixamorig_'+n);
 // how the rig holds a sword, learnt from its own mocap: the line from the right fist to the left fist
 export function learnGrip(root,clips){
@@ -38,3 +38,24 @@ export function normSword(gltf,length,mat){
 }
 export function gripMatrix(gr){ const Y=gr.down.clone().negate(), X=gr.edge.clone(), Z=V().crossVectors(X,Y); return new THREE.Matrix4().makeBasis(X,Y,Z).setPosition(gr.pos) }
 export function holdSword(root,sword,gr){ const h=bone(root,'RightHand'); const p=new THREE.Group(); gripMatrix(gr).decompose(p.position,p.quaternion,p.scale); const ws=h.getWorldScale(V()).x; p.scale.setScalar(1/ws); p.add(sword); h.add(p); return p }
+
+// ---------- the second hand. The recorded moves bring the left fist near the hilt, not onto it: here it is turned until the
+// weapon runs through the fist, put on the hilt, and its fingers close the way the right hand's do.
+const FN=['Thumb','Index','Middle','Ring','Pinky'], Q=()=>new THREE.Quaternion();
+/** where a weapon runs through the left fist, in that hand's own space: the right hand's, mirrored through the knuckles */
+export function learnLeft(root,gr){ const fr=(s)=>{const L=(n)=>bone(root,s+'Hand'+n).position.clone(),i=L('Index1'),m=L('Middle1'),p=L('Pinky1'),K=i.clone().sub(p),w=K.length();K.normalize();const F=m.clone().addScaledVector(K,-m.dot(K)).normalize(),N=V().crossVectors(K,F);if(s==='Left')N.negate();return {m,K,F,N,w}};
+  const R=fr('Right'),L=fr('Left'),d=gr.pos.clone().sub(R.m),y=gr.down.clone().negate(),k=L.w/R.w, mk=(v,f)=>V().addScaledVector(L.K,v.dot(R.K)*f).addScaledVector(L.F,v.dot(R.F)*f).addScaledVector(L.N,v.dot(R.N)*f);
+  const rest={}; for(const s of ['Left','Right'])for(const f of FN)for(const j of [1,2,3]){const b=bone(root,s+'Hand'+f+j);if(b)rest[s+f+j]=b.quaternion.clone()} return {pos:L.m.clone().add(mk(d,k)),dir:mk(y,1).normalize(),rest} }
+export class LeftGrip{ constructor(body,lg,sw){ const B=(n)=>bone(body,n); Object.assign(this,{lg,sw,w:0,arm:B('LeftArm'),fore:B('LeftForeArm'),hand:B('LeftHand'),keep:[]}); this.f=[]; for(const f of FN)for(const j of [1,2,3]){const l=B('LeftHand'+f+j),r=B('RightHand'+f+j);if(l&&r&&lg.rest['Left'+f+j]&&lg.rest['Right'+f+j])this.f.push({l,r,lr:lg.rest['Left'+f+j],ri:lg.rest['Right'+f+j].clone().invert()})} this.all=[this.arm,this.fore,this.hand,...this.f.map(x=>x.l)]; this.sv=this.all.map(()=>Q()); this.on=false }
+  /** the mixer only writes what changed since it last wrote: give it back its own pose first */
+  undo(){ if(this.on){this.all.forEach((b,i)=>b.quaternion.copy(this.sv[i]));this.on=false} }
+  /** lo, hi: where on the handle the fist may sit, in metres along the weapon (negative = below the right hand) */
+  apply(dt,ok,lo,hi){ const {arm,fore,hand,sw,lg}=this; if(!ok&&this.w<.01){this.w=0;return} hand.updateWorldMatrix(true,false);sw.updateWorldMatrix(true,false);
+    const o=V().setFromMatrixPosition(sw.matrixWorld),y=V(0,1,0).transformDirection(sw.matrixWorld),t0=lg.pos.clone().applyMatrix4(hand.matrixWorld),al=t0.clone().sub(o).dot(y),off=t0.distanceTo(o.clone().addScaledVector(y,Math.min(.05,Math.max(-.45,al)))), want=ok?1-THREE.MathUtils.smoothstep(off,.17,.3):0; this.w+=(want-this.w)*Math.min(1,dt*(want<this.w?16:12)); const w=this.w; if(w<.01)return;
+    this.all.forEach((b,i)=>this.sv[i].copy(b.quaternion)); this.on=true;
+    const W=(b)=>b.getWorldPosition(V()),A=W(arm),B=W(fore),C=W(hand),hq=hand.getWorldQuaternion(Q()),d0=lg.dir.clone().applyQuaternion(hq); if(d0.dot(y)<-.2){} const turn=Q().setFromUnitVectors(d0,y),nq=Q().slerp(turn,w).multiply(hq), sc=hand.getWorldScale(V()).x, at=o.clone().addScaledVector(y,Math.min(hi,Math.max(lo,al))), T=C.clone().lerp(at.sub(lg.pos.clone().multiplyScalar(sc).applyQuaternion(nq)),w);
+    // shoulder and elbow follow: two bones, the elbow keeps the side it is on
+    const a=A.distanceTo(B),b=B.distanceTo(C),D=T.clone().sub(A),L=Math.min(D.length(),(a+b)*.999); D.normalize(); const pole=B.clone().sub(A);pole.addScaledVector(D,-pole.dot(D)); if(pole.lengthSq()<1e-7)pole.set(0,-1,0); pole.normalize(); const ca=Math.min(1,Math.max(-1,(a*a+L*L-b*b)/(2*a*L))), E=A.clone().addScaledVector(D,a*ca).addScaledVector(pole,a*Math.sqrt(1-ca*ca)), T2=A.clone().addScaledVector(D,L);
+    const set=(n,q)=>{n.quaternion.copy(n.parent.getWorldQuaternion(Q()).invert().multiply(q));n.updateWorldMatrix(false,false)}; const swing=(n,f,t)=>set(n,Q().setFromUnitVectors(f.normalize(),t.normalize()).multiply(n.getWorldQuaternion(Q())));
+    swing(arm,B.clone().sub(A),E.clone().sub(A)); fore.updateWorldMatrix(false,false); hand.updateWorldMatrix(false,false); const B2=W(fore),C2=W(hand); swing(fore,C2.sub(B2),T2.clone().sub(B2)); set(hand,nq);
+    const q=Q(); for(const x of this.f){ q.copy(x.ri).multiply(x.r.quaternion); q.set(q.x,-q.y,-q.z,q.w); q.premultiply(x.lr); x.l.quaternion.slerp(q,w) } } }
