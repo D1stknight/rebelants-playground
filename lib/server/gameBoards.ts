@@ -36,7 +36,7 @@ export const BOARDS: Record<BoardGame, BoardDef[]> = {
     { id: "races", label: "Most Races", unit: "races", kind: "sum" },
   ],
   war: [
-    { id: "score", label: "High Score", unit: "points", kind: "best" },
+    { id: "points", label: "High Score", unit: "points", kind: "best" },
     { id: "wave", label: "Furthest Wave", unit: "wave", kind: "best" },
     { id: "kills", label: "Most Husks", unit: "husks", kind: "sum" },
     { id: "held", label: "Gate Holders", unit: "victories", kind: "sum" },
@@ -90,14 +90,14 @@ export function checkSiege(stats: any, sess: SiegeSession) {
   return { wave, score, kills, held };
 }
 
-// ── The rebuilt Siege: 8 waves with the Colossus at the end, then endless ──
-export const WAR_WAVES = 8;
-/** the most it can honestly show: 20 s a wave at the very least, about 130 husks and 7,500 points a wave with every bonus */
+// ── The rebuilt Siege: 12 waves with the Colossus at the end, then endless ──
+export const WAR_WAVES = 12;
+/** the most it can honestly show: 25 s a wave at the very least, about 170 husks and 1,800 points a wave (the game shows a third of what it counts), 3,000 for holding the gate */
 export function checkWar(stats: any, sess: SiegeSession) {
   const secs = Math.max(0, (Date.now() - sess.startedAt) / 1000), b = sess.base || { wave: 0, score: 0, kills: 0 };
-  const wave = clampInt(stats.wave, 0, b.wave + Math.floor(secs / 20) + 1), fresh = Math.max(0, wave - b.wave) + 1;
-  const score = clampInt(stats.score, 0, b.score + fresh * 7500), total = clampInt(stats.kills, 0, b.kills + fresh * 130);
-  // a victory counts once: when the eighth wave breaks, not again when the endless fight after it ends
+  const wave = clampInt(stats.wave, 0, b.wave + Math.floor(secs / 25) + 1), fresh = Math.max(0, wave - b.wave) + 1;
+  const score = clampInt(stats.score, 0, b.score + fresh * 1800 + (stats.won ? 3000 : 0)), total = clampInt(stats.kills, 0, b.kills + fresh * 170);
+  // a victory counts once: when the twelfth wave breaks, not again when the endless fight after it ends
   return { wave, score, kills: Math.max(0, total - b.kills), total, held: !sess.base && !!stats.won && wave >= WAR_WAVES };
 }
 export async function saveWarHold(sess: SiegeSession, r: { wave: number; score: number; total: number }) { await redis.set(`ra:gb:war:hold:${sess.id}`, JSON.stringify({ userId: sess.userId, wave: r.wave, score: r.score, kills: r.total }), { ex: 60 * 60 }); }
@@ -138,7 +138,7 @@ export function entryFor(game: BoardGame, s: any, paid: number): { values: Recor
     };
   }
   // siege and war: already checked by checkSiege / checkWar
-  return { values: { kills: s.kills, held: s.held ? 1 : 0 }, best: { score: s.score, wave: s.wave }, summary: s.held ? "held the gate" : `fell on wave ${s.wave}` };
+  return { values: { kills: s.kills, held: s.held ? 1 : 0 }, best: { score: s.score, points: s.score, wave: s.wave }, summary: s.held ? "held the gate" : `fell on wave ${s.wave + (game === "war" ? 1 : 0)}` };
 }
 
 export async function recordBoards(e: Entry) {
