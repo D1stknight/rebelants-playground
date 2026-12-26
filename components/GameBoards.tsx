@@ -23,7 +23,7 @@ const MINE: Record<BoardGameId, { k: string; l: string }[]> = {
   descent: [{ k: "runs", l: "Runs" }, { k: "floor", l: "Deepest floor" }, { k: "slain", l: "Queen kills" }, { k: "kills", l: "Enemies slain" }, { k: "earned", l: "REBEL banked" }],
   bounty: [{ k: "runs", l: "Hunts" }, { k: "board", l: "Best board" }, { k: "bounties", l: "Bounties" }, { k: "kills", l: "Kills" }, { k: "earned", l: "REBEL earned" }],
   gp: [{ k: "races", l: "Races" }, { k: "wins", l: "Wins" }, { k: "podiums", l: "Podiums" }, { k: "earned", l: "Prize money" }],
-  war: [{ k: "runs", l: "Defences" }, { k: "score", l: "High score" }, { k: "wave", l: "Furthest wave" }, { k: "kills", l: "Husks slain" }, { k: "held", l: "Gate held" }],
+  war: [{ k: "runs", l: "Defences" }, { k: "points", l: "High score" }, { k: "wave", l: "Furthest wave" }, { k: "kills", l: "Husks slain" }, { k: "held", l: "Gate held" }],
   siege: [{ k: "runs", l: "Defences" }, { k: "score", l: "High score" }, { k: "wave", l: "Furthest wave" }, { k: "kills", l: "Spiders slain" }, { k: "held", l: "Gate held" }],
 };
 
