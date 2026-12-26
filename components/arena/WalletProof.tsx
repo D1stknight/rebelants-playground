@@ -17,7 +17,7 @@ export default function WalletProof({ onDone, buttonStyle }: { onDone: () => voi
   };
   return (
     <div style={{ display: "flex", gap: 8, flexWrap: "wrap", alignItems: "center" }}>
-      {!isConnected ? <ConnectButton /> : <button type="button" style={buttonStyle} disabled={busy} onClick={prove}>{busy ? "Check your wallet" : "Sign to show my Rebels"}</button>}
+      {!isConnected ? <ConnectButton.Custom>{({ openConnectModal }) => <button type="button" style={buttonStyle} onClick={() => openConnectModal?.()}>Connect wallet</button>}</ConnectButton.Custom> : <button type="button" style={buttonStyle} disabled={busy} onClick={prove}>{busy ? "Check your wallet" : "Sign to show my Rebels"}</button>}
       <span>The signature only proves the wallet is yours. Nothing is moved or approved.</span>
       {msg && <span role="status" style={{ color: "#fca5a5" }}>{msg}</span>}
     </div>
