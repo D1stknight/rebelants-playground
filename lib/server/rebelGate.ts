@@ -58,7 +58,7 @@ export async function movesOf(rig: string): Promise<string | null> {
   const pack = await universe(`/api/forge-weapon?action=moves&rig=${encodeURIComponent(rig)}`);
   return BLOB.test(String(pack?.moves || "")) ? pack.moves : null;
 }
-/** the weapon the owner put on it in the Forge, if any */
-export async function chosenWeapon(token: string): Promise<string | null> {
-  try { return String((await universe(`/api/forge-weapon?action=choice&collectionKey=battle_for_colony&tokenId=${token}`))?.choice?.weaponId || "").replace(/_2$/, "") || null; } catch { return null; }
+/** the weapon the owner put on it in the Forge, if any, and over which shoulder it is worn */
+export async function chosenWeapon(token: string): Promise<{ id: string; hilt: "L" | "R" } | null> {
+  try { const c = (await universe(`/api/forge-weapon?action=choice&collectionKey=battle_for_colony&tokenId=${token}`))?.choice, id = String(c?.weaponId || "").replace(/_2$/, ""); return id ? { id, hilt: c?.hilt === "L" ? "L" : "R" } : null; } catch { return null; }
 }
