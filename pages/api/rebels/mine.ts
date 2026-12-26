@@ -1,8 +1,8 @@
 // pages/api/rebels/mine.ts — the forged Rebels this player can bring into a game.
-// GET -> { ok, wallet, owned, rebels: [{ token, buildId, thumb }], open }. `open`: any forged Rebel may be tried (not live).
+// GET -> { ok, wallet, owned, rebels: [{ token, buildId, thumb, where, vault }], open }. `open`: any forged Rebel may be tried (not live).
 // GET ?token=N -> the same for one number, checked: owned on the live site, any forged one elsewhere.
 import type { NextApiRequest, NextApiResponse } from "next";
-import { forgedAmong, isLive, limited, ownedTokens, provenWallets, TOKEN } from "../../../lib/server/rebelGate";
+import { forgedAmong, isLive, limited, ownedTokens, ownedWhere, provenWallets, TOKEN } from "../../../lib/server/rebelGate";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader("Cache-Control", "no-store");
@@ -17,7 +17,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       const f = view(await forgedAmong([t])); return f.length ? res.status(200).json({ ok: true, open, rebels: f }) : res.status(404).json({ ok: false, error: `Rebel #${t} is not forged yet. Forge it in Universe first.` });
     }
     if (!wallets.length) return res.status(200).json({ ok: true, wallet: null, owned: 0, rebels: [], open });
-    const own = await ownedTokens(wallets);
-    return res.status(200).json({ ok: true, wallet: `${wallets[0].slice(0, 6)}…${wallets[0].slice(-4)}`, owned: own.length, rebels: own.length ? view(await forgedAmong(own)) : [], open });
+    const own = await ownedWhere(wallets), forged = own.size ? view(await forgedAmong([...own.keys()])) : [];
+    return res.status(200).json({ ok: true, wallet: `${wallets[0].slice(0, 6)}…${wallets[0].slice(-4)}`, owned: own.size, rebels: forged.map((r) => ({ ...r, ...own.get(r.token) })), open });
   } catch { return res.status(503).json({ ok: false, error: "Universe did not answer. Try again." }); }
 }
