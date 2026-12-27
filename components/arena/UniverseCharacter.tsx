@@ -12,12 +12,14 @@ import type { ArenaAnim, ArenaCharacterProps } from "./ArenaCharacter";
 import { learnGrip, normSword, holdSword } from "../SiegeWar/rig";
 import { Trail } from "../SiegeWar/fx";
 import { CHAMPS, KITS } from "../SiegeWar/kits";
+import { makeArm } from "../SiegeWar/arms";
 import { addHorns, dressFighter, fighterUniforms } from "./husk";
 
 const M = "/siege-war/m/";
 export const hasChampion = (f: string) => !!(CHAMPS as any)[f];
 const bodyUrl = (f: string, husk: boolean, alt: number) => M + (husk ? (alt % 2 ? "foe2" : "foe1") : "champ_" + f) + ".glb";
-const swordUrl = (f: string, husk: boolean) => M + (husk ? "soulrender" : (CHAMPS as any)[f].s) + "_drawn.glb";
+// the corrupted carry the Forge's Soulrender; a champion carries the weapon from his picture, built in code (SiegeWar/arms.ts)
+const swordUrl = () => M + "soulrender_drawn.glb";
 
 // [clip, second the blade lands, second the move is over]
 const ATTACKS: [string, number, number][] = [["sword_combo", 0.8, 1.16], ["sword_combo2", 0.74, 1.08], ["sword_combo", 1.7, 2.04], ["sword_down_slash", 0.62, 1.15], ["sword_combo", 2.63, 3.05]];
@@ -33,7 +35,7 @@ function bladeOf(url: string, gltf: any) { let b = blades.get(url); if (!b) { b 
 type Props = ArenaCharacterProps & { lungeTo?: [number, number, number] | null; /** ms from the start of a strike to contact */ impactMs?: Partial<Record<ArenaAnim, number>>; boss?: boolean; look?: number };
 
 export default function UniverseCharacter({ factionId, anim, animKey, position = [0, 0, 0], rotationY = 0, scale = 1, corrupted = false, corruptColor = "#ff5a1f", holdOn = ["lose"], speedRef, flashKey = 0, idleSpeed = 1, dissolveAt = null, actionSpeed = 1.2, lungeTo = null, impactMs, boss = false, look = 0 }: Props) {
-  const burl = bodyUrl(factionId, corrupted, look), surl = swordUrl(factionId, corrupted);
+  const burl = bodyUrl(factionId, corrupted, look), surl = swordUrl();
   const gltf = useGLTF(burl) as any, sgltf = useGLTF(surl) as any;
   const world = useThree((s) => s.scene);
   const group = useRef<THREE.Group>(null), st = useRef({ end: 0, hold: false, cur: null as any, lt: 9, lhit: 0, lunge: null as any, trailTo: 0 });
@@ -41,7 +43,7 @@ export default function UniverseCharacter({ factionId, anim, animKey, position =
   const fig = useMemo(() => {
     const body = clone(gltf.scene), u = fighterUniforms(), tint = new THREE.Color(corruptColor);
     dressFighter(body, u, corrupted, tint);
-    const grip = gripOf(gltf), sw = bladeOf(surl, sgltf).clone(); sw.frustumCulled = false; sw.castShadow = true;
+    const grip = gripOf(gltf), sw: any = corrupted ? bladeOf(surl, sgltf).clone() : makeArm((CHAMPS as any)[factionId].s); sw.frustumCulled = false; sw.castShadow = true;
     const cloth = makeCloth(body);
     holdSword(body, sw, grip);
     if (boss) addHorns(body);
@@ -93,12 +95,12 @@ export default function UniverseCharacter({ factionId, anim, animKey, position =
     if (k > 0 && s.lunge) { const dx = s.lunge[0] - x, dz = s.lunge[2] - z, l = Math.hypot(dx, dz) || 1, go = Math.max(0, l - 1.15); x += (dx / l) * go * k; z += (dz / l) * go * k; const want = Math.atan2(dx, dz); let d = (want - rotationY) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; ry = rotationY + d * k; }
     g.position.set(x, position[1], z); g.rotation.y = ry; g.scale.setScalar(scale); fig.cloth?.step(dt);
     if (dissolveAt != null) { const q = Math.min(1, (performance.now() - dissolveAt) / 1300); fig.u.dis.value = q; g.visible = q < 1; }
-    if (s.end && s.trailTo && s.cur && s.cur.time < s.trailTo && (anim === "attack" || anim === "magic" || anim === "trick")) { fig.sw.updateWorldMatrix(true, false); a.set(0, 0.2, 0).applyMatrix4(fig.sw.matrixWorld); b.set(0, 0.95, 0).applyMatrix4(fig.sw.matrixWorld); trail.push(a, b); }
+    if (s.end && s.trailTo && s.cur && s.cur.time < s.trailTo && (anim === "attack" || anim === "magic" || anim === "trick")) { fig.sw.updateWorldMatrix(true, false); const { len = 1.1, base = 0.2 } = fig.sw.userData; a.set(0, base, 0).applyMatrix4(fig.sw.matrixWorld); b.set(0, len * 0.92, 0).applyMatrix4(fig.sw.matrixWorld); trail.push(a, b); }
     trail.update(dt, 7);
   });
 
   return <group ref={group} position={position} rotation={[0, rotationY, 0]} scale={scale}><primitive object={fig.body} /></group>;
 }
 
-export function preloadUniverse(f: string) { if (hasChampion(f)) { useGLTF.preload(bodyUrl(f, false, 0)); useGLTF.preload(swordUrl(f, false)); } }
+export function preloadUniverse(f: string) { if (hasChampion(f)) { useGLTF.preload(bodyUrl(f, false, 0)); } }
 export function preloadHusks() { for (const n of ["foe1", "foe2", "soulrender_drawn"]) useGLTF.preload(M + n + ".glb"); }
