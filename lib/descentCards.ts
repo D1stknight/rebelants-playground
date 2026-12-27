@@ -68,7 +68,7 @@ export const FACTION_CARDS: Record<string, Card> = {
   shogun:    C({ id: "command", name: "Command", type: "skill", cost: 1, target: "self", rarity: "faction", factionId: "shogun", text: "Gain 2 Strength and 3 Block. Draw 1.", effect: { strength: 2, block: 3, draw: 1 } }),
   buke:      C({ id: "poison_blade", name: "Poison Blade", type: "attack", cost: 1, target: "enemy", rarity: "faction", factionId: "buke", text: "Deal 5 damage. Apply 6 Poison.", effect: { dmg: 5, poison: 6 } }),
   kenshi:    C({ id: "twin_strike", name: "Twin Strike", type: "attack", cost: 1, target: "enemy", rarity: "faction", factionId: "kenshi", text: "Deal 5 damage twice.", effect: { dmg: 5, hits: 2 } }),
-  wokou:     C({ id: "plunder", name: "Plunder", type: "attack", cost: 1, target: "enemy", rarity: "faction", factionId: "wokou", text: "Deal 10 damage. Loot 8 REBEL.", effect: { dmg: 10, rebel: 8 } }),
+  wokou:     C({ id: "plunder", name: "Plunder", type: "attack", cost: 1, target: "enemy", rarity: "faction", factionId: "wokou", text: "Deal 10 damage. Loot 2 REBEL.", effect: { dmg: 10, rebel: 2 } }),
   sohei:     C({ id: "prayer", name: "Prayer", type: "skill", cost: 1, target: "self", rarity: "faction", factionId: "sohei", text: "Heal 12. Once per fight.", effect: { heal: 12, exhaust: true } }),
   yamabushi: C({ id: "mountain_wind", name: "Mountain Wind", type: "attack", cost: 2, target: "enemy", rarity: "faction", factionId: "yamabushi", text: "Deal 9 damage. Stun 1 turn.", effect: { dmg: 9, stun: 1 } }),
 };
