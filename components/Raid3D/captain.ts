@@ -3,14 +3,14 @@
 // player brings (their own forged ones, or the faction's champion). It plays whatever clip its unit is on, like the army does.
 import * as THREE from "three";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
-import { learnGrip, EdgeRoll, holdSword, normSword, bone } from "../SiegeWar/rig";
+import { learnGrip, mend, EdgeRoll, holdSword, normSword, bone } from "../SiegeWar/rig";
 import { CLIPS } from "./army";
 import { makeCloth } from "../SiegeWar/cloth";
 
 const LOOP = new Set(["run", "idle", "walk", "rest"]);
 export class Captain {
   constructor(scene, gltf, clips, swordGltf, shadow) {
-    const by = Object.fromEntries(clips.map((c) => [c.name, c])); this.root = new THREE.Group(); this.body = clone(gltf.scene); this.root.add(this.body); this.body.updateMatrixWorld(true);
+    mend(clips); const by = Object.fromEntries(clips.map((c) => [c.name, c])); this.root = new THREE.Group(); this.body = clone(gltf.scene); this.root.add(this.body); this.body.updateMatrixWorld(true);
     this.binds = {}; this.body.traverse((o) => { if (o.isBone) this.binds[o.name] = o.matrixWorld.clone(); }); this.pos0 = this.body.position.clone(); this.cloth = makeCloth(this.body);
     this.own = []; this.body.traverse((o) => { if (!o.isMesh) return; o.frustumCulled = false; o.castShadow = shadow; o.receiveShadow = shadow; const m = (o.material = o.material.clone()); this.own.push(m); if (m.roughness !== undefined) { m.roughness = Math.max(m.roughness, 0.5); m.envMapIntensity = 0.8; } });
     const grip = learnGrip(this.body, [by.sword_idle, by.sword_combo].filter(Boolean)); const sw = normSword(swordGltf, 1.05).clone(); sw.frustumCulled = false; sw.castShadow = shadow; this.edge = new EdgeRoll(gltf.scene, grip, sw); this.sw = this.edge.o; holdSword(this.body, this.sw, grip);
