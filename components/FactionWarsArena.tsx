@@ -19,6 +19,7 @@ import { Color, Fog, HalfFloatType, Object3D as Object3DCtor, Vector2, type Pers
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { FightStage, type StageEvent } from "./fight/stage";
 import { autoFinisher, finishersFor, type Finisher } from "./fight/finishers";
+import { addHorns, ashen } from "./arena/husk";
 import { fightAudio } from "./fight/audio";
 import { LightPool, keepShaders } from "./fight/lights";
 import { arenaFor, homeOf, buildArena, THEMES, type ArenaScene } from "./fight/arenas";
@@ -37,6 +38,8 @@ export type ArenaFighter = {
   symbolSrc: string;     // faction symbol image
   /** a Rebel its owner forged in Universe: his own body and the sword he was given there */
   own?: { body: string; sword: string } | null;
+  /** one of the hive's hollow soldiers in this fighter's place (Hive Descent) */
+  husk?: { look: number; tint: string; boss?: boolean } | null;
 };
 
 export type FactionWarsArenaProps = {
@@ -64,6 +67,8 @@ export type FactionWarsArenaProps = {
   finisherRemote?: boolean; finisherId?: string | null;
   /** fighting-game bars over the picture (names, health); `center` goes between them */
   hud?: { center: string };
+  /** both fighters are loaded and drawn */
+  onReady?: () => void;
   /** optional game sound hooks (useFWAudio().sfx) for the finishing moves */
   sfx?: Partial<Record<"clash" | "hitLight" | "hitHeavy" | "imperial" | "ultra" | "berserker", () => void>>;
 };
@@ -256,20 +261,32 @@ function OwnBody({ url, sword, champion, enter }: { url: string; sword: string; 
   const full = useMemo(() => { const has = new Set(g.animations.map((a: any) => a.name)); return { scene: g.scene, animations: [...g.animations, ...c.animations.filter((a: any) => !has.has(a.name))] }; }, [g, c]);
   useEffect(() => { enter(full, w); }, [full, w.scene, enter]); return null;
 }
+/** a hollow soldier of the hive: ash grey, with a little of the cave's glow */
+function HuskBody({ look, boss, champion, enter }: { look: number; tint: string; boss?: boolean; champion: string; enter: Enter }) {
+  const g = useGLTF(`/siege-war/m/${look % 2 ? "foe2" : "foe1"}.glb`) as any, w = useGLTF(forgeSword("soulrender")) as any, c = useGLTF(champion) as any;
+  const full = useMemo(() => {
+    const scene = cloneSkinned(g.scene);
+    if (boss) addHorns(scene);
+    const has = new Set(g.animations.map((a: any) => a.name)); return { scene, animations: [...g.animations, ...c.animations.filter((a: any) => !has.has(a.name))] };
+  }, [g, c, boss]);
+  useEffect(() => { enter(full, w); }, [full, w.scene, enter]); return null;
+}
 /** if a player's own Rebel cannot be loaded, the faction's champion fights for him */
 class Substitute extends React.Component<{ instead: React.ReactNode; children: React.ReactNode }, { failed: boolean }> { state = { failed: false }; static getDerivedStateFromError() { return { failed: true }; } render() { return this.state.failed ? this.props.instead : this.props.children; } }
 function FighterModel({ stage, side, f }: { stage: FightStage; side: Side; f: ArenaFighter }) {
-  const { id, color } = f;
+  const { id, color } = f, ash = f.husk?.tint;
   const enter = useCallback<Enter>((g, sword) => {
-    if (hasChampion(id)) { const { model, kit } = uniKit(g, id, cloneSkinned, sword); stage.setFighter(side, model, id, color, 0.78, kit); }
+    if (hasChampion(id)) { const { model, kit } = uniKit(g, id, cloneSkinned, sword); const F = stage.setFighter(side, model, id, color, 0.78, kit); if (ash) { const t = new Color(ash); F.rig.mats.forEach((m) => ashen(m, t)); } }
     else { const m = cloneSkinned(g.scene); m.scale.setScalar(0.011); stage.setFighter(side, m, id, color); }
-  }, [stage, side, id, color]);
+  }, [stage, side, id, color, ash]);
   const cast = <Body key={id} url={modelPath(id)} enter={enter} />;
+  if (f.husk) return <Substitute key="husk" instead={cast}><HuskBody {...f.husk} champion={modelPath(id)} enter={enter} /></Substitute>;
   return f.own ? <Substitute key={f.own.body} instead={cast}><OwnBody url={f.own.body} sword={forgeSword(f.own.sword)} champion={modelPath(id)} enter={enter} /></Substitute> : cast;
 }
 /** loads both fighters' models into the fight engine and ticks it */
-function Fighters({ stage, player, enemy }: { stage: FightStage; player: ArenaFighter; enemy: ArenaFighter }) {
-  useFrame((_, dt) => stage.update(dt));
+function Fighters({ stage, player, enemy, onReady }: { stage: FightStage; player: ArenaFighter; enemy: ArenaFighter; onReady?: () => void }) {
+  const seen = useRef(0);
+  useFrame((_, dt) => { stage.update(dt); if (stage.f.player && stage.f.enemy && ++seen.current === 5) onReady?.(); });
   return <>
     <Suspense fallback={null}><FighterModel stage={stage} side="player" f={player} /></Suspense>
     <Suspense fallback={null}><FighterModel stage={stage} side="enemy" f={enemy} /></Suspense>
@@ -297,7 +314,7 @@ type Float = { id: number; side: Side; text: string; color: string; big: boolean
 const CHOOSE_MS = 8000;   // time to choose a finisher before one is chosen for you
 type Choice = { side: Side; options: Finisher[]; until: number };
 
-export default function FactionWarsArena({ player, enemy, battleAnim, registerGlobals = true, height = "clamp(250px, 44vw, 380px)", preload, title, finisherChoice = false, onFinisher, finisherRemote = false, finisherId = null, sfx, arenaSeed = "", arenaShared = false, arena, hud }: FactionWarsArenaProps) {
+export default function FactionWarsArena({ player, enemy, battleAnim, registerGlobals = true, height = "clamp(250px, 44vw, 380px)", preload, title, finisherChoice = false, onFinisher, finisherRemote = false, finisherId = null, sfx, arenaSeed = "", arenaShared = false, arena, hud, onReady }: FactionWarsArenaProps) {
   const p = useAnimChannel(player.anim);
   const e = useAnimChannel(enemy.anim);
   const dir = useRef<Director>(newDirector());
@@ -518,7 +535,7 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
         <RimLights playerColor={player.color} enemyColor={enemy.color} dir={dir} />
         <ArenaPost dir={dir} stage={stage} on={fxOn} />
         <Suspense fallback={null}>
-          <Fighters stage={stage} player={player} enemy={enemy} />
+          <Fighters stage={stage} player={player} enemy={enemy} onReady={onReady} />
         </Suspense>
       </Canvas>
 
