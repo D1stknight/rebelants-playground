@@ -124,13 +124,13 @@ export function usePoints(playerId: string) {
   }, [refresh]);
 
   const spend = useCallback(
-    async (cost: number, reason?: string) => {
+    async (cost: number, reason?: string, level?: string) => {
       const pid = clampPid(playerIdRef.current);
 
       const r = await fetch("/api/points/spend", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ playerId: pid, amount: cost, reason }),
+        body: JSON.stringify({ playerId: pid, amount: cost, reason, level }),
       });
 
       const j = (await r.json().catch(() => null)) as SpendRes | null;
