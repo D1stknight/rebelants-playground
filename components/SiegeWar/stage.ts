@@ -49,7 +49,7 @@ export function stageUI(o) {
   document.querySelectorAll("#tabs button").forEach((b) => (b.onclick = () => { $("menu").dataset.tab = b.dataset.t; document.querySelectorAll("#tabs button").forEach((q) => q.setAttribute("aria-pressed", q === b)); }));
   function face(h) {
     const k = KITS[h.f], m = MYTH[h.f]; $("title").style.setProperty("--fc", COL[h.f]);
-    $("pick").textContent = k.n; $("own").textContent = h.guest ? "Rebel #" + h.token : ""; $("wn").textContent = k.w; $("kit").textContent = k.d;
+    $("pick").textContent = k.n; $("own").textContent = h.guest ? "Rebel #" + h.token : ""; $("wn").textContent = k.w; $("kit").textContent = k.d; if (h.f === "ronin") $("kit").append(el("strong", "", " The strongest of all. But no master, so nobody heals you: only the enemies you cut down give you health back."));
     $("bars").innerHTML = ["Power", "Range", "Area", "Speed"].map((n, i) => `<div>${n}<i><b style="width:${STATS[h.f][i] * 10}%"></b></i></div>`).join("");
     $("pow").innerHTML = ""; m.forEach(([n, d], i) => { const b = el("button"); b.append(el("em", "", i + 1)); const t = el("span"); t.append(el("b", "", n), el("small", "", d)); const c = el("s"); for (let q = 0; q < 4; q++) c.append(el("i", q <= i ? "on" : "")); c.title = COST[i] + "% of the blue bar"; b.append(t, c); b.onclick = () => o.demo(i); $("pow").append(b); });
     m.forEach(([n], i) => { $("w" + i).textContent = i + 1 + "  " + n; $("t" + i).textContent = n; });
