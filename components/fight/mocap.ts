@@ -4,7 +4,7 @@
 // (finishing moves stay code-driven, because two bodies have to meet in them).
 import { makeCloth, type Cloth } from "../SiegeWar/cloth";
 import * as THREE from "three";
-import { learnGrip, holdSword, learnLeft, LeftGrip, EdgeRoll, normSword, slim } from "../SiegeWar/rig";
+import { learnGrip, mend, holdSword, learnLeft, LeftGrip, EdgeRoll, normSword, slim } from "../SiegeWar/rig";
 import { makeArm } from "../SiegeWar/arms";
 import { CHAMPS } from "../SiegeWar/kits";
 import type { Rig } from "./rig";
@@ -24,7 +24,7 @@ const forged = new WeakMap<object, THREE.Mesh>();
 function forgeBlade(g: any) { let b = forged.get(g); if (!b) { b = slim(normSword(g, 1.12, undefined)) as THREE.Mesh; const m = (b.material as any).clone(); Object.assign(m, { metalness: 0.75, roughness: 0.26, envMapIntensity: 1.5 }); b.material = m; b.userData = { len: 1.12, base: 0.2 }; forged.set(g, b); } const c = b.clone(); c.userData = { ...b.userData }; return c; }
 /** what setFighter needs besides the model: the clips, the way this rig holds a sword, and the sword */
 export function uniKit(gltf: any, faction: string, clone: (o: any) => any, forged?: any): { model: THREE.Object3D; kit: UniKit } {
-  const by = Object.fromEntries(gltf.animations.map((a: any) => [a.name, a]));
+  mend(gltf.animations); const by = Object.fromEntries(gltf.animations.map((a: any) => [a.name, a]));
   let g = grips.get(gltf); if (!g) { g = learnGrip(clone(gltf.scene), [by.sword_idle, by.sword_combo, by.sword_power_slash].filter(Boolean)); let left = null; try { left = learnLeft(gltf.scene, g); } catch { /* one hand holds it */ } grips.set(gltf, (g = { g, left })); }
   // the weapon from his picture (SiegeWar/arms.ts); its materials are his own, so an effect on one fighter leaves the other alone
   const b = (forged ? forgeBlade(forged) : makeArm((CHAMPS as any)[faction].s)) as THREE.Object3D; b.traverse((o: any) => { if (o.isMesh) o.material = o.material.clone(); });
