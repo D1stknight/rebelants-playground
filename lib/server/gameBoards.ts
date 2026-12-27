@@ -9,6 +9,7 @@
 // Every board is a sorted set; the player's own numbers live in one hash per game.
 import { randomBytes } from "crypto";
 import { redis } from "./redis";
+import { descentLevel } from "../descentLevels";
 
 export type BoardGame = "descent" | "bounty" | "gp" | "siege" | "war"; // war = the rebuilt Siege (/siege/war), scored differently, so on boards of its own
 export const BOARD_GAMES: BoardGame[] = ["descent", "bounty", "gp", "siege", "war"];
@@ -120,7 +121,9 @@ export function entryFor(game: BoardGame, s: any, paid: number): { values: Recor
     const floor = clampInt(s.floor, 0, 10);
     const won = !!s.victory && floor >= 10;
     const kills = clampInt(s.kills, 0, 80);
-    return { values: { slain: won ? 1 : 0, kills, earned: paid }, best: { floor }, summary: won ? "slew the Queen" : `reached floor ${floor}` };
+    // Recruit is for learning: it does not count for the deepest floor or the Queen
+    const easy = s.level === "recruit", on = s.level ? ` on ${descentLevel(s.level).name}` : "";
+    return { values: { slain: won && !easy ? 1 : 0, kills, earned: paid }, best: easy ? {} : { floor }, summary: (won ? "slew the Queen" : `reached floor ${floor}`) + on };
   }
   if (game === "bounty") {
     const board = clampInt(s.boardN, 1, 12);

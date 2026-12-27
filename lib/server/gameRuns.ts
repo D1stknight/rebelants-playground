@@ -23,6 +23,8 @@ import { etDay } from "./day";
 import { redis } from "./redis";
 import { pointsConfig as DEFAULTS } from "../pointsConfig";
 import { GP_PAYOUT } from "../rgpConfig";
+import { descentLevel, isDescentLevel, floorPrize, type DescentLevelId } from "../descentLevels";
+import { BIOMES } from "../../components/HiveDescent/biomes";
 import { isLevel, levelMaxPayout, levelOf, type LevelId } from "../factionWarsLevels";
 
 export const ECON_KEY = "ra:config:economy";
@@ -101,8 +103,8 @@ export type Run = {
   entry: number;
   max: number;
   startedAt: number;
-  /** Faction Wars: the difficulty level the entry was paid for (it sets the most the run can pay) */
-  level?: LevelId;
+  /** Faction Wars and Hive Descent: the difficulty level the entry was paid for (it sets the most the run can pay) */
+  level?: LevelId | DescentLevelId;
 };
 
 const RUN_TTL = 6 * 60 * 60;
@@ -122,17 +124,25 @@ function levelLimit(cfg: any, level: LevelId): number {
   return Math.floor(top * Math.min(1, num(cfg?.factionWarsMaxPayout, DEFAULT_MAX_PAYOUT["faction-wars"]) / DEFAULT_MAX_PAYOUT["faction-wars"]));
 }
 
+// Hive Descent on a level: every floor and the Queen, with both REBEL relics (+25%, +10%) and some looting on top
+function descentLimit(cfg: any, level: DescentLevelId): number {
+  const all = BIOMES.reduce((s, b) => s + floorPrize(descentLevel(level), b.floor, b.rebelReward), 0);
+  return Math.floor(Math.min(all * 1.4 + 100, RUN_RULES.descent.maxPayout(cfg, 0)));
+}
+
 export async function openRun(o: { game: RunGame; userId: string; playerId: string; entry: number; cfg: any; level?: unknown }): Promise<Run> {
   const level = o.game === "faction-wars" && isLevel(o.level) ? o.level : undefined;
+  // an older page names no level: it is paid as Veteran
+  const depth = o.game === "descent" ? (isDescentLevel(o.level) ? o.level : "veteran") : undefined;
   const run: Run = {
     id: `r${Date.now().toString(36)}${randomBytes(9).toString("hex")}`,
     game: o.game,
     userId: o.userId,
     playerId: o.playerId,
     entry: o.entry,
-    max: level ? levelLimit(o.cfg, level) : Math.max(0, Math.floor(RUN_RULES[o.game].maxPayout(o.cfg, o.entry))),
+    max: depth ? descentLimit(o.cfg, depth) : level ? levelLimit(o.cfg, level) : Math.max(0, Math.floor(RUN_RULES[o.game].maxPayout(o.cfg, o.entry))),
     startedAt: Date.now(),
-    ...(level ? { level } : {}),
+    ...(level || depth ? { level: level || depth } : {}),
   };
   await redis.set(runKey(run.id), JSON.stringify(run), { ex: RUN_TTL });
   return run;
