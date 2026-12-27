@@ -33,25 +33,28 @@ function sample(keys: [number, Pose][], t: number): Pose {
 const WING_V = "varying vec2 vU;uniform float uT,uS;void main(){vU=uv;vec3 p=position;float f=sin(uT*3.1+uv.x*1.6)*.32*uv.x;p.z+=f;p*=uS;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);}";
 const WING_F = "varying vec2 vU;uniform float uT,uA;uniform vec3 uC;float cell(vec2 p){vec2 i=floor(p),f=fract(p);float a=9.,b=9.;for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 g=vec2(x,y),h=fract(sin(vec2(dot(i+g,vec2(127.1,311.7)),dot(i+g,vec2(269.5,183.3))))*43758.5);float d=length(g+h-f);if(d<a){b=a;a=d;}else if(d<b)b=d;}return b-a;}void main(){vec2 p=vU*2.-1.;float w=.95*pow(max(vU.x,0.001),.5)*pow(max(1.-vU.x,0.),.32);float e=w-abs(p.y);if(e<0.)discard;float v=smoothstep(.1,.0,cell(vU*vec2(9.,5.)));float rim=smoothstep(.09,.0,e);float g=.13+v*.55+rim*1.1+.12*sin(vU.x*14.-uT*3.);gl_FragColor=vec4(uC*g*1.7,uA*clamp(g,0.,1.));}";
 
+/** her body, bones and wings, ready to be posed (also used by the finishing film, FinisherCinema) */
+export function buildQueen(gltf: any) {
+  const body = clone(gltf.scene) as THREE.Object3D, u = fighterUniforms(), tint = new THREE.Color("#ff2f8a"), rot = { value: 0.35 }; dressFighter(body, u, false, tint, rot);
+  const bones: Record<string, THREE.Bone> = {}, rest: Record<string, { q: THREE.Quaternion; pw: THREE.Quaternion }> = {};
+  body.updateMatrixWorld(true);
+  body.traverse((o: any) => { if (o.isBone) { bones[o.name] = o; rest[o.name] = { q: o.quaternion.clone(), pw: o.parent.getWorldQuaternion(new THREE.Quaternion()) }; } });
+  const box = new THREE.Box3();
+  body.traverse((o: any) => { if (o.isSkinnedMesh) { o.skeleton.update(); o.computeBoundingBox(); box.union(o.boundingBox.clone().applyMatrix4(o.matrixWorld)); } });
+  if (box.isEmpty()) box.setFromObject(body);
+  const h = box.max.y - box.min.y, s = HEIGHT / h, holder = new THREE.Group(); holder.scale.setScalar(s); body.position.set(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2); holder.add(body);
+  const mats = [1, -1].map((side) => { const m = new THREE.ShaderMaterial({ vertexShader: WING_V, fragmentShader: WING_F, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uT: { value: side > 0 ? 0 : 0.2 }, uS: { value: 0.001 }, uA: { value: 0 }, uC: { value: new THREE.Color("#ff5fae") } } }); return m; });
+  const wings = new THREE.Group(); wings.position.set(0, HEIGHT * 0.62, -0.2);
+  for (let i = 0; i < 4; i++) { const sd = i % 2 ? -1 : 1, low = i > 1; const g = new THREE.PlaneGeometry(low ? 1.0 : 1.55, low ? 0.5 : 0.72, 14, 4); g.translate(low ? 0.5 : 0.775, 0, 0); const w = new THREE.Mesh(g, mats[i % 2]); w.frustumCulled = false; w.rotation.set(0, sd > 0 ? 0.35 : Math.PI - 0.35, sd > 0 ? (low ? -0.35 : 0.5) : (low ? -0.35 : 0.5)); wings.add(w); }
+  return { rot, tint, body, holder, bones, rest, u, wings, mats };
+}
+
 type Props = { anim: ArenaAnim; animKey: number; position: [number, number, number]; rotationY?: number; scale?: number; stage?: number; speedRef?: React.MutableRefObject<number>; flashKey?: number; dissolveAt?: number | null; impactMs?: Partial<Record<ArenaAnim, number>>; lungeTo?: [number, number, number] | null };
 
 export default function QueenBoss({ anim, animKey, position, rotationY = 0, scale = 1, stage = 1, speedRef, flashKey = 0, dissolveAt = null, impactMs, lungeTo = null }: Props) {
   const gltf = useGLTF(QUEEN_URL, false, true) as any;
   const group = useRef<THREE.Group>(null), st = useRef({ t: 9, time: 0, anim: "idle" as ArenaAnim, rate: 1, wing: 0, rage: 0, to: null as null | [number, number, number] });
-  const fig = useMemo(() => {
-    const body = clone(gltf.scene) as THREE.Object3D, u = fighterUniforms(), tint = new THREE.Color("#ff2f8a"), rot = { value: 0.35 }; dressFighter(body, u, false, tint, rot);
-    const bones: Record<string, THREE.Bone> = {}, rest: Record<string, { q: THREE.Quaternion; pw: THREE.Quaternion }> = {};
-    body.updateMatrixWorld(true);
-    body.traverse((o: any) => { if (o.isBone) { bones[o.name] = o; rest[o.name] = { q: o.quaternion.clone(), pw: o.parent.getWorldQuaternion(new THREE.Quaternion()) }; } });
-    const box = new THREE.Box3();
-    body.traverse((o: any) => { if (o.isSkinnedMesh) { o.skeleton.update(); o.computeBoundingBox(); box.union(o.boundingBox.clone().applyMatrix4(o.matrixWorld)); } });
-    if (box.isEmpty()) box.setFromObject(body);
-    const h = box.max.y - box.min.y, s = HEIGHT / h, holder = new THREE.Group(); holder.scale.setScalar(s); body.position.set(-(box.min.x + box.max.x) / 2, -box.min.y, -(box.min.z + box.max.z) / 2); holder.add(body);
-    const mats = [1, -1].map((side) => { const m = new THREE.ShaderMaterial({ vertexShader: WING_V, fragmentShader: WING_F, transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { uT: { value: side > 0 ? 0 : 0.2 }, uS: { value: 0.001 }, uA: { value: 0 }, uC: { value: new THREE.Color("#ff5fae") } } }); return m; });
-    const wings = new THREE.Group(); wings.position.set(0, HEIGHT * 0.62, -0.2);
-    for (let i = 0; i < 4; i++) { const sd = i % 2 ? -1 : 1, low = i > 1; const g = new THREE.PlaneGeometry(low ? 1.0 : 1.55, low ? 0.5 : 0.72, 14, 4); g.translate(low ? 0.5 : 0.775, 0, 0); const w = new THREE.Mesh(g, mats[i % 2]); w.frustumCulled = false; w.rotation.set(0, sd > 0 ? 0.35 : Math.PI - 0.35, sd > 0 ? (low ? -0.35 : 0.5) : (low ? -0.35 : 0.5)); wings.add(w); }
-    return { rot, tint, body, holder, bones, rest, u, wings, mats };
-  }, [gltf]);
+  const fig = useMemo(() => buildQueen(gltf), [gltf]);
 
   useEffect(() => { const s = st.current; s.anim = anim; if (anim === "idle") return; const m = MOVES[anim] || MOVES.attack!; s.t = 0; const imp = impactMs?.[anim]; s.rate = imp ? m.hit / (imp / 1000) : 1; s.to = lungeTo; }, [anim, animKey]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (flashKey > 0) fig.u.hit.value = 1; }, [flashKey, fig]);

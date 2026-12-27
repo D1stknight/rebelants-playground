@@ -6,6 +6,7 @@ import { BIOMES, getBiome, type Biome } from "./biomes";
 import { ENEMIES, type EnemyKind } from "./enemies";
 import { RELICS, type Relic } from "./relics";
 import { DESCENT_CASHOUT_FLOORS, DESCENT_TOTAL_FLOORS, DESCENT_DEATH_PENALTY, getDescentFaction, type DescentFaction } from "../../lib/descentConfig";
+import { floorPrize, descentLevel, type DescentLevel, type DescentLevelId } from "../../lib/descentLevels";
 import { FACTION_POOL, upgradeCard, CARD_POOL, starterDeck, type Card } from "../../lib/descentCards";
 
 // ── Seeded RNG ────────────────────────────────────────────────────────────────
@@ -30,7 +31,7 @@ export const BURN_DAMAGE = 3;
 // The Ronin rule, the same in every game: the strongest of all, but no master, so nobody heals the Ronin. No Mend, no rest, no
 // healing cards. Only cutting down an enemy gives some health back.
 export const isRonin = (r: { factionId: string }) => r.factionId === "ronin";
-export const RONIN_BLOOD = 5;
+export const RONIN_BLOOD = 3;
 const healingCard = (c: Card) => !!(c.effect.heal || c.effect.lifesteal || c.effect.power === "regen");
 const ENEMY_HP_SCALE = 0.10, ENEMY_DMG_SCALE = 0.06;
 const ENEMY_HP_BASE = 0.8, ENEMY_DMG_BASE = 0.55;   // archetype stats were tuned for the old real-time game
@@ -45,8 +46,8 @@ export const ENEMY_NAMES: Record<EnemyKind, string> = {
 };
 
 // ── Types ─────────────────────────────────────────────────────────────────────
-export type IntentKind = "attack" | "heavy" | "multi" | "guard" | "buff" | "special";
-export type Intent = { kind: IntentKind; dmg: number; hits: number; label: string; hint: string };
+export type IntentKind = "attack" | "heavy" | "multi" | "guard" | "buff" | "special" | "pierce" | "hex" | "cover";
+export type Intent = { kind: IntentKind; dmg: number; hits: number; label: string; hint: string; /** a thinking enemy says what made it choose this */ why?: string };
 
 export type Enemy = {
   id: number; kind: EnemyKind; name: string; factionId: string; isBoss: boolean; scale: number;
@@ -69,7 +70,7 @@ export type Player = {
 export type Who = "player" | { enemy: number };
 export type Ev =
   | { t: "play"; card: Card; target: number | null }
-  | { t: "finisher"; target: number; kills: boolean }
+  | { t: "finisher"; target: number }
   | { t: "anim"; who: Who; anim: "attack" | "defend" | "magic" | "trick" | "hit" | "win" | "lose" | "power" | "cast" | "focus" }
   | { t: "dmg"; who: Who; amount: number; blocked: number; crit?: boolean; kind?: "poison" | "burn" | "thorns" | "self" }
   | { t: "dodge" }
@@ -99,7 +100,8 @@ export type RoomAct = { id: string; title: string; desc: string; pick?: "upgrade
 export type Room = { kind: "camp" | "shrine" | "smuggler"; acts: RoomAct[] };
 
 export type Run = {
-  seed: string; factionId: string; faction: DescentFaction;
+  seed: string; factionId: string; faction: DescentFaction; level: DescentLevelId;
+  /** the Block you stood behind when the enemies struck, the last two turns */ wall: number[];
   floor: number; enemies: Enemy[];
   player: Player; relics: Relic[];
   deck: Card[];                 // the run's full deck (persists between floors)
@@ -114,13 +116,14 @@ export type Run = {
 };
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
-const clone = (r: Run): Run => ({ ...r, player: { ...r.player, powers: { ...r.player.powers } }, enemies: r.enemies.map((e) => ({ ...e, intent: { ...e.intent } })), draw: [...r.draw], hand: [...r.hand], discard: [...r.discard], exhaust: [...r.exhaust], relics: [...r.relics], deck: [...r.deck], paths: [...r.paths], trail: [...r.trail], room: r.room ? { ...r.room, acts: r.room.acts.map((a) => ({ ...a })) } : null });
+const clone = (r: Run): Run => ({ ...r, player: { ...r.player, powers: { ...r.player.powers } }, enemies: r.enemies.map((e) => ({ ...e, intent: { ...e.intent } })), draw: [...r.draw], hand: [...r.hand], discard: [...r.discard], exhaust: [...r.exhaust], relics: [...r.relics], deck: [...r.deck], paths: [...r.paths], trail: [...r.trail], wall: [...r.wall], room: r.room ? { ...r.room, acts: r.room.acts.map((a) => ({ ...a })) } : null });
 function nextRoll(run: Run, tag: string): number { run.rng++; return roll(run.seed, `${tag}.${run.rng}`); }
 function shuffle<T>(run: Run, arr: T[]): T[] {
   const a = [...arr];
   for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(nextRoll(run, "shuf") * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
   return a;
 }
+export const levelOf = (run: Run): DescentLevel => descentLevel(run.level);
 export function biomeOf(run: Run): Biome { return getBiome(run.floor); }
 export function canCashOut(run: Run): boolean { return DESCENT_CASHOUT_FLOORS.includes(run.floor); }
 export function aliveEnemies(run: Run): Enemy[] { return run.enemies.filter((e) => e.alive); }
@@ -140,14 +143,16 @@ function pickEnemyFaction(seed: string, playerFaction: string, floor: number, id
   const pool = ALL_FACTION_IDS.filter((f) => f !== playerFaction);
   return pool[Math.floor(roll(seed, `ef${floor}.${idx}`) * pool.length)];
 }
+const levelHp = (run: Run, floor: number, boss: boolean) => { const L = levelOf(run); return floor === DESCENT_TOTAL_FLOORS ? (boss ? L.queen : L.guards) : L.hp; };
 function makeEnemy(run: Run, floor: number, idx: number, kind: EnemyKind, packSize = 1): Enemy {
   const arch = ENEMIES[kind]; const isBoss = !!arch.isBoss;
   const pack = packSize >= 3 ? 0.8 : 1;   // three-enemy floors: each one hits/lives a little less
   const scaleHp = (1 + ENEMY_HP_SCALE * (floor - 1)) * (packSize >= 3 ? 0.9 : 1), scaleDmg = (1 + ENEMY_DMG_SCALE * (floor - 1)) * pack;
-  const hp = Math.round((isBoss || kind === "elite_guard" ? bossHp(kind) : arch.hp * ENEMY_HP_BASE) * (isBoss ? 1 : scaleHp));
+  const hp = Math.round((isBoss || kind === "elite_guard" ? bossHp(kind) : arch.hp * ENEMY_HP_BASE) * (isBoss ? 1 : scaleHp) * levelHp(run, floor, isBoss));
+  const L = levelOf(run), last = floor === DESCENT_TOTAL_FLOORS, dmgK = last ? L.queenDmg : L.dmg;
   const e: Enemy = {
     id: floor * 10 + idx, kind, name: ENEMY_NAMES[kind], factionId: pickEnemyFaction(run.seed, run.factionId, floor, idx), isBoss, scale: kind === "the_queen" ? 1.5 : isBoss ? 1.3 : kind === "elite_guard" ? 1.12 : 1,
-    hp, maxHp: hp, block: 0, strength: 0, baseDmg: Math.max(3, Math.round(arch.damage * (isBoss ? 0.5 : ENEMY_DMG_BASE) * scaleDmg)),
+    hp, maxHp: hp, block: 0, strength: 0, baseDmg: Math.max(3, Math.round(arch.damage * (isBoss ? 0.5 : ENEMY_DMG_BASE) * scaleDmg * dmgK)),
     poison: 0, burn: 0, stun: 0, vulnerable: 0, weak: 0,
     intent: { kind: "attack", dmg: 0, hits: 1, label: "", hint: "" }, turn: 0, alive: true,
   };
@@ -163,6 +168,23 @@ function rollIntent(run: Run, e: Enemy): Intent {
   if (r < 0.75) { const d = Math.max(2, Math.round(dmg * 0.45)); return { kind: "multi", dmg: d, hits: 3, label: "⚔ Frenzy", hint: `${d} × 3` }; }
   if (r < 0.88) return { kind: "guard", dmg: 0, hits: 0, label: "🛡 Guard", hint: `+${8 + run.floor} Block` };
   return { kind: "buff", dmg: 0, hits: 0, label: "↑ Enrage", hint: "+2 Strength" };
+}
+
+/** On the hard levels an enemy looks at what you just did and answers it. It says so over its head, before your turn, so there is
+ *  always something to do about it. Each answer is given by one enemy a turn at most. */
+function planIntent(run: Run, e: Enemy, taken: Set<string>): Intent {
+  const base = rollIntent(run, e), L = levelOf(run), p = run.player;
+  if (base.kind === "special" || !L.mind || roll(run.seed, `md${run.floor}.${e.id}.${e.turn}`) >= L.mind) return base;
+  const dmg = e.baseDmg + e.strength, once = (k: string) => (taken.has(k) ? false : (taken.add(k), true)), pals = aliveEnemies(run).filter((x) => x !== e && x.hp > 0);
+  const wall = run.wall.length ? run.wall.reduce((a, b) => a + b, 0) / run.wall.length : 0;
+  if (p.hp <= p.maxHp * 0.3 && once("kill")) { const d = Math.round(dmg * 1.5); return { kind: "heavy", dmg: d, hits: 1, label: "Heavy", hint: `${d}`, why: "You are wounded" }; }
+  if (wall >= 9 && once("pierce")) { const d = Math.max(3, Math.round(dmg * 0.75)); return { kind: "pierce", dmg: d, hits: 1, label: "Pierce", hint: `${d}`, why: "You hid behind Block" }; }
+  const hurt = pals.filter((x) => x.hp < x.maxHp * 0.55).sort((a, b) => a.hp - b.hp)[0];
+  if (hurt && e.hp > e.maxHp * 0.4 && once("cover")) return { kind: "cover", dmg: 0, hits: 0, label: "Cover", hint: `${8 + run.floor}`, why: `${hurt.name} is wounded` };
+  if (p.strength >= 3 && p.weak <= 0 && once("hex")) return { kind: "hex", dmg: 0, hits: 0, label: "Hex", hint: "2", why: "You grew strong" };
+  if (e.hp < e.maxHp * 0.35 && !e.block && once("guard")) return { kind: "guard", dmg: 0, hits: 0, label: "🛡 Guard", hint: `+${8 + run.floor} Block`, why: "It is wounded" };
+  if (wall < 4 && (base.kind === "guard" || base.kind === "buff")) { const d = Math.round(dmg * 1.6); return { kind: "heavy", dmg: d, hits: 1, label: "Heavy", hint: `${d}`, why: "You stood open" }; }
+  return base;
 }
 
 // ── Player / relics ───────────────────────────────────────────────────────────
@@ -187,10 +209,10 @@ export function applyRelic(p: Player, r: Relic): Player {
 }
 
 // ── Run lifecycle ─────────────────────────────────────────────────────────────
-export function newRun(seed: string, factionId: string, finisher: string | null = null): Run {
+export function newRun(seed: string, factionId: string, finisher: string | null = null, level: DescentLevelId = "veteran"): Run {
   const faction = getDescentFaction(factionId);
   const run: Run = {
-    seed, factionId, faction, floor: 1, enemies: [], player: basePlayer(), relics: [],
+    seed, factionId, faction, level, wall: [], floor: 1, enemies: [], player: basePlayer(), relics: [],
     deck: starterDeck(factionId), draw: [], hand: [], discard: [], exhaust: [], turnNo: 0, rng: 0,
     finisher, finisherUsed: false,
     unbanked: 0, banked: 0, phase: "intro", rewardOffers: [], paths: [], tunnel: "hunt", room: null, pending: null, trail: [], startedAt: Date.now(), turns: 0, kills: 0, crits: 0, cardsPlayed: 0, maxFloorReached: 1,
@@ -203,7 +225,7 @@ export function newRun(seed: string, factionId: string, finisher: string | null 
 export function beginBattle(run0: Run): { run: Run; evs: Ev[] } {
   if (run0.phase !== "intro") return { run: run0, evs: [] };
   const run = clone(run0); const evs: Ev[] = [];
-  run.phase = "battle"; run.turnNo = 0;
+  run.phase = "battle"; run.turnNo = 0; run.wall = [];
   run.draw = shuffle(run, run.deck); run.hand = []; run.discard = []; run.exhaust = [];
   run.player.block = 0; run.player.tempStrength = 0; run.player.strength = 0; run.player.vulnerable = 0; run.player.weak = 0; run.player.powers = {};
   startTurn(run, evs);
@@ -247,11 +269,11 @@ function hitEnemy(run: Run, e: Enemy, base: number, evs: Ev[], opts: { ignoreBlo
   return dmg;
 }
 
-function damagePlayer(run: Run, raw: number, evs: Ev[], kind?: "poison" | "burn" | "thorns" | "self"): number {
+function damagePlayer(run: Run, raw: number, evs: Ev[], kind?: "poison" | "burn" | "thorns" | "self", pierce = false): number {
   const p = run.player;
   let dmg = Math.max(0, Math.round(raw));
   let blocked = 0;
-  if (kind !== "self" && p.block > 0) { blocked = Math.min(p.block, dmg); p.block -= blocked; dmg -= blocked; }
+  if (kind !== "self" && !pierce && p.block > 0) { blocked = Math.min(p.block, dmg); p.block -= blocked; dmg -= blocked; }
   p.hp = Math.max(0, p.hp - dmg);
   evs.push({ t: "dmg", who: "player", amount: dmg, blocked, kind });
   return dmg;
@@ -282,7 +304,7 @@ function checkEnemyDeaths(run: Run, evs: Ev[]) {
     e.alive = false; run.kills++;
     evs.push({ t: "anim", who: { enemy: e.id }, anim: "lose" });
     const biome = getBiome(run.floor);
-    const share = Math.round((biome.rebelReward * p.rebelMult) / run.enemies.length);
+    const share = Math.round((floorPrize(levelOf(run), run.floor, biome.rebelReward) * p.rebelMult) / run.enemies.length);
     run.unbanked += share;
     evs.push({ t: "enemyDown", enemy: e.id, name: e.name, rebel: share });
     if (p.healOnKill > 0) { const h = Math.min(p.healOnKill, p.maxHp - p.hp); if (h > 0) { p.hp += h; evs.push({ t: "heal", who: "player", amount: h }); } }
@@ -295,7 +317,7 @@ function checkFloorClear(run: Run, evs: Ev[]): boolean {
   if (aliveEnemies(run).length > 0) return false;
   evs.push({ t: "anim", who: "player", anim: "win" });
   const biome = getBiome(run.floor);
-  evs.push({ t: "floorClear", floor: run.floor, rebel: Math.round(biome.rebelReward * run.player.rebelMult) });
+  evs.push({ t: "floorClear", floor: run.floor, rebel: Math.round(floorPrize(levelOf(run), run.floor, biome.rebelReward) * run.player.rebelMult) });
   run.maxFloorReached = Math.max(run.maxFloorReached, run.floor);
   run.hand = []; run.discard = []; run.draw = []; run.exhaust = [];
   if (run.floor >= DESCENT_TOTAL_FLOORS) { run.phase = "victory"; run.banked = run.unbanked; return true; }
@@ -367,19 +389,21 @@ export function playCard(run0: Run, handIdx: number, targetId: number | null): {
 }
 
 // ── The finishing move: once per run, free ────────────────────────────────────
-export const FINISH_BOSS = 0.5, FINISH_QUEEN = 60;
+/** a boss must be hurt this far first, the Queen further */
+export const FINISH_BOSS = 0.5, FINISH_QUEEN = 1 / 3;
 /** null = it works on this one now; otherwise the reason why not */
 export function finishBlocked(run: Run, e: Enemy): string | null {
   if (!run.finisher || run.finisherUsed || run.phase !== "battle" || !e.alive) return "Not now";
-  return e.isBoss && e.kind !== "the_queen" && e.hp > e.maxHp * FINISH_BOSS ? `${e.name} must be below half health first` : null;
+  if (e.kind === "the_queen") return e.hp > e.maxHp * FINISH_QUEEN ? "The Queen must be below a third of her health first" : null;
+  return e.isBoss && e.hp > e.maxHp * FINISH_BOSS ? `${e.name} must be below half health first` : null;
 }
-/** Any enemy falls, a boss once he is below half. The Queen is too strong to fall: she loses health. */
+/** Any enemy falls: a boss once he is below half, the Queen below a third. */
 export function playFinisher(run0: Run, targetId: number): { run: Run; evs: Ev[] } {
   const run = clone(run0), evs: Ev[] = [], e = run.enemies.find((x) => x.id === targetId);
   if (!e || finishBlocked(run, e)) return { run: run0, evs };
-  run.finisherUsed = true; const kills = e.kind !== "the_queen", dmg = kills ? e.hp : Math.min(e.hp, FINISH_QUEEN);
-  evs.push({ t: "finisher", target: e.id, kills });
-  e.hp -= dmg; if (kills) e.block = 0; evs.push({ t: "dmg", who: { enemy: e.id }, amount: dmg, blocked: 0 });
+  run.finisherUsed = true; const dmg = e.hp;
+  evs.push({ t: "finisher", target: e.id });
+  e.hp = 0; e.block = 0; evs.push({ t: "dmg", who: { enemy: e.id }, amount: dmg, blocked: 0 });
   checkEnemyDeaths(run, evs); checkFloorClear(run, evs);
   return { run, evs };
 }
@@ -407,13 +431,17 @@ export function endTurn(run0: Run): { run: Run; evs: Ev[] } {
   checkEnemyDeaths(run, evs);
   if (checkFloorClear(run, evs)) return { run, evs };
 
+  run.wall = [...run.wall, p.block].slice(-2); const plans = new Set<string>();
   // enemies act
+  const covered = new Set<number>();   // Block a friend just gave is kept through your turn
   for (const e of aliveEnemies(run)) {
-    e.block = 0;
+    if (!covered.has(e.id)) e.block = 0;
     if (e.stun > 0) { e.stun--; evs.push({ t: "text", text: `${e.name} is stunned`, tone: "info" }); }
     else {
       const it = e.intent;
       if (it.kind === "guard") { e.block += 8 + run.floor; evs.push({ t: "anim", who: { enemy: e.id }, anim: "defend" }); evs.push({ t: "block", who: { enemy: e.id }, amount: e.block }); }
+      else if (it.kind === "cover") { const pal = aliveEnemies(run).filter((x) => x !== e && x.hp > 0).sort((a, b) => a.hp / a.maxHp - b.hp / b.maxHp)[0] || e; pal.block += 8 + run.floor; evs.push({ t: "anim", who: { enemy: e.id }, anim: "defend" }); evs.push({ t: "block", who: { enemy: pal.id }, amount: 8 + run.floor }); covered.add(pal.id); }
+      else if (it.kind === "hex") { p.weak = Math.max(p.weak, 3); evs.push({ t: "anim", who: { enemy: e.id }, anim: "magic" }); evs.push({ t: "status", who: "player", status: "weak", amount: 2 }); }
       else if (it.kind === "buff") { e.strength += 2; evs.push({ t: "anim", who: { enemy: e.id }, anim: "defend" }); evs.push({ t: "status", who: { enemy: e.id }, status: "strength", amount: 2 }); }
       else {
         evs.push({ t: "anim", who: { enemy: e.id }, anim: it.kind === "special" ? "trick" : it.kind === "heavy" ? "magic" : "attack" });
@@ -421,14 +449,14 @@ export function endTurn(run0: Run): { run: Run; evs: Ev[] } {
           if (p.hp <= 0) break;
           if (p.dodge > 0 && nextRoll(run, "dodge") < Math.min(0.5, p.dodge)) { evs.push({ t: "dodge" }); continue; }
           const raw = it.dmg * (e.weak > 0 ? 0.75 : 1) * (p.vulnerable > 0 ? 1.5 : 1);
-          const dealt = damagePlayer(run, raw, evs);
+          const dealt = damagePlayer(run, raw, evs, undefined, it.kind === "pierce");
           if (dealt > 0 && p.powers.thorns) { e.hp = Math.max(0, e.hp - 4 * p.powers.thorns); evs.push({ t: "dmg", who: { enemy: e.id }, amount: 4 * p.powers.thorns, blocked: 0, kind: "thorns" }); }
         }
         if (p.hp > 0) evs.push({ t: "anim", who: "player", anim: "hit" });
       }
     }
     if (e.vulnerable > 0) e.vulnerable--; if (e.weak > 0) e.weak--;
-    e.turn++; e.intent = rollIntent(run, e);
+    e.turn++; e.intent = planIntent(run, e, plans);
     if (p.hp <= 0) { handlePlayerDeath(run, evs); if (run.phase === "dead") return { run, evs }; }
   }
   if (p.vulnerable > 0) p.vulnerable--; if (p.weak > 0) p.weak--;
@@ -516,6 +544,7 @@ function makeRoom(run: Run, kind: "camp" | "shrine" | "smuggler"): Room {
   acts.push({ id: "c1", title: c1.name, desc: c1.text, card: c1, cost: 50 }, { id: "c2", title: c2.name, desc: c2.text, card: c2, cost: c2.rarity === "legendary" ? 120 : 70 });
   const relic = pickRelic(run, `s${f}`); if (relic) acts.push({ id: "relic", title: relic.name, desc: relic.flavor, relic, cost: relic.rarity === "legendary" ? 200 : relic.rarity === "rare" ? 140 : 100 });
   acts.push({ id: "smith", title: "Whetstone", desc: SMITH, pick: "upgrade", cost: 60 }, { id: "burn", title: "Lighten the pack", desc: "Remove a card from your deck", pick: "remove", cost: 50 });
+  for (const a of acts) a.cost = Math.max(5, Math.round((a.cost! * levelOf(run).prize) / 5) * 5);
   return { kind, acts };
 }
 
@@ -568,7 +597,7 @@ function enterFloor(run: Run): Run {
   return run;
 }
 
-export function totalPossibleRebel(): number { return BIOMES.reduce((s, b) => s + b.rebelReward, 0); }
+export function totalPossibleRebel(level: DescentLevelId = "veteran"): number { return BIOMES.reduce((s, b) => s + floorPrize(descentLevel(level), b.floor, b.rebelReward), 0); }
 
 export function rarityForRun(run: Run): "ultra" | "rare" | "common" | "none" {
   if (run.phase === "victory") return "ultra";

@@ -7,6 +7,7 @@ import FactionWarsArena, { type ArenaFighter } from "../FactionWarsArena";
 import { DESCENT_FACTIONS } from "../../lib/descentConfig";
 import { FACTIONS } from "../../lib/factionWarsCore";
 import HiveHall from "./HiveHall";
+import QueenPuppet from "./QueenPuppet";
 import type { Biome } from "./biomes";
 import type { Enemy } from "./descentEngine";
 import type { DescentOwn } from "./FactionPicker";
@@ -21,7 +22,7 @@ export default function FinisherCinema({ factionId, own, finisher, title, foe, b
   // whatever goes wrong, the run goes on: not loaded in 15 s, or no end 24 s after the start
   useEffect(() => { const t = setTimeout(end, down ? 24000 : 15000); return () => clearTimeout(t); }, [down, end]);
   useEffect(() => { const k = (e: KeyboardEvent) => { e.stopImmediatePropagation(); if (e.key === "Escape") end(); }; window.addEventListener("keydown", k, true); return () => window.removeEventListener("keydown", k, true); }, [end]);
-  const tint = biome.particleColor, place = useMemo(() => ({ node: (mood: any) => <Suspense fallback={null}><HiveHall biome={biome} mood={mood} /></Suspense>, fog: "#" + new Color(biome.fogColor).multiplyScalar(0.3).getHexString(), ambient: biome.ambientColor, key: biome.keyLightColor, motes: biome.particleColor }), [biome]);
+  const queen = foe.kind === "the_queen", tint = biome.particleColor, place = useMemo(() => ({ node: (stage: any) => <><Suspense fallback={null}><HiveHall biome={biome} mood={stage.mood} /></Suspense>{queen && <Suspense fallback={null}><QueenPuppet stage={stage} /></Suspense>}</>, fog: "#" + new Color(biome.fogColor).multiplyScalar(0.3).getHexString(), ambient: biome.ambientColor, key: biome.keyLightColor, motes: biome.particleColor }), [biome, queen]);
   const base = { id: factionId, borderColor: "#fff", anim: "idle" as const, symbolSrc: `/factions/sym/${factionId}.webp` };
   const me: ArenaFighter = { ...base, name: own ? `Rebel #${own.token}` : f.name, color: (FACTIONS as any)[factionId]?.color || "#ffd76b", hp: 100, label: "", own };
   const him: ArenaFighter = { ...base, name: foe.name, color: tint, hp: down ? 0 : 1, label: "", husk: { look: foe.id, tint, boss: foe.isBoss } };
