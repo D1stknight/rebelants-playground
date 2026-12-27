@@ -3,6 +3,8 @@
 // still supplied by the original calcDamage; prepare/read must not call this.
 import {FACTIONS, MAX_HP, TEAM_SIZE, TERRITORY_COUNT, calcDamage, calcPassiveBonus, FACTION_IDS} from "../factionWarsCore";
 import type {Move, FactionId} from "../factionWarsCore";
+import {DUEL_RULES, newSide} from "../factionWarsDuel";
+import {canHeal} from "../factionWarsLevels";
 import type {PvpMatch, PvpRound, PvpSide, PvpTerritoryResult} from "../types/fwpvp";
 export class PvpRuleError extends Error {
   constructor(readonly status: number, message: string) {super(message);}
@@ -16,7 +18,11 @@ export function inspectPvpHeal(match: PvpMatch, playerId: string) {
   if (match.status !== "active") throw new PvpRuleError(409, `Cannot heal; match is ${match.status}`);
   const isChallenger = match.challengerPlayerId === playerId;
   if (!isChallenger && match.opponentPlayerId !== playerId) throw new PvpRuleError(403, "Not a participant in this match");
-  if (match.currentTurnPlayerId !== playerId) throw new PvpRuleError(409, "Not your turn");
+  if (match.rules === DUEL_RULES) {
+    const f = isChallenger ? match.challengerTeam[match.challengerCurrentFactionIndex] : match.opponentTeam[match.opponentCurrentFactionIndex];
+    if (!match.duel?.startedAt) throw new PvpRuleError(409, "The fight has not started");
+    if (!f || !canHeal(f)) throw new PvpRuleError(409, "The Ronin has no master, so nobody can heal the Ronin");
+  } else if (match.currentTurnPlayerId !== playerId) throw new PvpRuleError(409, "Not your turn");
   const currentHp = isChallenger ? match.challengerHp : match.opponentHp;
   const healsUsed = Number((isChallenger ? match.challengerHealsUsed : match.opponentHealsUsed) ?? 0);
   if (currentHp >= MAX_HP) throw new PvpRuleError(400, "Already at full HP");
@@ -52,7 +58,7 @@ function findMoveOnFaction(factionId: FactionId, moveId: string): Move | null {
   return m || null;
 }
 
-function rarityForWins(won: number): "common" | "rare" | "ultra" | null {
+export function rarityForWins(won: number): "common" | "rare" | "ultra" | null {
   if (won >= 5) return "ultra";
   if (won >= 4) return "rare";
   if (won >= 3) return "common";
@@ -60,6 +66,7 @@ function rarityForWins(won: number): "common" | "rare" | "ultra" | null {
 }
 
 export function applyPvpMove(current: PvpMatch, playerId: string, moveId: string, now: number) {
+    if (current.rules === DUEL_RULES) throw new PvpRuleError(409, "This match is played with secret moves");
     const match = structuredClone(current);
     if (match.status !== "active") {
       throw new PvpRuleError(409, `Match not active (${match.status})`);
@@ -235,6 +242,7 @@ export function applyPvpTeam(current: PvpMatch, playerId: string, rawTeam: unkno
       throw new PvpRuleError(409, "Opponent has not accepted yet");
     }
 
+    if (match.rules === DUEL_RULES && (isChallenger ? match.challengerTeam : match.opponentTeam).length === TEAM_SIZE) throw new PvpRuleError(409, "Your team is already locked");
     if (isChallenger) match.challengerTeam = team;
     if (isOpponent) match.opponentTeam = team;
     match.updatedAt = now;
@@ -244,8 +252,12 @@ export function applyPvpTeam(current: PvpMatch, playerId: string, rawTeam: unkno
     const bothLocked = match.challengerTeam.length === TEAM_SIZE && match.opponentTeam.length === TEAM_SIZE;
     if (bothLocked && match.status === "team_selection") {
       match.status = "active";
+      // the clock starts when both have pressed Ready (fwpvp-duel.ts)
+      if (match.rules === DUEL_RULES) match.duel = { round: 0, ready: { challenger: false, opponent: false }, startedAt: null, deadline: null, missed: { challenger: 0, opponent: 0 }, sides: { challenger: newSide(), opponent: newSide() } };
+      else {
       match.currentTurnSide = "challenger";
       match.currentTurnPlayerId = match.challengerPlayerId;
+      }
     }
 
     return match;

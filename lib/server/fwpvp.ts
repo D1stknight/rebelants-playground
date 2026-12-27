@@ -89,6 +89,7 @@ export function applySpellTick(match: PvpMatch, now: number, cfg: SpellConfig): 
   if (match.status !== "active") return;
   const dotPerSec = Math.max(0, Number(cfg.factionWarsSpellDot) || 0);
   if (dotPerSec <= 0) return;
+  const floor = match.rules === 2 ? 1 : 0;   // with secret moves only a blow can finish a fighter
   const maxTotal = dotPerSec * Math.max(1, Number(cfg.factionWarsSpellDuration) || 0);
 
   for (const slot of ["spellChallengerActive", "spellOpponentActive"] as const) {
@@ -106,9 +107,9 @@ export function applySpellTick(match: PvpMatch, now: number, cfg: SpellConfig): 
     if (toApply > remainingBudget) toApply = remainingBudget;
     if (toApply > 0) {
       if (sp.targetSide === "challenger") {
-        match.challengerHp = Math.max(0, match.challengerHp - toApply);
+        match.challengerHp = Math.max(floor, match.challengerHp - toApply);
       } else {
-        match.opponentHp = Math.max(0, match.opponentHp - toApply);
+        match.opponentHp = Math.max(floor, match.opponentHp - toApply);
       }
       sp.damageApplied += toApply;
       sp.lastTickAt = sp.lastTickAt + effSec * 1000;
@@ -1486,6 +1487,7 @@ export function buildTournamentMatch(opts: {
 }): PvpMatch {
   const now = Date.now();
   return {
+    rules: 2,
     challengeId: opts.challengeId,
     status: "team_selection",
     challengerPlayerId: opts.challengerPlayerId,
