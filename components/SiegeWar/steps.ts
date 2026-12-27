@@ -35,6 +35,8 @@ void main(){float f=sh(u),r=sh(u-vec2(.16,.13)),e=clamp(r-f,0.,1.)*.5,i=clamp(f-
       this.land(f, x, ear, o);
     }
   }
+  /** a soldier drawn in a crowd: he has no bones of his own, so the caller says where his foot and toes are */
+  step(f, foot, toe, side, ear, o) { a.copy(foot); b.copy(toe); this.land(f, { side, h: 0 }, ear, o); }
   land(f, x, ear, o) {
     const deck = !!o.deck, G = this.ground(deck), snow = G === "snow", hero = !!o.hero, sc = f.scale || 1, v = Math.hypot(f.vel.x, f.vel.z), hard = o.hard || 0; c.copy(a).lerp(b, 0.62); const yaw = Math.atan2(b.x - a.x, b.z - a.z), y = f.root.position.y;
     if (!deck) f.mud = 7; else if (f.mud > 0) f.mud--; const k = snow ? 1 : deck ? (f.mud > 0 ? (0.5 * f.mud) / 7 : 0) : G === "mud" ? 0.95 : 0.7;
