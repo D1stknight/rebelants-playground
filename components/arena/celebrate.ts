@@ -7,10 +7,10 @@ export const WINS: Move[][] = [
   [SHEATHE, ["do_bow", 0.15, 1.9, 1.05, false]],
   [["rallying", 1.8, 4.6, 1.15, true]],
   [SHEATHE, ["nod_yes", 0, 2, 1.1, false]],
-  [["backflip", 0.1, 1.95, 1.15, true], ["nod_yes", 0.1, 1.5, 1.1, true]],
+  [["backflip", 0.1, 1.95, 1.25, true], SHEATHE, ["nod_yes", 0.1, 1.4, 1.2, false]],
   [SHEATHE, ["clapping", 0, 1.17, 1, false], ["clapping", 0.35, 1.17, 1, false]],
   [SHEATHE, ["game_cheer", 0.1, 2.5, 1.1, false]],
 ];
 /** the longer version, for the screen after a run: bow, nod, clap, cheer, over and over */
 export const GLORY: Move[] = [SHEATHE, ["do_bow", 0.15, 2.4, 0.95, false], ["clapping", 0, 1.17, 1, false], ["clapping", 0.35, 1.17, 1, false], ["nod_yes", 0, 2.4, 1, false], ["game_cheer", 0.1, 2.8, 1, false]];
-export const SORROW: Move[] = [["shake_no", 0, 1.75, 0.8, true], ["look_around", 3.4, 5.6, 0.7, true], ["do_bow", 0.15, 2.4, 0.8, true]];
+export const SORROW: Move[] = [SHEATHE, ["shake_no", 0, 1.75, 0.8, false], ["look_around", 3.4, 5.6, 0.7, false], ["do_bow", 0.15, 2.4, 0.8, false]];

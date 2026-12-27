@@ -9,7 +9,7 @@ import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { ArenaAnim, ArenaCharacterProps } from "./ArenaCharacter";
-import { learnGrip, normSword, holdSword, learnLeft, LeftGrip, slim } from "../SiegeWar/rig";
+import { learnGrip, normSword, holdSword, learnLeft, LeftGrip, EdgeRoll, slim } from "../SiegeWar/rig";
 import { Trail } from "../SiegeWar/fx";
 import { CHAMPS, KITS } from "../SiegeWar/kits";
 import { makeArm } from "../SiegeWar/arms";
@@ -54,7 +54,7 @@ export default function UniverseCharacter({ factionId, anim, animKey, position =
   const fig = useMemo(() => {
     const body = clone(gltf.scene), u = fighterUniforms(), tint = new THREE.Color(corruptColor);
     dressFighter(body, u, corrupted, tint);
-    const grip = gripOf(gltf), sw: any = corrupted || own ? bladeOf(surl, sgltf).clone() : makeArm((CHAMPS as any)[factionId].s); sw.frustumCulled = false; sw.castShadow = true;
+    const grip = gripOf(gltf), arm: any = corrupted || own ? bladeOf(surl, sgltf).clone() : makeArm((CHAMPS as any)[factionId].s); arm.frustumCulled = false; arm.castShadow = true; const edge = new EdgeRoll(gltf.scene, grip.r, arm), sw: any = edge.o;
     const cloth = makeCloth(body);
     const held = holdSword(body, sw, grip.r), long = (sw.userData.base ?? 0.2) > 0.5, span = long ? [-0.34, -0.2] : [-0.142, -0.092];
     const hands: any = grip.left ? new LeftGrip(body, grip.left, sw, held, span[0], span[1]) : null;
@@ -62,7 +62,7 @@ export default function UniverseCharacter({ factionId, anim, animKey, position =
     const mixer = new THREE.AnimationMixer(body), acts: Record<string, THREE.AnimationAction> = {};
     for (const c of gltf.animations) acts[c.name] = mixer.clipAction(c);
     const back = sw.clone(); back.visible = false;
-    return { body, u, sw, back, mixer, acts, cloth, hands, span };
+    return { body, u, sw, edge, back, mixer, acts, cloth, hands, span };
   }, [gltf, sgltf, surl, corrupted, corruptColor, boss, own?.body]);
 
   const trail = useMemo(() => new Trail(world, corrupted ? [3.2, 0.8, 0.25] : (KITS as any)[factionId]?.c.map((x: number) => x * 0.8) ?? [1, 1.4, 3]), [world, corrupted, factionId]);
@@ -76,7 +76,7 @@ export default function UniverseCharacter({ factionId, anim, animKey, position =
     a.setLoop(o.loop ? THREE.LoopRepeat : THREE.LoopOnce, o.loop ? Infinity : 1); a.clampWhenFinished = true; a.play(); s.cur = a;
   };
   // the sword stays where the hand just put it: behind the shoulder
-  const hang = () => { const sp = fig.body.getObjectByName("mixamorig_Spine2"), b = fig.back; if (!sp) return; fig.body.updateWorldMatrix(true, true); sp.add(b); b.matrix.copy(sp.matrixWorld).invert().multiply(fig.sw.matrixWorld); b.matrix.decompose(b.position, b.quaternion, b.scale); b.translateY(0.2 * b.scale.y); };
+  const hang = () => { const sp = fig.body.getObjectByName("mixamorig_Spine2"), b = fig.back; if (!sp) return; fig.body.updateWorldMatrix(true, true); sp.add(b); b.matrix.copy(sp.matrixWorld).invert().multiply(fig.sw.matrixWorld); b.matrix.decompose(b.position, b.quaternion, b.scale); b.translateY(0.2 * b.scale.y); b.children[0].rotation.copy(fig.edge.in.rotation); };
   const next = (fade = 0.25) => { const s = st.current, m = s.seq.shift(); if (!m) return false; if (!m[4] && !s.bare) hang(); play(m[0], { from: m[1], speed: m[3], fade }); s.end = m[2]; s.bare = !m[4]; return true; };
   const idle = (fade = 0.2) => { st.current.end = 0; st.current.bare = false; play("sword_idle", { loop: true, speed: idleSpeed, fade }); };
 
@@ -103,7 +103,7 @@ export default function UniverseCharacter({ factionId, anim, animKey, position =
   const a = useMemo(() => new THREE.Vector3(), []), b = useMemo(() => new THREE.Vector3(), []);
   useFrame((_, raw) => {
     const dt = Math.min(raw, 0.05) * (speedRef ? speedRef.current : 1), s = st.current, g = group.current; if (!g) return;
-    fig.hands?.undo(); fig.mixer.update(dt); fig.u.hit.value *= Math.exp(-raw * 10);
+    fig.hands?.undo(); fig.mixer.update(dt); fig.edge.step(s.cur?.getClip(), s.cur?.time || 0, dt); fig.u.hit.value *= Math.exp(-raw * 10);
     if (s.end && s.cur && s.cur.time >= Math.min(s.end, s.cur.getClip().duration - 0.03) && !s.hold && !next()) idle(0.3);
     fig.sw.visible = !s.bare; fig.back.visible = s.bare;
     // close in, strike, step back
