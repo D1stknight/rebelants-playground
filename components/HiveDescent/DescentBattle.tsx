@@ -330,7 +330,7 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
       {leaving && <div className="hb-over"><div className="hb-pan"><h2>Leave the hive?</h2><p>{run.unbanked > 0 ? `It counts as falling: you keep half, ${Math.floor(run.unbanked / 2)} of ${run.unbanked} REBEL.` : "You have found nothing yet, and the entry is not given back."}</p><div className="hb-two"><button type="button" className="hb-pill" onClick={() => setLeaving(false)}>Stay</button><button type="button" className="hb-pill red" onClick={onAbandon}>Leave</button></div></div></div>}
       {showHelp && <HelpOverlay onClose={closeHelp} ronin={run.factionId === "ronin"} />}
       {run.phase === "reward" && !busy && <RewardOverlay run={run} onChoose={(o) => onRun(chooseReward(run, o))} />}
-      {cinema && fin && <FinisherCinema factionId={run.factionId} own={own} finisher={fin.id} title={fin.name} foe={cinema.foe} tint={biome.particleColor} onFade={cinema.fade} onDone={cinema.go} />}
+      {cinema && fin && <FinisherCinema factionId={run.factionId} own={own} finisher={fin.id} title={fin.name} foe={cinema.foe} biome={biome} onFade={cinema.fade} onDone={cinema.go} />}
       {run.phase === "path" && <PathOverlay run={run} onPick={(k) => { audio.sfx.card(); onRun(choosePath(run, k)); }} />}
       {run.phase === "room" && <RoomOverlay run={run} onRun={(r) => { audio.sfx.card(); onRun(r); }} />}
     </div>
