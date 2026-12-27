@@ -36,6 +36,8 @@ export function normSword(gltf,length,mat){
   g.attributes.position.applyMatrix4(M); g.computeBoundingBox(); g.computeBoundingSphere();
   const out=new THREE.Mesh(g,mat||mesh.material); out.castShadow=true; return out;
 }
+/** some Forge hilts are thicker than a fist: drawn in until a hand closes round them */
+export const slim=m=>{ const p=m.geometry.attributes.position,q=[]; for(let i=0;i<p.count;i++)if(p.getY(i)>-.15&&p.getY(i)<.05)q.push(Math.hypot(p.getX(i),p.getZ(i))); q.sort((a,b)=>a-b); const r=q[q.length*.8|0]||.02,k=Math.max(.42,Math.min(1,.021/r)); if(k<.98){m.geometry.scale(k,1,k);m.geometry.computeVertexNormals?.()} return m };
 export function gripMatrix(gr){ const Y=gr.down.clone().negate(), X=gr.edge.clone(), Z=V().crossVectors(X,Y); return new THREE.Matrix4().makeBasis(X,Y,Z).setPosition(gr.pos) }
 export function holdSword(root,sword,gr){ const h=bone(root,'RightHand'); const p=new THREE.Group(); gripMatrix(gr).decompose(p.position,p.quaternion,p.scale); const ws=h.getWorldScale(V()).x; p.scale.setScalar(1/ws); p.add(sword); h.add(p); return p }
 
