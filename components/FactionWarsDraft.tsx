@@ -62,7 +62,8 @@ button.fwl-slot{cursor:pointer}.fwl-slot.now{border-color:#fbbf24;border-style:d
 .fwl-f.used{opacity:.42}.fwl-cell{position:relative;display:flex}.fwl-cell .fwl-f{flex:1;min-width:0}.fwl-f span{font-size:11px;color:var(--dim);line-height:1}
 .fwl-x{position:absolute;top:0;right:0;width:30px;height:30px;border:0;border-radius:0 10px 0 10px;background:rgba(0,0,0,.78);color:#fff;font:700 18px/1 system-ui;cursor:pointer}
 .fwl-own{display:flex;align-items:center;justify-content:center;gap:6px 14px;flex-wrap:wrap;margin-top:14px;font-size:13px;color:var(--dim)}.fwl-own button{border:1px solid #fbbf24;background:rgba(251,191,36,.12);color:#fbbf24;font:inherit;font-weight:800;font-size:15px;border-radius:22px;padding:10px 20px;cursor:pointer}.fwl-own button:hover{background:rgba(251,191,36,.24)}
-.fwl-note{text-align:center;font-size:13px;color:var(--dim);margin-top:10px}.fwl-note b{color:#ff8f86}
+.fwl-note{display:flex;align-items:center;gap:12px;max-width:560px;margin:14px auto 0;padding:8px 14px 8px 8px;border:1px solid rgba(255,90,80,.55);border-radius:12px;background:rgba(120,14,18,.28)}.fwl-note img{width:54px;height:54px;object-fit:cover;object-position:top;border-radius:9px;flex-shrink:0}.fwl-note p{margin:0;font-size:14px;line-height:1.4;color:rgba(255,255,255,.86)}.fwl-note b{display:block;color:#ff9d94;font-size:15px}
+.fwl-f.top{border-color:#ff5a50;box-shadow:0 0 14px rgba(255,70,60,.35)}.fwl-f mark{position:absolute;top:0;left:0;right:0;background:#c81e1e;color:#fff;font-size:10.5px;font-weight:800;line-height:1.7;text-align:center;z-index:1}.fwl-f .price{color:#ff9d94;font-weight:700}
 .fwl-f:focus-visible,.fwl-slot:focus-visible,.fwl-level:focus-visible,.fwl-go:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .fwl-go{border:0;border-radius:24px;padding:14px 30px;font:inherit;font-size:16px;font-weight:900;cursor:pointer;background:linear-gradient(135deg,#fbbf24,#f59e0b);color:#1a1204}
 .fwl-link{background:none;border:0;color:var(--dim);text-decoration:underline;font:inherit;font-size:13px;cursor:pointer;padding:6px}
@@ -81,8 +82,10 @@ interface Props {
   prizes: { common: number; rare: number; ultra: number }; img: (f: string, t: "symbol" | "char") => string;
   sfx: { cardFlip: () => void; cardSelect: () => void; cardDeselect: () => void; roundStart: () => void; clash: () => void }; children?: React.ReactNode;
   own: OwnRebels; onOwn: () => void; onOwnOut: (f: FactionId) => void;
+  /** the Rebel who has just been brought: he takes the spot being filled */
+  arrived: { f: FactionId; n: number } | null;
 }
-export default function FactionWarsDraft({ player, level, onLevel, draft, onDraft, picks, onPicks, prizes, img, sfx, children, own, onOwn, onOwnOut }: Props) {
+export default function FactionWarsDraft({ player, level, onLevel, draft, onDraft, picks, onPicks, prizes, img, sfx, children, own, onOwn, onOwnOut, arrived }: Props) {
   const lv = levelOf(level);
   // the draw: how many of the enemy's picks are on the table, and the face going round on the next one
   const [shown, setShown] = useState(draft ? TERRITORY_COUNT : 0), [face, setFace] = useState(0), [slot, setSlot] = useState(0);
@@ -107,14 +110,16 @@ export default function FactionWarsDraft({ player, level, onLevel, draft, onDraf
   const spinFaces = useMemo(() => [...FACTION_IDS].sort((a, b) => (a.charCodeAt(1) * 7) % 11 - (b.charCodeAt(1) * 7) % 11), []);
   const seen = (i: number) => !!draft && i < shown && !draft.hidden.includes(i);
 
-  const put = (f: FactionId) => {
+  const put = (f: FactionId, brought = false) => {
     const next = [...picks], was = next.indexOf(f);
+    if (brought && was >= 0) return;   // his faction's fighter already had a spot: he is standing in it now
     if (was === slot) { next[was] = null; sfx.cardDeselect(); onPicks(next); return; }
     if (was >= 0) next[was] = null;
     next[slot] = f; sfx.cardSelect(); onPicks(next);
     const order = Array.from({ length: TERRITORY_COUNT }, (_, k) => (slot + 1 + k) % TERRITORY_COUNT), empty = order.find(k => !next[k]);
     if (empty !== undefined) setSlot(empty);
   };
+  useEffect(() => { if (arrived && ready) put(arrived.f, true); }, [arrived]); // eslint-disable-line react-hooks/exhaustive-deps
   const pic = (f: FactionId) => own[f]?.thumb || img(f, "char"), called = (f: FactionId) => own[f] ? `#${own[f]!.token}` : FACTIONS[f].name;
   const badge = (mine: FactionId, i: number) => { if (!draft || !seen(i)) return { c: "", t: "Unknown" }; const v = matchup(mine, draft.defenders[i]); return v > 0 ? { c: "up", t: "▲ Strong" } : v < 0 ? { c: "down", t: "▼ Weak" } : { c: "", t: "Even" }; };
 
@@ -126,7 +131,7 @@ export default function FactionWarsDraft({ player, level, onLevel, draft, onDraf
           <button key={l.id} type="button" className="fwl-level" style={{ ["--c" as any]: l.color }} aria-pressed={l.id === level} disabled={drawing} onClick={() => { if (l.id !== level) { sfx.cardSelect(); onLevel(l.id); } }}>
             <div><b>{l.name}</b> <i>{l.tag}</i></div>
             <p>{l.about}</p>
-            <span>Win all 5: {levelPrize(prizes.ultra, l)} REBEL</span>
+            <span>Win all 5: {levelPrize(prizes.ultra, l, "ultra")} REBEL</span>
           </button>
         ))}
       </div>
@@ -162,14 +167,14 @@ export default function FactionWarsDraft({ player, level, onLevel, draft, onDraf
         {ready && <div className="fwl-grid">
           {[...FACTION_IDS].map(f => { const used = picks.includes(f), b = badge(f, slot); return (
             <div key={f} className="fwl-cell">
-              <button type="button" className={`fwl-f ${b.c}${used ? " used" : ""}`} onClick={() => put(f)} title={f === "ronin" ? RONIN_CATCH : undefined}>
-                <img src={pic(f)} alt="" /><b>{called(f)}</b>{own[f] && <span>{FACTIONS[f].name}</span>}<small>{used ? "In team" : b.t}</small>
+              <button type="button" className={`fwl-f ${b.c}${used ? " used" : ""}${f === "ronin" ? " top" : ""}`} onClick={() => put(f)} title={f === "ronin" ? RONIN_CATCH : undefined}>
+                {f === "ronin" && <mark>Strongest</mark>}<img src={pic(f)} alt="" /><b>{called(f)}</b>{own[f] && <span>{FACTIONS[f].name}</span>}<small>{used ? "In team" : b.t}</small>{f === "ronin" && <span className="price">No healing</span>}
               </button>
               {own[f] && <button type="button" className="fwl-x" onClick={() => { sfx.cardDeselect(); onOwnOut(f); }} aria-label={`Send Rebel #${own[f]!.token} home`}>×</button>}
             </div>); })}
         </div>}
         {ready && <div className="fwl-own"><button type="button" onClick={onOwn}>Bring your own Rebels</button><span>The ones you forged. Each takes the place of his faction's fighter.</span></div>}
-        {ready && <div className="fwl-note"><b>Ronin:</b> {RONIN_CATCH}</div>}
+        {ready && <div className="fwl-note"><img src={img("ronin", "char")} alt="" /><p><b>Ronin, the strongest of all</b>Hits harder than anyone, on your side or theirs. The price: no master, so no healing in the fight.</p></div>}
       </div>
       {children}
       <TypeRing />
@@ -193,9 +198,9 @@ export function EnemySignal({ hint, defender, level }: { hint: Hint | null; defe
 /** the rules, as they are played on a level */
 export function HowToPlay({ level, prizes, heals, onClose }: { level: Level | null; prizes: { common: number; rare: number; ultra: number }; heals: { max: number; amount: number; cost: number }; onClose: () => void }) {
   useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
-  const p = (n: number) => level ? levelPrize(n, level) : n;
+  const p = (c: "common" | "rare" | "ultra") => level ? levelPrize(prizes[c], level, c) : prizes[c];
   const rows: [string, React.ReactNode][] = level ? [
-    ["The goal", <>Five territories, one fight for each. Win 1 or 2 for the Common crate ({p(prizes.common)} REBEL), 3 or 4 for Rare ({p(prizes.rare)}), all five for Ultra ({p(prizes.ultra)}).</>],
+    ["The goal", <>Five territories, one fight for each. Win 1 or 2 for the Common crate ({p("common")} REBEL), 3 or 4 for Rare ({p("rare")}), all five for Ultra ({p("ultra")}).</>],
     ["Before the fight", <>The enemy picks its five first. Put a fighter against each one: Strong hits harder and takes less, Weak is the other way round. Warlord hides 1 of its fighters, Legend 2.</>],
     ["What beats what", <><TypeRing />The better type hits a third harder and takes a third less. The number on a move is its power.</>],
     ["The signal", <>The enemy has already chosen when you pick. {LEVELS.map(l => `${l.name}: ${{ exact: "it shows its move", likely: "its signal is right 3 times out of 4", two: "it shows two moves, one is real", none: "it shows nothing" }[l.signal]}`).join(". ")}. Every faction also has its habits, written next to the signal.</>],

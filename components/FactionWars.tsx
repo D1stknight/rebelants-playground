@@ -695,14 +695,16 @@ const showStage = useCallback(() => {
   // site a Rebel that left the wallet cannot be brought.
   const [own, setOwn] = useState<OwnRebels>({}), [pickOwn, setPickOwn] = useState(false);
   const keepOwn = (o: OwnRebels) => { setOwn(o); try { localStorage.setItem("ra:fw:own", JSON.stringify(Object.values(o).map(x => x!.token))); } catch {} };
+  const [arrived, setArrived] = useState<{ f: FactionId; n: number } | null>(null);
   const ownRef = useRef(own); ownRef.current = own;
   const bringOwn = useCallback(async (token: string): Promise<string> => {
     const j = await fetch(`/api/siege/rebel?token=${token}`, { cache: "no-store" }).then(r => r.json()).catch(() => null);
     if (!j?.ok || !FACTIONS[j.faction as FactionId] || !j.light) return j?.error || "That Rebel could not be loaded. Try again.";
     const o = { token: String(token), faction: j.faction as FactionId, body: String(j.light), sword: String(j.weapon || "eclipse_edge"), thumb: j.thumb || null };
-    keepOwn({ ...ownRef.current, [o.faction]: o }); try { preloadOwn(o); } catch {} return "";
+    const all = { ...ownRef.current, [o.faction]: o }; ownRef.current = all; keepOwn(all); try { preloadOwn(o); } catch {} return "";
   }, []);
   useEffect(() => { let l: string[] = []; try { l = JSON.parse(localStorage.getItem("ra:fw:own") || "[]"); } catch {} void (async () => { for (const t of (Array.isArray(l) ? l : []).slice(0, 11)) if (/^[0-9]{1,5}$/.test(String(t))) await bringOwn(String(t)); })(); }, [bringOwn]);
+  const chooseOwn = useCallback(async (token: string) => { const e = await bringOwn(token); if (!e) { const f = Object.values(ownRef.current).find(o => o!.token === String(token))?.faction; if (f) setArrived(a => ({ f, n: (a?.n || 0) + 1 })); } return e; }, [bringOwn]);
   const closeOwn = useCallback(() => setPickOwn(false), []);
   const [hiddenSpots, setHiddenSpots] = useState<number[]>([]);
   const [plan, setPlan] = useState<{ move: Move; hint: Hint } | null>(null); // the enemy has already chosen
@@ -1164,7 +1166,7 @@ if (over) {
     let rarity = calcRarity(territoriesWon);
     const lvl = !verified && playing ? levelOf(playing) : null;
     let pts = rarity==="ultra" ? Number(cfg?.rewards?.ultra??300) : rarity==="rare" ? Number(cfg?.rewards?.rare??100) : rarity==="common" ? Number(cfg?.rewards?.common??50) : 0;
-    if (lvl) pts = levelPrize(pts, lvl);
+    if (lvl && rarity !== "none") pts = levelPrize(pts, lvl, rarity);
     if (team.includes("shogun") && rarity==="ultra") pts = Math.floor(pts*1.15);
     // Strategic Retreat: guarantee at least Common reward if used
     if (strategicRetUsed && rarity==="none") { rarity="common"; pts=Number(cfg?.rewards?.common??50); }
@@ -1398,7 +1400,7 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
       </div>}
 
       {pickOwn && <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@700;800&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap" />}
-      {pickOwn && <MyRebels go="Bring him to the war" onClose={closeOwn} onPick={bringOwn} powers={f => FACTIONS[f as FactionId]?.moves.map(m => m.label).join(", ") || ""} />}
+      {pickOwn && <MyRebels go="Bring him to the war" onClose={closeOwn} onPick={chooseOwn} powers={f => FACTIONS[f as FactionId]?.moves.map(m => m.label).join(", ") || ""} />}
       {showHowToPlay && <HowToPlay level={levelsOn || playing ? levelOf(playing || level) : null} prizes={{ common: Number(cfg?.rewards?.common ?? 50), rare: Number(cfg?.rewards?.rare ?? 100), ultra: Number(cfg?.rewards?.ultra ?? 300) }}
         heals={{ max: Number(cfg?.factionWarsHealMax ?? 2), amount: Number(cfg?.factionWarsHealAmt ?? 30), cost: Number(cfg?.factionWarsHealCost ?? 25) }} onClose={() => setShowHowToPlay(false)} />}
 
@@ -1458,7 +1460,7 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
               </div>
 
               {levelsOn && <FactionWarsDraft player={effectivePlayerId} level={level} onLevel={setLevel} draft={draft} onDraft={setDraft} picks={picks} onPicks={setPicks}
-                prizes={{ common: Number(cfg?.rewards?.common ?? 50), rare: Number(cfg?.rewards?.rare ?? 100), ultra: Number(cfg?.rewards?.ultra ?? 300) }} img={factionImgPath} sfx={sfx} own={own} onOwn={() => setPickOwn(true)} onOwnOut={f => { const o = { ...own }; delete o[f]; keepOwn(o); }}>
+                prizes={{ common: Number(cfg?.rewards?.common ?? 50), rare: Number(cfg?.rewards?.rare ?? 100), ultra: Number(cfg?.rewards?.ultra ?? 300) }} img={factionImgPath} sfx={sfx} own={own} arrived={arrived} onOwn={() => setPickOwn(true)} onOwnOut={f => { const o = { ...own }; delete o[f]; keepOwn(o); }}>
                 <div style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:8, marginBottom:14 }}>{draft && launchButton}{runMessage && <div role="alert" style={{ color:"#f87171", fontSize:14 }}>{runMessage}</div>}</div>
               </FactionWarsDraft>}
 
@@ -1497,9 +1499,9 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
               {/* Stats row (Shuffle-style) */}
               <div style={{ display:'flex', gap:14, flexWrap:'wrap', justifyContent:'center', alignItems:'center', padding:'10px 14px', borderRadius:14, border:'1px solid rgba(255,255,255,0.06)', background:'rgba(255,255,255,0.02)', fontSize:11, fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", letterSpacing:'0.05em', marginBottom:12 }}>
                 <span style={{ color:'rgba(255,255,255,0.5)', textTransform:'uppercase' }}>Cost: <b style={{color:'#fbbf24'}}>{fwCost}</b> {currency}</span>
-                <span style={{ color:'rgba(255,255,255,0.4)', textTransform:'uppercase' }}>Common <b style={{color:'#86efac'}}>+{levelsOn ? levelPrize(Number(cfg?.rewards?.common ?? 0), levelOf(level)) : cfg?.rewards?.common}</b></span>
-                <span style={{ color:'rgba(255,255,255,0.4)', textTransform:'uppercase' }}>Rare <b style={{color:'#93c5fd'}}>+{levelsOn ? levelPrize(Number(cfg?.rewards?.rare ?? 0), levelOf(level)) : cfg?.rewards?.rare}</b></span>
-                <span style={{ color:'rgba(255,255,255,0.4)', textTransform:'uppercase' }}>Ultra <b style={{color:'#fbbf24'}}>+{levelsOn ? levelPrize(Number(cfg?.rewards?.ultra ?? 0), levelOf(level)) : cfg?.rewards?.ultra}</b></span>
+                <span style={{ color:'rgba(255,255,255,0.4)', textTransform:'uppercase' }}>Common <b style={{color:'#86efac'}}>+{levelsOn ? levelPrize(Number(cfg?.rewards?.common ?? 0), levelOf(level), "common") : cfg?.rewards?.common}</b></span>
+                <span style={{ color:'rgba(255,255,255,0.4)', textTransform:'uppercase' }}>Rare <b style={{color:'#93c5fd'}}>+{levelsOn ? levelPrize(Number(cfg?.rewards?.rare ?? 0), levelOf(level), "rare") : cfg?.rewards?.rare}</b></span>
+                <span style={{ color:'rgba(255,255,255,0.4)', textTransform:'uppercase' }}>Ultra <b style={{color:'#fbbf24'}}>+{levelsOn ? levelPrize(Number(cfg?.rewards?.ultra ?? 0), levelOf(level), "ultra") : cfg?.rewards?.ultra}</b></span>
                 <span style={{ color:'rgba(255,255,255,0.3)', textTransform:'uppercase', borderLeft:'1px solid rgba(255,255,255,0.1)', paddingLeft:14 }}>Daily Cap <b style={{color:'rgba(255,255,255,0.6)'}}>{cfg?.dailyEarnCap}</b></span>
                 <button onClick={claimDailyNow} disabled={claimBusy||dailyClaimed}
                   style={{ padding:'5px 12px', fontSize:10, fontWeight:900, letterSpacing:'0.1em', textTransform:'uppercase', borderRadius:14, border:'1px solid rgba(251,191,36,0.3)', background:dailyClaimed?'rgba(255,255,255,0.04)':'rgba(251,191,36,0.12)', color:dailyClaimed?'rgba(255,255,255,0.4)':'#fbbf24', cursor:claimBusy||dailyClaimed?'not-allowed':'pointer' }}>
@@ -1593,8 +1595,8 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
               {dmgFloats.filter(f=>f.side==="plunder").map(f=>(<div key={f.id} className="fwb-loot">+{f.dmg} {currency} plunder!</div>))}
               {readFlash && <div key={readFlash.id} className="fwb-read" style={{ ["--r" as any]: readFlash.good ? "#34d399" : "#f87171" }}><span><b>{readFlash.good ? "Good read!" : "Out-read!"}</b> {readFlash.text}</span></div>}
               <FactionWarsArena
-                player={{ id: currentPlayerFD.id, name: ownNow ? `#${ownNow.token}` : currentPlayerFD.name, color: currentPlayerFD.color, borderColor: currentPlayerFD.borderColor, anim: player3DAnim, hp: playerHp, label: `${ownNow ? currentPlayerFD.name + ", " : ""}${edge > 0 ? "strong here" : edge < 0 ? "weak here" : "even match"}`, symbolSrc: factionImgPath(currentPlayerFD.id,"symbol"), own: ownNow ? { body: ownNow.body, sword: ownNow.sword } : null }}
-                enemy={{ id: currentDefenderFD.id, name: currentDefenderFD.name, color: currentDefenderFD.color, borderColor: currentDefenderFD.borderColor, anim: enemy3DAnim, hp: enemyHp, label: "holds the territory", symbolSrc: factionImgPath(currentDefenderFD.id,"symbol") }}
+                player={{ id: currentPlayerFD.id, name: ownNow ? `#${ownNow.token}` : currentPlayerFD.name, color: currentPlayerFD.color, borderColor: currentPlayerFD.borderColor, anim: player3DAnim, hp: playerHp, label: `${ownNow ? currentPlayerFD.name + ", " : ""}${currentPlayerFD.id === "ronin" ? "the strongest, no healing" : edge > 0 ? "strong here" : edge < 0 ? "weak here" : "even match"}`, symbolSrc: factionImgPath(currentPlayerFD.id,"symbol"), own: ownNow ? { body: ownNow.body, sword: ownNow.sword } : null }}
+                enemy={{ id: currentDefenderFD.id, name: currentDefenderFD.name, color: currentDefenderFD.color, borderColor: currentDefenderFD.borderColor, anim: enemy3DAnim, hp: enemyHp, label: currentDefenderFD.id === "ronin" ? "the strongest of all" : "holds the territory", symbolSrc: factionImgPath(currentDefenderFD.id,"symbol") }}
                 battleAnim={battleAnim}
                 preload={[...team, ...defenders]}
                 arenaSeed={`${team.join()}|${defenders.join()}|${currentTerritory}`}
@@ -1640,7 +1642,7 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
                       await refresh();
                     } catch (error) { setRunMessage((error as Error).message); }
                     setHealBusy(false);
-                  }}>{alone ? "Ronin fights alone, no healing" : <>Heal +{amount} <small>{cost} {currency}, {Math.max(0, max - healUsed)} left</small></>}</button>;
+                  }}>{alone ? "Ronin: no master, no healing" : <>Heal +{amount} <small>{cost} {currency}, {Math.max(0, max - healUsed)} left</small></>}</button>;
                 })()}
               </div>
               {runMessage && <div role="alert" style={{ color:"#f87171", fontSize:14, textAlign:"center" }}>{runMessage}</div>}

@@ -9,6 +9,7 @@
 // (two per faction, stylised, no gore). The winner picks one when `finisherChoice` is on (solo), otherwise it's automatic.
 // `window.__fwArenaFinish()` resolves once the finishing move is over, so the game can wait for it before moving on.
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { uniKit, hasChampion, championUrl, forgeSword } from "./fight/mocap";
 import { useGLTF, PerformanceMonitor } from "@react-three/drei";
@@ -289,6 +290,7 @@ function useAnimChannel(propAnim: FWAnim) {
 }
 
 type Float = { id: number; side: Side; text: string; color: string; big: boolean };
+const CHOOSE_MS = 8000;   // time to choose a finisher before one is chosen for you
 type Choice = { side: Side; options: Finisher[]; until: number };
 
 export default function FactionWarsArena({ player, enemy, battleAnim, registerGlobals = true, height = "clamp(250px, 44vw, 380px)", preload, title, finisherChoice = false, sfx, arenaSeed = "", arenaShared = false, arena, hud }: FactionWarsArenaProps) {
@@ -377,10 +379,10 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
     const options = finishersFor(W.faction);
     later(650, () => { setCallout({ text: "FINISH THEM!", color: "#ff3b3b", n: idRef.current++ }); fightAudio.play("finish_them"); });
     if (winner === "player" && choiceRef.current) {
-      // every delayed step checks it still belongs to this knock-out (a new match-up can arrive before the 5 s choice runs out)
+      // every delayed step checks it still belongs to this knock-out (a new match-up can arrive before the time to choose runs out)
       const same = () => stage.f[winner] === W && stage.koSide === loser;
-      later(1100, () => { if (same()) setChoice({ side: winner, options, until: performance.now() + 5000 }); });
-      later(6100, () => { if (same() && finState.current.active && !finState.current.running && !stage.fin) runFinisher(winner, autoFinisher(W.faction)); });
+      later(1100, () => { if (same()) setChoice({ side: winner, options, until: performance.now() + CHOOSE_MS }); });
+      later(1100 + CHOOSE_MS, () => { if (same() && finState.current.active && !finState.current.running && !stage.fin) runFinisher(winner, autoFinisher(W.faction)); });
     } else {
       later(1900, () => { if (stage.f[winner] === W && stage.koSide === loser) runFinisher(winner, autoFinisher(W.faction)); });
     }
@@ -538,22 +540,20 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
           <span style={{ fontWeight: 900, fontStyle: "italic", fontSize: "clamp(26px, 6.5vw, 58px)", letterSpacing: "0.04em", color: "#ffe1d0", WebkitTextStroke: "2px #5a0000", textShadow: `0 0 24px ${callout.color}, 0 4px 0 #2a0000` }}>{callout.text}</span>
         </div>
       )}
-      {choice && (
-        <div style={{ position: "absolute", left: 0, right: 0, bottom: 12, display: "flex", flexDirection: "column", alignItems: "center", gap: 8, animation: "fwRise .35s ease-out both" }}>
-          <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.22em", color: "#fff", opacity: 0.8, textShadow: "0 1px 4px #000" }}>CHOOSE YOUR FINISHER</div>
-          <div style={{ display: "flex", gap: 10, flexWrap: "wrap", justifyContent: "center", padding: "0 10px" }}>
-            {choice.options.map((f) => (
-              <button key={f.id} onClick={() => runFinisher(choice.side, f)}
-                style={{ cursor: "pointer", padding: "10px 16px", borderRadius: 10, border: `2px solid ${player.color}`, background: "linear-gradient(180deg, rgba(20,8,8,0.92), rgba(60,10,10,0.92))", color: "#fff", fontWeight: 900, fontSize: 13, letterSpacing: "0.06em", boxShadow: `0 0 18px ${player.color}88`, textTransform: "uppercase" }}>
-                ☠ {f.name}
-              </button>
-            ))}
-          </div>
-          <div style={{ width: 180, height: 4, borderRadius: 2, background: "rgba(255,255,255,0.15)", overflow: "hidden" }}>
-            <div style={{ height: "100%", width: `${(left / 5000) * 100}%`, background: player.color }} />
-          </div>
-        </div>
-      )}
+      {/* on the screen itself, not in the picture: a low window or a scrolled page must never hide it */}
+      {choice && createPortal(
+        <div className="fwa-pick" role="dialog" aria-label="Choose your finisher" style={{ ["--c" as any]: player.color }}>
+          <b>Choose your finisher</b>
+          <div>{choice.options.map((f) => <button key={f.id} type="button" onClick={() => runFinisher(choice.side, f)}>{f.name}</button>)}</div>
+          <i><u style={{ width: `${(left / CHOOSE_MS) * 100}%` }} /></i>
+          <style>{`
+            .fwa-pick{position:fixed;z-index:9990;left:50%;bottom:max(14px,env(safe-area-inset-bottom));transform:translateX(-50%);width:min(760px,calc(100vw - 20px));max-height:calc(100vh - 28px);overflow-y:auto;box-sizing:border-box;padding:14px 16px 16px;border-radius:16px;background:rgba(10,8,12,.94);border:2px solid var(--c);box-shadow:0 10px 50px rgba(0,0,0,.8);color:#fff;text-align:center;animation:fwPick .25s ease-out both}
+            .fwa-pick>b{font-size:19px}.fwa-pick>div{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;margin:12px 0}
+            .fwa-pick button{min-height:50px;padding:8px 12px;border-radius:11px;border:2px solid var(--c);background:rgba(120,14,18,.6);color:#fff;font:inherit;font-weight:800;font-size:16px;line-height:1.2;cursor:pointer;touch-action:manipulation}.fwa-pick button:hover,.fwa-pick button:focus-visible{background:rgba(190,24,28,.85)}
+            .fwa-pick i{display:block;height:5px;border-radius:3px;background:rgba(255,255,255,.18);overflow:hidden}.fwa-pick u{display:block;height:100%;background:#fbbf24}
+            @keyframes fwPick{from{opacity:0;translate:0 20px}}
+          `}</style>
+        </div>, document.body)}
       {finTitle && (
         <div key={finTitle.n} style={{ position: "absolute", left: 0, right: 0, bottom: "16%", textAlign: "center", pointerEvents: "none", animation: "fwTitle 2.4s ease-out both" }}>
           <div style={{ fontWeight: 900, fontSize: "clamp(22px, 5.6vw, 50px)", letterSpacing: "0.12em", color: "#fff", WebkitTextStroke: `1.5px ${finTitle.color}`, textShadow: `0 0 26px ${finTitle.color}, 0 0 60px ${finTitle.color}aa, 0 3px 6px #000` }}>{finTitle.text}</div>
