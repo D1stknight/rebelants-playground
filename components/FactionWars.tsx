@@ -8,13 +8,14 @@ import { usePoints } from "../lib/usePoints";
 import { loadProfile, saveProfile, getEffectivePlayerId } from "../lib/profile";
 import { addWin } from "../lib/winsStore";
 import BuyPointsModal from "./BuyPointsModal";
-import FactionWarsArena from "./FactionWarsArena";
+import FactionWarsArena, { preloadOwn } from "./FactionWarsArena";
 import { FACTIONS, FACTION_IDS, TEAM_SIZE, TERRITORY_COUNT, MAX_HP, calcDamage, calcBlock,
   pickEnemyMove, calcPassiveBonus, calcRarity, type Phase, type Rarity, type FactionId,
   type Move, type Faction, type RoundResult, type TerritoryResult } from "../lib/factionWarsSoloRules";
 import { useSoloCampaign, type SoloView } from "../lib/raap-solo-campaign";
-import { chooseEnemyMove, isLevel, levelOf, levelPrize, playRound, signalFor, versus, whyLost, type Hint, type LevelId, type MoveType } from "../lib/factionWarsLevels";
-import FactionWarsDraft, { EnemySignal, LevelStyles, TYPE_LOOK, TypeRing, clearDraft, type Draft } from "./FactionWarsDraft";
+import { RONIN_CATCH, canHeal, matchup, chooseEnemyMove, isLevel, levelOf, levelPrize, playRound, signalFor, versus, whyLost, type Hint, type LevelId, type MoveType } from "../lib/factionWarsLevels";
+import MyRebels from "./arena/MyRebels";
+import FactionWarsDraft, { EnemySignal, HowToPlay, LevelStyles, TYPE_LOOK, clearDraft, type Draft, type OwnRebels } from "./FactionWarsDraft";
 
 function useFWAudio() {
   const [muted, setMuted] = React.useState<boolean>(() => {
@@ -91,6 +92,31 @@ function useFWAudio() {
   return { muted, toggleMute, startTheme, startMusic, startEpic, stopMusic, resetLowHp, sfx };
 }
 
+
+const BATTLE_CSS = `
+.fwb{--stage:max(250px,calc(100vh - 318px));color:#fff}@supports(height:100dvh){.fwb{--stage:max(250px,calc(100dvh - 318px))}}
+.fwb-top{display:flex;align-items:center;gap:8px 16px;padding:0 2px 8px;font-size:14px;min-height:46px}.fwb-top>b{font-size:17px}
+.fwb-chips{display:flex;gap:6px;flex:1;justify-content:center}.fwb-chip{position:relative;width:38px;height:38px;border-radius:9px;background:#efe9dc;border:2px solid transparent;opacity:.5;overflow:hidden;display:grid;place-items:center}
+.fwb-chip img{width:100%;height:100%;object-fit:contain;padding:2px;display:block}.fwb-chip q{quotes:none;color:#5b5348;font-weight:900;font-size:20px}.fwb-chip.now{opacity:1;border-color:#fbbf24;box-shadow:0 0 14px rgba(251,191,36,.6)}
+.fwb-chip.won,.fwb-chip.lost{opacity:1}.fwb-chip u{position:absolute;inset:0;display:grid;place-items:center;text-decoration:none;font-weight:900;font-size:22px;color:#fff;background:rgba(5,120,80,.78)}.fwb-chip.lost u{background:rgba(160,25,25,.78)}
+.fwb-score{white-space:nowrap;color:rgba(255,255,255,.75)}.fwb-score b{color:#fff}.fwb-top button{border:1px solid rgba(255,255,255,.28);background:rgba(0,0,0,.4);color:#fff;font:inherit;font-weight:700;border-radius:18px;padding:7px 14px;cursor:pointer;white-space:nowrap}
+.fwb-stage{position:relative;scroll-margin-top:8px}.fwb-stage>div:last-child{margin-bottom:8px!important}
+.fwb-loot,.fwb-read{position:absolute;top:22%;left:0;right:0;text-align:center;z-index:98;pointer-events:none}.fwb-loot{font-size:28px;font-weight:900;color:#fbbf24;text-shadow:0 0 24px rgba(251,191,36,.9)}
+.fwb-read{top:88px}.fwb-read span{display:inline-block;padding:8px 18px;border-radius:22px;background:rgba(0,0,0,.8);border:2px solid var(--r);font-weight:800;font-size:18px}.fwb-read b{color:var(--r)}
+.fwb .fw-move-grid{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:7px}
+.fwb-move{position:relative;display:flex;flex-direction:column;gap:6px;justify-content:space-between;text-align:left;padding:9px 11px;border-radius:11px;border:2px solid rgba(255,255,255,.14);background:rgba(8,9,16,.82);color:#fff;font:inherit;cursor:pointer;min-width:0;transition:border-color .15s,background .15s}
+.fwb-move:hover:not(:disabled){border-color:var(--t);background:color-mix(in srgb,var(--t) 13%,rgba(8,9,16,.9))}.fwb-move:disabled{opacity:.42;cursor:default}.fwb-move.sel{border-color:var(--t)}.fwb-move.armed{border-color:#fbbf24;box-shadow:0 0 18px rgba(251,191,36,.5)}
+.fwb-move strong{font-size:15px;line-height:1.15;display:flex;gap:6px;align-items:center}.fwb-move strong i{font-style:normal;font-size:17px}.fwb-move>span{display:flex;align-items:center;gap:8px;font-size:13px}.fwb-move em{font-style:normal;font-weight:800;color:var(--t)}
+.fwb-move u{text-decoration:none;font-weight:900;white-space:nowrap}.fwb-move u.up{color:#34d399}.fwb-move u.down{color:#f87171}.fwb-move>span b{margin-left:auto;font-size:17px;font-weight:900}.fwb-move>span b small{font-size:11px;opacity:.6}.fwb-move>small{font-size:11.5px;color:#fbd27a}
+.fwb-move>div{position:absolute;inset:0;display:grid;place-items:center;border-radius:9px;background:rgba(0,0,0,.7);color:#fbbf24;font-weight:900;font-size:16px}
+.fwb-foot{display:flex;align-items:center;gap:8px 12px;margin-top:8px;min-height:40px}.fwb-foot p{margin:0;flex:1;min-width:0;font-size:14px;line-height:1.35;color:rgba(255,255,255,.8)}.fwb-foot>span{font-size:13px;font-weight:800;color:#7ff0bd;background:rgba(52,211,153,.13);border-radius:14px;padding:4px 10px;white-space:nowrap}
+.fwb-heal{order:-1;border:1px solid rgba(52,211,153,.55);background:rgba(52,211,153,.14);color:#7ff0bd;font:inherit;font-weight:800;font-size:15px;border-radius:20px;padding:9px 16px;cursor:pointer;white-space:nowrap}.fwb-heal small{font-weight:500;font-size:12.5px;opacity:.85}.fwb-heal:disabled{opacity:.45;cursor:default}
+.fwb-log{margin-top:6px;font-size:13px;color:rgba(255,255,255,.82);line-height:1.5}.fwb-log span{color:#fbd27a}
+.fwb-result{display:flex;align-items:center;justify-content:space-between;gap:16px 28px;flex-wrap:wrap;padding:16px 20px;border-radius:14px;background:rgba(40,8,10,.82);border:2px solid #f87171}.fwb-result.won{background:rgba(4,36,26,.82);border-color:#34d399}.fwb-result>div{flex:1 1 320px}
+.fwb-result h2{margin:0;font-size:24px;color:#ff9a90}.fwb-result.won h2{color:#5eeab0}.fwb-result p{margin:3px 0 0;font-size:14px;color:rgba(255,255,255,.75)}.fwb-why{margin-top:10px;font-size:15px;line-height:1.45}.fwb-why b{display:block}
+@media(max-width:760px){.fwb{--stage:max(230px,calc(100vh - 520px))}@supports(height:100dvh){.fwb{--stage:max(230px,calc(100dvh - 520px))}}
+.fwb-top{gap:6px 10px;flex-wrap:wrap;justify-content:space-between}.fwb-chips{order:5;flex-basis:100%}.fwb-chip{width:32px;height:32px}.fwb .fw-move-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.fwb-move{padding:8px;gap:4px}.fwb-move strong{font-size:12.5px;gap:4px}.fwb-move strong i{font-size:14px}.fwb-move>span{font-size:11.5px;gap:5px;flex-wrap:wrap}.fwb-move>small{font-size:10.5px}.fwb-foot{flex-wrap:wrap}.fwb-foot p{flex-basis:100%;font-size:13px}.fwb-read{top:62px}.fwb-read span{font-size:14px;padding:6px 12px}}
+`;
 
 type SamuraiAnimState = "idle" | "attack" | "magic" | "trick" | "defend" | "hit" | "win" | "lose";
 
@@ -489,7 +515,7 @@ export default function FactionWars() {
     if (document.getElementById(id)) return;
     const styleEl = document.createElement("style");
     styleEl.id = id;
-    styleEl.textContent = "@media (max-width: 600px) { .fw-move-grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; } }";
+    styleEl.textContent = ".fw-move-grid{min-width:0}";
     document.head.appendChild(styleEl);
   }, []);
 
@@ -664,6 +690,19 @@ const showStage = useCallback(() => {
   const [picks, setPicksState] = useState<(FactionId | null)[]>([null, null, null, null, null]);
   const setPicks = (p: (FactionId | null)[]) => { setPicksState(p); setTeam(p.filter(Boolean) as FactionId[]); };
   const [playing, setPlaying] = useState<LevelId | null>(null);   // the level of the campaign being fought (null: classic rules)
+  // Rebels the player forged in Universe (one per faction). Kept by number; the gate is asked again each visit, so on the live
+  // site a Rebel that left the wallet cannot be brought.
+  const [own, setOwn] = useState<OwnRebels>({}), [pickOwn, setPickOwn] = useState(false);
+  const keepOwn = (o: OwnRebels) => { setOwn(o); try { localStorage.setItem("ra:fw:own", JSON.stringify(Object.values(o).map(x => x!.token))); } catch {} };
+  const ownRef = useRef(own); ownRef.current = own;
+  const bringOwn = useCallback(async (token: string): Promise<string> => {
+    const j = await fetch(`/api/siege/rebel?token=${token}`, { cache: "no-store" }).then(r => r.json()).catch(() => null);
+    if (!j?.ok || !FACTIONS[j.faction as FactionId] || !j.light) return j?.error || "That Rebel could not be loaded. Try again.";
+    const o = { token: String(token), faction: j.faction as FactionId, body: String(j.light), sword: String(j.weapon || "eclipse_edge"), thumb: j.thumb || null };
+    keepOwn({ ...ownRef.current, [o.faction]: o }); try { preloadOwn(o); } catch {} return "";
+  }, []);
+  useEffect(() => { let l: string[] = []; try { l = JSON.parse(localStorage.getItem("ra:fw:own") || "[]"); } catch {} void (async () => { for (const t of (Array.isArray(l) ? l : []).slice(0, 11)) if (/^[0-9]{1,5}$/.test(String(t))) await bringOwn(String(t)); })(); }, [bringOwn]);
+  const closeOwn = useCallback(() => setPickOwn(false), []);
   const [hiddenSpots, setHiddenSpots] = useState<number[]>([]);
   const [plan, setPlan] = useState<{ move: Move; hint: Hint } | null>(null); // the enemy has already chosen
   const enemyMind = useRef({ used: {} as Record<string, number>, oneTime: [] as string[], history: [] as MoveType[] });
@@ -869,7 +908,6 @@ setPlayer3DAnim(nextPlayerAnim);
 if (typeof window !== "undefined") {
   (window as any).__fw3dPlayPlayer?.(nextPlayerAnim);
 }
-    setShowHowToPlay(false); // auto-collapse once battle begins
     const playerFaction = team[currentFactionIdx] || team[0];
     const defender = defenders[currentTerritory];
     const tWon = results.filter(r=>r.won).length;
@@ -1223,9 +1261,13 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
                   {levelsOn && !draft ? "Call out the enemy first" : team.length<TEAM_SIZE?`Select ${TEAM_SIZE-team.length} more`:busy?"Assembling…":solo.requiresSavedCheck||solo.sharing&&solo.uncertain?"Check saved campaign first":balance<fwCost?`Not enough ${currency}`:`⚔️ Launch Campaign (${team.includes("ashigaru") ? Math.max(0, fwCost-25) : fwCost} ${currency})`}
                 </button>
   );
-  const currentPlayerFaction = phase==="battle" ? (team[currentFactionIdx]||team[0]) : null;
+  // the arena stays on screen from the first fight to the last (rebuilding it after every territory made the game stutter)
+  const inFight = phase === "battle" || phase === "territory_result";
+  const currentPlayerFaction = inFight ? (team[currentFactionIdx]||team[0]) : null;
   const currentPlayerFD = currentPlayerFaction ? FACTIONS[currentPlayerFaction] : null;
   const currentDefenderFD = defenders[currentTerritory] ? FACTIONS[defenders[currentTerritory]] : null;
+  const ownNow = playing && currentPlayerFaction ? own[currentPlayerFaction] : undefined;
+  const edge = currentPlayerFD && currentDefenderFD ? matchup(currentPlayerFD.id, currentDefenderFD.id) : 0;
   const territoriesWon = results.filter(r=>r.won).length;
   const rc = { ultra:"#fbbf24", rare:"#60a5fa", common:"#34d399", none:"#f87171" };
   const rl = { ultra:"🏆 ULTRA — LEGENDARY VICTORY!", rare:"⚔️ RARE — STRONG CAMPAIGN!", common:"✅ COMMON — SOLDIERS HOLD!", none:"💀 DEFEAT — YOUR FORCES FELL" };
@@ -1354,6 +1396,11 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
         </>}
       </div>}
 
+      {pickOwn && <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@700;800&family=Zen+Kaku+Gothic+New:wght@500;700&display=swap" />}
+      {pickOwn && <MyRebels go="Bring him to the war" onClose={closeOwn} onPick={bringOwn} powers={f => FACTIONS[f as FactionId]?.moves.map(m => m.label).join(", ") || ""} />}
+      {showHowToPlay && <HowToPlay level={levelsOn || playing ? levelOf(playing || level) : null} prizes={{ common: Number(cfg?.rewards?.common ?? 50), rare: Number(cfg?.rewards?.rare ?? 100), ultra: Number(cfg?.rewards?.ultra ?? 300) }}
+        heals={{ max: Number(cfg?.factionWarsHealMax ?? 2), amount: Number(cfg?.factionWarsHealAmt ?? 30), cost: Number(cfg?.factionWarsHealCost ?? 25) }} onClose={() => setShowHowToPlay(false)} />}
+
       {/* Official Rules Modal */}
       {showRules && (
         <div style={{ position:"fixed", inset:0, background:"rgba(0,0,0,0.8)", zIndex:3000, display:"flex", alignItems:"center", justifyContent:"center", padding:16 }} onClick={()=>setShowRules(false)}>
@@ -1394,7 +1441,7 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
         </div>
       </header>
 
-      <div style={{ maxWidth:900, margin:"0 auto", padding:"16px 12px", overflowX:"hidden", width:"100%", position:"relative", zIndex:1 }}>
+      <div style={{ maxWidth: inFight ? 1560 : 900, margin:"0 auto", padding: inFight ? "0 12px 12px" : "16px 12px", overflowX:"hidden", width:"100%", position:"relative", zIndex:1 }}>
         {phase === "idle" && (
           <div>
               {/* Title (Shuffle-style centered gradient) */}
@@ -1410,7 +1457,7 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
               </div>
 
               {levelsOn && <FactionWarsDraft player={effectivePlayerId} level={level} onLevel={setLevel} draft={draft} onDraft={setDraft} picks={picks} onPicks={setPicks}
-                prizes={{ common: Number(cfg?.rewards?.common ?? 50), rare: Number(cfg?.rewards?.rare ?? 100), ultra: Number(cfg?.rewards?.ultra ?? 300) }} img={factionImgPath} sfx={sfx}>
+                prizes={{ common: Number(cfg?.rewards?.common ?? 50), rare: Number(cfg?.rewards?.rare ?? 100), ultra: Number(cfg?.rewards?.ultra ?? 300) }} img={factionImgPath} sfx={sfx} own={own} onOwn={() => setPickOwn(true)} onOwnOut={f => { const o = { ...own }; delete o[f]; keepOwn(o); }}>
                 <div style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:8, marginBottom:14 }}>{draft && launchButton}{runMessage && <div role="alert" style={{ color:"#f87171", fontSize:14 }}>{runMessage}</div>}</div>
               </FactionWarsDraft>}
 
@@ -1519,347 +1566,101 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
                   </div>
                 )}
               </div>}
-        <div style={{ marginBottom:8 }}>
+        <div style={{ marginBottom:8, display:"flex", gap:18 }}>
+          <button onClick={()=>setShowHowToPlay(true)} style={{ fontSize:14, fontWeight:700, textDecoration:"underline", color:"#fbbf24", background:"none", border:"none", cursor:"pointer", padding:0 }}>How to play</button>
           <button onClick={()=>setShowRules(true)} style={{ fontSize:12, textDecoration:"underline", opacity:0.55, background:"none", border:"none", color:"inherit", cursor:"pointer", padding:0 }}>Official Rules</button>
         </div>
             <FWLeaderboardPanel lb={lb} />
           </div>
         )}
 
-        {phase === "battle" && currentPlayerFD && currentDefenderFD && (
-          <div>
-            {/* Territory progress bar */}
-            <div style={{ background:"rgba(0,0,0,0.5)", border:"1px solid rgba(255,255,255,0.08)", borderRadius:14, padding:"12px 16px", marginBottom:14 }}>
-              <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:10 }}>
-                <div style={{ fontSize:13, fontWeight:900, color:"#fbbf24", letterSpacing:"0.05em" }}>⚔️ TERRITORY {currentTerritory+1} / {TERRITORY_COUNT}{playing && <span style={{ color: levelOf(playing).color, marginLeft: 10 }}>{levelOf(playing).name}</span>}</div>
-                <div style={{ display:"flex", gap:12, fontSize:11, alignItems:"center" }}>
-                  <span style={{ color:"#34d399", fontWeight:700 }}>✅ {territoriesWon} won</span>
-                  <span style={{ color:"#f87171", fontWeight:700 }}>💀 {results.length-territoriesWon} lost</span>
-                  <span style={{ color:"#fbbf24", fontWeight:800, background:"rgba(251,191,36,0.12)", border:"1px solid rgba(251,191,36,0.25)", borderRadius:8, padding:"2px 8px" }}>💰 {balance} {currency}</span>
-                </div>
-              </div>
-              <div style={{ display:"flex", gap:8, justifyContent:"center" }}>
-                {defenders.map((def,i)=>(<TerritoryBadge key={i} index={i} result={results[i]} isCurrent={i===currentTerritory} defender={hiddenSpots.includes(i) && i > currentTerritory ? undefined : def} />))}
-              </div>
+        {inFight && currentPlayerFD && currentDefenderFD && (
+          <div className="fwb">
+            <LevelStyles /><style dangerouslySetInnerHTML={{ __html: BATTLE_CSS }} />
+            {/* one slim line: level, the five territories, the score */}
+            <div className="fwb-top">
+              <b style={{ color: playing ? levelOf(playing).color : "#fbbf24" }}>{playing ? levelOf(playing).name : "Campaign"}</b>
+              <div className="fwb-chips">{defenders.map((def, i) => { const r = results[i], secret = hiddenSpots.includes(i) && i > currentTerritory; return (
+                <div key={i} className={`fwb-chip${r ? (r.won ? " won" : " lost") : i === currentTerritory ? " now" : ""}`} title={secret ? "Hidden until the fight" : FACTIONS[def].name}>
+                  {secret ? <q>?</q> : <img src={factionImgPath(def, "symbol")} alt={FACTIONS[def].name} />}{r && <u>{r.won ? "✓" : "✕"}</u>}
+                </div>); })}</div>
+              <span className="fwb-score"><b>{territoriesWon}</b> won, <b>{results.length - territoriesWon}</b> lost</span>
+              <button type="button" onClick={() => setShowHowToPlay(true)}>How to play</button>
             </div>
 
-            {/* HOW TO PLAY — collapsible */}
-            <div style={{ marginBottom:12 }}>
-              <button onClick={()=>setShowHowToPlay(h=>!h)} style={{ display:"flex", alignItems:"center", gap:8, background:"rgba(251,191,36,0.08)", border:"1px solid rgba(251,191,36,0.2)", borderRadius:10, padding:"8px 14px", cursor:"pointer", width:"100%", color:"white" }}>
-                <span style={{ fontSize:14 }}>📖</span>
-                <span style={{ fontWeight:800, fontSize:12, color:"#fbbf24", flex:1, textAlign:"left" }}>How to Play</span>
-                <span style={{ fontSize:11, opacity:0.5 }}>{showHowToPlay ? "▲ hide" : "▼ show"}</span>
-              </button>
-              {showHowToPlay && (
-                <div style={{ background:"rgba(0,0,0,0.5)", border:"1px solid rgba(251,191,36,0.15)", borderRadius:"0 0 10px 10px", padding:"12px 16px", fontSize:12 }}>
-                  <div style={{ display:"grid", gridTemplateColumns:"1fr 1fr", gap:10, marginBottom:10 }}>
-                    <div style={{ background:"rgba(255,255,255,0.04)", borderRadius:8, padding:"8px 10px" }}>
-                      <div style={{ fontWeight:900, color:"#fbbf24", marginBottom:4 }}>⚔️ Goal</div>
-                      <div style={{ opacity:0.75, lineHeight:1.5 }}>Win as many of the 5 territories as possible. Each territory is one fight between your warrior and the defender. Win 3+ to earn rewards. Win all 5 for the Ultra crate.</div>
-                    </div>
-                    <div style={{ background:"rgba(255,255,255,0.04)", borderRadius:8, padding:"8px 10px" }}>
-                      <div style={{ fontWeight:900, color:"#60a5fa", marginBottom:4 }}>🎯 Moves</div>
-                      <div style={{ opacity:0.75, lineHeight:1.5 }}>Pick one of your warrior's 5 moves. Each move has a <b>Power value</b> (1–11). Higher power = more damage. {playing ? "Every repeat of a move makes it weaker. The enemy has already chosen when you pick: read it, and answer with the type that beats it." : "The enemy AI picks its best counter automatically."}</div>
-                    </div>
-                    <div style={{ background:"rgba(255,255,255,0.04)", borderRadius:8, padding:"8px 10px" }}>
-                      <div style={{ fontWeight:900, color:"#34d399", marginBottom:4 }}>📊 Power Bars</div>
-                      <div style={{ opacity:0.75, lineHeight:1.5 }}>Each territory is a <b>HP fight</b> — both you and the defender start at 100 HP. Pick a move each round, both sides deal damage simultaneously. First to <b>0 HP loses the territory</b>. Win 3+ territories to earn rewards.</div>
-                    </div>
-                    <div style={{ background:"rgba(255,255,255,0.04)", borderRadius:8, padding:"8px 10px" }}>
-                      <div style={{ fontWeight:900, color:"#c084fc", marginBottom:4 }}>⚡ Passives</div>
-                      <div style={{ opacity:0.75, lineHeight:1.5 }}>Each faction has a passive bonus — like Ronin getting stronger after a loss, or Samurai hitting harder on Territory 1. Combine factions to stack advantages.</div>
-                    </div>
-                  </div>
-                  <div style={{ display:"flex", gap:8, flexWrap:"wrap" }}>
-                    <div style={{ fontSize:11, background:"rgba(248,113,113,0.12)", border:"1px solid rgba(248,113,113,0.2)", borderRadius:6, padding:"3px 8px", color:"#f87171" }}>🔴 ATTACK — raw damage</div>
-                    <div style={{ fontSize:11, background:"rgba(52,211,153,0.12)", border:"1px solid rgba(52,211,153,0.2)", borderRadius:6, padding:"3px 8px", color:"#34d399" }}>🟢 DEFEND — blocks counters</div>
-                    <div style={{ fontSize:11, background:"rgba(192,132,252,0.12)", border:"1px solid rgba(192,132,252,0.2)", borderRadius:6, padding:"3px 8px", color:"#c084fc" }}>🟣 MAGIC — special effects</div>
-                    <div style={{ fontSize:11, background:"rgba(251,191,36,0.12)", border:"1px solid rgba(251,191,36,0.2)", borderRadius:6, padding:"3px 8px", color:"#fbbf24" }}>🟡 TRICK — dodge or steal</div>
-                  </div>
-                </div>
-              )}
+            <div ref={stageRef} className="fwb-stage">
+              {dmgFloats.filter(f=>f.side==="plunder").map(f=>(<div key={f.id} className="fwb-loot">+{f.dmg} {currency} plunder!</div>))}
+              {readFlash && <div key={readFlash.id} className="fwb-read" style={{ ["--r" as any]: readFlash.good ? "#34d399" : "#f87171" }}><span><b>{readFlash.good ? "Good read!" : "Out-read!"}</b> {readFlash.text}</span></div>}
+              <FactionWarsArena
+                player={{ id: currentPlayerFD.id, name: ownNow ? `#${ownNow.token}` : currentPlayerFD.name, color: currentPlayerFD.color, borderColor: currentPlayerFD.borderColor, anim: player3DAnim, hp: playerHp, label: `${ownNow ? currentPlayerFD.name + ", " : ""}${edge > 0 ? "strong here" : edge < 0 ? "weak here" : "even match"}`, symbolSrc: factionImgPath(currentPlayerFD.id,"symbol"), own: ownNow ? { body: ownNow.body, sword: ownNow.sword } : null }}
+                enemy={{ id: currentDefenderFD.id, name: currentDefenderFD.name, color: currentDefenderFD.color, borderColor: currentDefenderFD.borderColor, anim: enemy3DAnim, hp: enemyHp, label: "holds the territory", symbolSrc: factionImgPath(currentDefenderFD.id,"symbol") }}
+                battleAnim={battleAnim}
+                preload={[...team, ...defenders]}
+                arenaSeed={`${team.join()}|${defenders.join()}|${currentTerritory}`}
+                title={`TERRITORY ${currentTerritory+1} · ${currentDefenderFD.name.toUpperCase()}\u2019S HOLD`}
+                finisherChoice
+                sfx={sfx}
+                hud={{ center: phase === "battle" ? `Round ${currentRound + 1}` : "" }}
+                height="var(--stage)"
+              />
             </div>
 
-            {/* MAIN BATTLE ARENA */}
-            <div ref={stageRef} style={{ position:"relative", borderRadius:18, overflow:"hidden", marginBottom:16, border:"1px solid rgba(255,255,255,0.1)", scrollMarginTop:8 }}>
-
-              {/* Plunder REBEL float — centered over arena */}
-              {dmgFloats.filter(f=>f.side==="plunder").map(f=>(
-                <div key={f.id} style={{ position:"absolute", top:"20%", left:0, right:0, textAlign:"center", zIndex:99, pointerEvents:"none",
-                  fontSize:28, fontWeight:900, color:"#fbbf24", textShadow:"0 0 24px rgba(251,191,36,0.9)" }}>
-                  💰 +{f.dmg} {currency} PLUNDER!
-                </div>
-              ))}
-              {readFlash && <div key={readFlash.id} style={{ position:"absolute", top:"9%", left:0, right:0, textAlign:"center", zIndex:98, pointerEvents:"none" }}>
-                <span style={{ display:"inline-block", padding:"7px 18px", borderRadius:22, background:"rgba(0,0,0,0.78)", border:`2px solid ${readFlash.good ? "#34d399" : "#f87171"}`, color:readFlash.good ? "#34d399" : "#f87171", fontWeight:900, fontSize:18 }}>{readFlash.good ? "Good read! " : "Out-read! "}<span style={{ color:"#fff" }}>{readFlash.text}</span></span>
-              </div>}
-              {/* Animated arena background */}
-              <div style={{ position:"absolute", inset:0, background:`radial-gradient(ellipse at 25% 50%, ${currentPlayerFD.color}22 0%, transparent 60%), radial-gradient(ellipse at 75% 50%, ${currentDefenderFD.color}22 0%, transparent 60%), linear-gradient(180deg, rgba(0,0,0,0.7) 0%, rgba(0,0,0,0.9) 100%)`, transition:"background 0.5s ease" }} />
-              {/* Flash overlay on clash */}
-              {battleAnim==="clash" && <div style={{ position:"absolute", inset:0, background:"rgba(255,200,50,0.12)", zIndex:2, pointerEvents:"none", animation:"none" }} />}
-              {battleAnim==="win" && <div style={{ position:"absolute", inset:0, background:"rgba(52,211,153,0.08)", zIndex:2, pointerEvents:"none" }} />}
-              {battleAnim==="lose" && <div style={{ position:"absolute", inset:0, background:"rgba(239,68,68,0.08)", zIndex:2, pointerEvents:"none" }} />}
-
-              <div style={{ position:"relative", zIndex:1, padding:"12px 12px 14px" }}>
-
-                {/* Characters — shared 3D arena (presentation only; see components/FactionWarsArena.tsx) */}
-                <FactionWarsArena
-                  player={{ id: currentPlayerFD.id, name: currentPlayerFD.name, color: currentPlayerFD.color, borderColor: currentPlayerFD.borderColor, anim: player3DAnim, hp: playerHp, label: `Warrior ${currentFactionIdx+1}/${TEAM_SIZE}`, symbolSrc: factionImgPath(currentPlayerFD.id,"symbol") }}
-                  enemy={{ id: currentDefenderFD.id, name: currentDefenderFD.name, color: currentDefenderFD.color, borderColor: currentDefenderFD.borderColor, anim: enemy3DAnim, hp: enemyHp, label: "Territory Defender", symbolSrc: factionImgPath(currentDefenderFD.id,"symbol") }}
-                  battleAnim={battleAnim}
-                  preload={[...team, ...defenders]}
-                  arenaSeed={`${team.join()}|${defenders.join()}|${currentTerritory}`}
-                  title={`TERRITORY ${currentTerritory+1} · ${currentDefenderFD.name.toUpperCase()}\u2019S HOLD`}
-                  finisherChoice
-                  sfx={sfx}
-                  height="clamp(220px, min(44vw, calc(100vh - 360px)), 420px)"
-                />
-
-                {/* ── HP BARS ── MK Style ───────────────────────── */}
-                <div style={{ marginBottom:14 }}>
-                  {/* Player HP bar */}
-                  <div style={{ display:"flex", alignItems:"center", gap:10, marginBottom:7 }}>
-                    <div style={{ display:"flex", alignItems:"center", gap:6, width:110, flexShrink:0 }}>
-                      <img src={factionImgPath(currentPlayerFD.id,"symbol")} alt="" style={{ width:22, height:22, objectFit:"contain", background:"rgba(0,0,0,0.4)", borderRadius:4, padding:2, flexShrink:0 }} />
-  <span style={{ fontWeight:900, fontSize:11, color:currentPlayerFD.color, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{currentPlayerFD.name.toUpperCase()}</span>
-                      <span style={{ fontSize:9, fontWeight:900, background:"rgba(52,211,153,0.2)", color:"#34d399", borderRadius:4, padding:"1px 5px", flexShrink:0 }}>YOU</span>
-                    </div>
-                    <div style={{ flex:1, height:20, borderRadius:5, background:"rgba(0,0,0,0.6)", border:"1px solid rgba(255,255,255,0.1)", overflow:"hidden", position:"relative" }}>
-                      <div style={{ height:"100%", borderRadius:4,
-                        background: playerHp>50 ? "linear-gradient(90deg,#34d399,#10b981)" : playerHp>25 ? "linear-gradient(90deg,#fbbf24,#f59e0b)" : "linear-gradient(90deg,#f87171,#dc2626)",
-                        width:`${playerHp}%`, transition:"width 0.45s ease",
-                        boxShadow: playerHp>50 ? "0 0 10px rgba(52,211,153,0.6)" : playerHp>25 ? "0 0 10px rgba(251,191,36,0.5)" : "0 0 10px rgba(248,113,113,0.6)"
-                      }} />
-                      {dmgFloats.filter(f=>f.side==="player").map(f=>(
-                        <div key={f.id} style={{ position:"absolute", right:6, top:1, fontSize:13, fontWeight:900, color:"#f87171", pointerEvents:"none" }}>-{f.dmg}</div>
-                      ))}
-                    </div>
-                    <div style={{ minWidth:40, textAlign:"right", fontWeight:900, fontSize:14,
-                      color:playerHp>50?"#34d399":playerHp>25?"#fbbf24":"#f87171" }}>{playerHp}<span style={{fontSize:9,opacity:0.5}}>/100</span></div>
-                  </div>
-                  {/* Enemy HP bar */}
-                  <div style={{ display:"flex", alignItems:"center", gap:10 }}>
-                    <div style={{ display:"flex", alignItems:"center", gap:6, width:110, flexShrink:0 }}>
-                      <img src={factionImgPath(currentDefenderFD.id,"symbol")} alt="" style={{ width:22, height:22, objectFit:"contain", background:"rgba(0,0,0,0.4)", borderRadius:4, padding:2, flexShrink:0 }} />
-  <span style={{ fontWeight:900, fontSize:11, color:currentDefenderFD.color, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>{currentDefenderFD.name.toUpperCase()}</span>
-                      <span style={{ fontSize:9, fontWeight:900, background:"rgba(248,113,113,0.2)", color:"#f87171", borderRadius:4, padding:"1px 5px", flexShrink:0 }}>ENEMY</span>
-                    </div>
-                    <div style={{ flex:1, height:20, borderRadius:5, background:"rgba(0,0,0,0.6)", border:"1px solid rgba(255,255,255,0.1)", overflow:"hidden", position:"relative" }}>
-                      <div style={{ height:"100%", borderRadius:4,
-                        background: enemyHp>50 ? `linear-gradient(90deg,${currentDefenderFD.color},${currentDefenderFD.color}bb)` : enemyHp>25 ? "linear-gradient(90deg,#fbbf24,#f59e0b)" : "linear-gradient(90deg,#f87171,#dc2626)",
-                        width:`${enemyHp}%`, transition:"width 0.45s ease",
-                        boxShadow:`0 0 10px ${currentDefenderFD.color}66`
-                      }} />
-                      {dmgFloats.filter(f=>f.side==="enemy").map(f=>(
-                        <div key={f.id} style={{ position:"absolute", right:6, top:1, fontSize:13, fontWeight:900, color:"#34d399", pointerEvents:"none" }}>-{f.dmg}</div>
-                      ))}
-                    </div>
-                    <div style={{ minWidth:40, textAlign:"right", fontWeight:900, fontSize:14,
-                      color:enemyHp>50?"#34d399":enemyHp>25?"#fbbf24":"#f87171" }}>{enemyHp}<span style={{fontSize:9,opacity:0.5}}>/100</span></div>
-                  </div>
-                </div>
-
-                {/* Move selector */}
-                <div style={{ borderTop:"1px solid rgba(255,255,255,0.08)", paddingTop:10, marginBottom:12 }}>
-                  {playing && <><LevelStyles /><EnemySignal hint={plan?.hint ?? null} defender={currentDefenderFD.id} level={levelOf(playing)} /><div className="fwl" style={{ marginBottom: 8 }}><TypeRing /></div></>}
-                  <div style={{ fontSize:11, fontWeight:800, marginBottom:7, opacity:0.7, letterSpacing:"0.04em" }}>
-                    ⚔️ CHOOSE {currentPlayerFD.name.toUpperCase()}'S MOVE
-                  </div>
-                  <div className="fw-move-grid" style={{ display:"grid", gridTemplateColumns: "repeat(auto-fit, minmax(128px, 1fr))", gap:6 }}>
-                  {currentPlayerFD.moves.map(m=>{
-                    const tc: Record<string,string> = { attack:"#f87171", defend:"#34d399", magic:"#c084fc", trick:"#fbbf24" };
-                    const isSel = selectedMove?.id===m.id; const isArmed = armedMove===m.id;
-                    const timesUsedM = usedMoves[m.id] || 0;
-                    const degradedPow = Math.max(1, m.power - timesUsedM);
-                    const isExhausted = (m.oneTime && oneTimeUsed.includes(m.id)) || (berserkerActive && m.type === "defend");
-                    return (
-                      <button key={m.id} {...movePeek.bind(m, () => tapMove(m, isExhausted))} disabled={busy||isExhausted||movesLocked}
-                        style={{ display:"flex", flexDirection:"column", gap:3, padding:"8px 9px", borderRadius:10, textAlign:"left",
-                          ...noTouchSelect, position:"relative",
-                          border:`2px solid ${isExhausted?"rgba(255,255,255,0.04)":isArmed ? "#fbbf24" : isSel ? currentPlayerFD.borderColor : "rgba(255,255,255,0.08)"}`,
-                          background: isExhausted ? "rgba(0,0,0,0.2)" : isSel ? currentPlayerFD.bgColor : "rgba(255,255,255,0.03)",
-                          cursor: busy||isExhausted?"not-allowed":"pointer", opacity: isExhausted ? 0.4 : 1,
-                          boxShadow: isArmed ? "0 0 18px rgba(251,191,36,0.55)" : isSel ? `0 0 16px ${currentPlayerFD.color}44` : "none",
-                          transform: isSel ? "scale(1.01)" : "scale(1)", transition:"all 0.18s" }}>
-                        {/* Row 1: emoji + name · Row 2: type + power */}
-                        <div style={{ display:"flex", alignItems:"center", gap:5, minWidth:0 }}>
-                          <span style={{ fontSize:15, flexShrink:0 }}>{m.emoji}</span>
-                          <span style={{ fontWeight:900, fontSize:11, lineHeight:1.15, overflow:"hidden", display:"-webkit-box", WebkitLineClamp:2, WebkitBoxOrient:"vertical", flex:1, minWidth:0 }}>{m.label}</span>
-                        </div>
-                        <div style={{ display:"flex", alignItems:"center", gap:5, minWidth:0 }}>
-                          <span style={{ fontSize:8, background:tc[m.type], color:"#000", borderRadius:3, padding:"1px 4px", fontWeight:900, flexShrink:0 }}>{m.type.toUpperCase()}</span>
-                          {(() => { const h = plan?.hint; if (!playing || !h || busy || isExhausted || (h.kind !== "exact" && h.kind !== "likely")) return null; const v = versus(m.type, h.types[0]);
-                            return v ? <span style={{ fontSize:10.5, fontWeight:900, color: v > 0 ? "#34d399" : "#f87171", whiteSpace:"nowrap" }}>{v > 0 ? "▲ Beats" : "▼ Loses"}</span> : null; })()}
-                          <span style={{ flex:1 }} />
-                          <div style={{ display:"flex", flexDirection:"column", alignItems:"flex-end", gap:2, flexShrink:0 }}>
-                            <span style={{ fontSize:11, fontWeight:900, color: isExhausted?"#666": isSel ? currentPlayerFD.color : "rgba(255,255,255,0.7)", lineHeight:1 }}>
-                              {isExhausted ? "✗" : <>{degradedPow}<span style={{fontSize:8,opacity:0.45}}>/{m.power}</span>{timesUsedM > 0 && <span style={{fontSize:8,color:"#f87171"}}>↓</span>}</>}
-                            </span>
-                            <div style={{ width:28, height:3, borderRadius:2, background:"rgba(255,255,255,0.1)", overflow:"hidden" }}>
-                              <div style={{ height:"100%", borderRadius:2, background:tc[m.type], width:`${Math.round(degradedPow/m.power*100)}%`, transition:"width 0.3s" }} />
-                            </div>
-                          </div>
-                        </div>
-                        {isArmed && <span style={{ position:"absolute", inset:0, display:"flex", alignItems:"center", justifyContent:"center", borderRadius:8, background:"rgba(0,0,0,0.62)", color:"#fbbf24", fontWeight:900, fontSize:12, letterSpacing:"0.06em", pointerEvents:"none" }}>TAP AGAIN TO USE</span>}
-                        {/* Badges */}
-                        {(m.oneTime || isExhausted) && (
-                          <div style={{ display:"flex", gap:3 }}>
-                            {m.oneTime && !isExhausted && <span style={{ fontSize:8, background:"rgba(251,191,36,0.2)", color:"#fbbf24", borderRadius:3, padding:"1px 4px", fontWeight:900, border:"1px solid rgba(251,191,36,0.3)" }}>1× ONLY</span>}
-                            {isExhausted && !berserkerActive && <span style={{ fontSize:8, background:"rgba(255,255,255,0.1)", color:"#666", borderRadius:3, padding:"1px 4px", fontWeight:900 }}>USED</span>}
-                            {isExhausted && berserkerActive && m.type==="defend" && <span style={{ fontSize:8, background:"rgba(251,100,36,0.25)", color:"#f87171", borderRadius:3, padding:"1px 4px", fontWeight:900 }}>🔥BERSERK</span>}
-                          </div>
-                        )}
-                      </button>
-                    );
-                  })}
-                  </div>
-
-                  <div style={{ display:"flex", gap:8, marginTop:8, alignItems:"center", flexWrap:"wrap" }}>
-                  {(() => { const shown = (armedMove ? currentPlayerFD.moves.find(x => x.id === armedMove) : null) || movePeek.peek;
-                    return <div style={{ flex:"1 1 240px", minWidth:0, fontSize:12, lineHeight:1.35, opacity: shown ? 0.85 : 0.55 }}>
-                      {busy ? <b>⚔️ Fighting…</b> : shown ? <><b>{shown.emoji} {shown.label}:</b> {shown.id === "plunder" ? `+${fwPlunderBonus} REBEL if win` : shown.desc}{armedMove === shown.id ? <b style={{ color:"#fbbf24" }}> · tap again to use</b> : null}</>
-                        : "Tap a move to strike. Hover it (or press and hold on a phone) to read what it does."}
-                    </div>; })()}
-                {/* Healing Potion button */}
-                {(() => {
-                  const healCost = Number(cfg?.factionWarsHealCost ?? 25);
-                  const healAmt  = Number(cfg?.factionWarsHealAmt  ?? 30);
+            {phase === "battle" && <div className="fwb-play">
+              {playing && <EnemySignal hint={plan?.hint ?? null} defender={currentDefenderFD.id} level={levelOf(playing)} />}
+              <div className="fw-move-grid" style={{ ["--n" as any]: currentPlayerFD.moves.length }}>
+                {currentPlayerFD.moves.map(m=>{
+                  const look = TYPE_LOOK[m.type], isArmed = armedMove===m.id, isSel = selectedMove?.id===m.id, left = Math.max(1, m.power - (usedMoves[m.id] || 0));
+                  const isExhausted = (m.oneTime && oneTimeUsed.includes(m.id)) || (berserkerActive && m.type === "defend");
+                  const h = plan?.hint, v = playing && h && !busy && !isExhausted && (h.kind === "exact" || h.kind === "likely") ? versus(m.type, h.types[0]) : 0;
                   return (
-                    <div style={{ display:"flex", flex:"0 1 auto", marginLeft:"auto" }}>
-                      <button
-                        onClick={async()=>{
-                          const maxHeals = Number(cfg?.factionWarsHealMax??2);
-                          if (healBusy||busy||playerHp>=MAX_HP||healUsed>=maxHeals) return;
-                          if (balance < healCost) return;
-                          setHealBusy(true);
-                          try {
-                            if (solo.session && !solo.session.abandoned) applySolo(await solo.act({ kind: "HEAL" }, healCost));
-                            else { await spend(healCost,"faction-wars-heal"); const newHp=Math.min(MAX_HP,playerHp+healAmt); setPlayerHp(newHp); setHealUsed(n=>n+1); }
-                            await refresh();
-                          } catch (error) { setRunMessage((error as Error).message); }
-                          setHealBusy(false);
-                        }}
-                        disabled={healBusy||busy||!!solo.session&&(solo.busy||solo.uncertain)||playerHp>=MAX_HP||balance<Number(cfg?.factionWarsHealCost??25)||healUsed>=Number(cfg?.factionWarsHealMax??2)}
-                        title={`Spend ${healCost} REBEL to restore ${healAmt} HP`}
-                        style={{ display:"flex", alignItems:"center", gap:6, padding:"6px 12px", height:"100%", borderRadius:12, border:"1px solid rgba(52,211,153,0.3)", background:"rgba(52,211,153,0.1)", color:"#34d399", fontSize:11, fontWeight:800, cursor:healBusy||busy||playerHp>=MAX_HP||balance<Number(cfg?.factionWarsHealCost??25)?"not-allowed":"pointer", opacity:healBusy||busy||playerHp>=MAX_HP||balance<Number(cfg?.factionWarsHealCost??25)?0.4:1 }}>
-                        🧪 <span style={{ whiteSpace:"nowrap" }}>Heal +{healAmt} HP</span>
-                        <span style={{opacity:0.6,fontSize:10}}>(-{healCost} {currency})</span>
-                        <span style={{opacity:0.5,fontSize:9,marginLeft:4}}>({Math.max(0,Number(cfg?.factionWarsHealMax??2)-healUsed)} left)</span>
-                      </button>
-                    </div>
+                    <button key={m.id} {...movePeek.bind(m, () => tapMove(m, isExhausted))} disabled={busy||isExhausted||movesLocked} className={`fwb-move${isArmed ? " armed" : isSel ? " sel" : ""}`} style={{ ...noTouchSelect, ["--t" as any]: look.color }}>
+                      <strong><i>{m.emoji}</i>{m.label}</strong>
+                      <span><em>{look.name}</em>{v ? <u className={v > 0 ? "up" : "down"}>{v > 0 ? "▲ Beats" : "▼ Loses"}</u> : null}<b title="Power">{left}{left < m.power && <small>/{m.power}</small>}</b></span>
+                      {(m.oneTime || isExhausted) && <small>{isExhausted ? (berserkerActive && m.type === "defend" ? "Locked by Berserker Rage" : "Used") : "Once per campaign"}</small>}
+                      {isArmed && <div>Tap again</div>}
+                    </button>
                   );
-                })()}
-
-                  </div>
-                </div>
-                {/* Active buff indicators */}
-                {(powerBuffRounds > 0 || comboBonus > 0 || commandActive || meditationStacks > 0) && (
-                  <div style={{ display:"flex", gap:6, flexWrap:"wrap", marginBottom:8, justifyContent:"center" }}>
-                    {powerBuffRounds > 0 && <div style={{ fontSize:10, fontWeight:800, background:"rgba(52,211,153,0.15)", border:"1px solid rgba(52,211,153,0.3)", color:"#34d399", borderRadius:20, padding:"2px 8px" }}>⚡ +{powerBuffAmt} dmg ({powerBuffRounds})</div>}
-                    {comboBonus > 0 && <div style={{ fontSize:10, fontWeight:800, background:"rgba(192,132,252,0.15)", border:"1px solid rgba(192,132,252,0.3)", color:"#c084fc", borderRadius:20, padding:"2px 8px" }}>🔗 Combo +{comboBonus}</div>}
-                    {commandActive && <div style={{ fontSize:10, fontWeight:800, background:"rgba(251,191,36,0.15)", border:"1px solid rgba(251,191,36,0.3)", color:"#fbbf24", borderRadius:20, padding:"2px 8px" }}>👑 Command +8 READY</div>}
-                    {meditationStacks > 0 && <div style={{ fontSize:10, fontWeight:800, background:"rgba(99,102,241,0.15)", border:"1px solid rgba(99,102,241,0.3)", color:"#818cf8", borderRadius:20, padding:"2px 8px" }}>🧘 Focus ×{meditationStacks}</div>}
-                  </div>
-                )}
-
-                {/* Round counter */}
-                <div style={{ textAlign:"center", marginBottom:14 }}>
-                  <span style={{ fontSize:11, fontWeight:900, color:"#fbbf24", letterSpacing:"0.12em", opacity:0.9 }}>
-                    ⚔️ ROUND {currentRound + 1}
-                  </span>
-                  <span style={{ fontSize:10, opacity:0.4, marginLeft:8 }}>— first to 0 HP loses the territory</span>
-                </div>
-
-                {/* Round log */}
-                {roundLog.length > 0 && (
-                  <div style={{ background:"rgba(0,0,0,0.45)", borderRadius:10, padding:"8px 12px", marginBottom:12, maxHeight:96, overflowY:"auto" }}>
-                    <div style={{ fontSize:9, opacity:0.35, marginBottom:5, letterSpacing:"0.06em", fontWeight:700 }}>ROUND HISTORY</div>
-                    {roundLog.slice(0,2).map((r,i)=>(
-                      <div key={i} style={{ display:"flex", gap:10, fontSize:10, marginBottom:4, opacity:i===0?1:0.5, alignItems:"center" }}>
-                        <span style={{ color:"#34d399", fontWeight:700, minWidth:70, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>⚔️ {r.playerMove}</span>
-                        <span style={{ color:"#f87171", fontWeight:800 }}>-{r.enemyDmg} to you</span>
-                        <span style={{ opacity:0.3 }}>|</span>
-                        <span style={{ color:"#f87171", fontWeight:700, minWidth:70, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap" }}>🛡️ {r.enemyMove}</span>
-                        <span style={{ color:"#34d399", fontWeight:800 }}>-{r.playerDmg} to enemy</span>
-                        {r.effect && <span style={{ marginLeft:4, color:"#fbbf24", fontWeight:900, fontSize:10, background:"rgba(251,191,36,0.18)", border:"1px solid rgba(251,191,36,0.35)", borderRadius:4, padding:"1px 6px", flexShrink:0 }}>{r.effect}</span>}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {/* Faction matchup intel strip */}
-                <div style={{ display:"flex", gap:8, justifyContent:"center", marginBottom:16, flexWrap:"wrap" }}>
-                  {currentPlayerFD.strongVs.includes(currentDefenderFD.id as FactionId) && (
-                    <div style={{ fontSize:10, fontWeight:700, color:"#34d399", background:"rgba(52,211,153,0.1)", border:"1px solid rgba(52,211,153,0.25)", borderRadius:20, padding:"3px 10px" }}>
-                      ✅ {currentPlayerFD.name} has advantage
-                    </div>
-                  )}
-                  {currentPlayerFD.weakTo.includes(currentDefenderFD.id as FactionId) && (
-                    <div style={{ fontSize:10, fontWeight:700, color:"#f87171", background:"rgba(248,113,113,0.1)", border:"1px solid rgba(248,113,113,0.25)", borderRadius:20, padding:"3px 10px" }}>
-                      ⚠️ {currentDefenderFD.name} has advantage
-                    </div>
-                  )}
-                  {team[currentFactionIdx]==="bushi" && (
-                    <div style={{ fontSize:10, fontWeight:700, color:"#818cf8", background:"rgba(129,140,248,0.1)", border:"1px solid rgba(129,140,248,0.25)", borderRadius:20, padding:"3px 10px" }}>
-                      🧠 Bushi Intel: weak to {currentDefenderFD.weakTo.map(f=>FACTIONS[f]?.name).join(", ")}
-                    </div>
-                  )}
-                </div>
-
+                })}
               </div>
-            </div>
+              <div className="fwb-foot">
+                {(() => { const shown = (armedMove ? currentPlayerFD.moves.find(x => x.id === armedMove) : null) || movePeek.peek;
+                  return <p>{busy ? "Fighting…" : shown ? <><b>{shown.label}:</b> {shown.id === "plunder" ? `+${fwPlunderBonus} REBEL if you win` : shown.desc}</> : "Tap a move to strike. Point at it (or hold it on a phone) to read what it does."}</p>; })()}
+                {powerBuffRounds > 0 && powerBuffAmt > 0 && <span>+{powerBuffAmt} damage, {powerBuffRounds > 20 ? "whole fight" : `${powerBuffRounds} rounds`}</span>}
+                {comboBonus > 0 && <span>Bond +{comboBonus}</span>}
+                {commandActive && <span>Command +8 ready</span>}
+                {(() => {
+                  const cost = Number(cfg?.factionWarsHealCost ?? 25), amount = Number(cfg?.factionWarsHealAmt ?? 30), max = Number(cfg?.factionWarsHealMax ?? 2), alone = !!playing && !canHeal(currentPlayerFD.id);
+                  const off = alone || healBusy || busy || !!solo.session && (solo.busy || solo.uncertain) || playerHp >= MAX_HP || balance < cost || healUsed >= max;
+                  return <button type="button" className="fwb-heal" disabled={off} title={alone ? RONIN_CATCH : `Spend ${cost} ${currency} for +${amount} health`} onClick={async()=>{
+                    if (off) return; setHealBusy(true);
+                    try {
+                      if (solo.session && !solo.session.abandoned) applySolo(await solo.act({ kind: "HEAL" }, cost));
+                      else { const paid: any = await spend(cost,"faction-wars-heal"); if (!paid?.ok) throw Error(paid?.error || "The heal could not be paid."); setPlayerHp(Math.min(MAX_HP,playerHp+amount)); setHealUsed(n=>n+1); }
+                      await refresh();
+                    } catch (error) { setRunMessage((error as Error).message); }
+                    setHealBusy(false);
+                  }}>{alone ? "Ronin fights alone, no healing" : <>Heal +{amount} <small>{cost} {currency}, {Math.max(0, max - healUsed)} left</small></>}</button>;
+                })()}
+              </div>
+              {runMessage && <div role="alert" style={{ color:"#f87171", fontSize:14, textAlign:"center" }}>{runMessage}</div>}
+              {roundLog.length > 0 && <div className="fwb-log">{roundLog.slice(0,2).map((r,i)=>(<div key={i} style={{ opacity:i?0.55:1 }}><b>{r.playerMove}</b> hit for {r.playerDmg}, <b>{r.enemyMove}</b> hit you for {r.enemyDmg}{r.effect && <span> {r.effect}</span>}</div>))}</div>}
+            </div>}
+
+            {phase === "territory_result" && results.length > 0 && (() => {
+              const last = results[results.length-1], end = currentTerritory + 1 >= TERRITORY_COUNT;
+              return (
+                <div className={`fwb-result${last.won ? " won" : ""}`}>
+                  <div>
+                    <h2>{last.won ? `Territory ${last.territory+1} captured` : `Territory ${last.territory+1} lost`}</h2>
+                    <p>{FACTIONS[last.playerFaction].name} {last.playerHpFinal} health, {FACTIONS[last.defender].name} {last.enemyHpFinal}, {last.rounds.length} round{last.rounds.length === 1 ? "" : "s"}</p>
+                    {playing && !last.won && <div className="fwb-why"><b>Why you lost</b>{whyLost({ faction: last.playerFaction, defender: last.defender, rounds: last.rounds, healsLeft: canHeal(last.playerFaction) ? Math.max(0, Number(cfg?.factionWarsHealMax ?? 2) - healUsed) : 0, level: levelOf(playing) }).map((t, i) => <div key={i}>{t}</div>)}</div>}
+                  </div>
+                  <button type="button" className="fwl-go" onClick={nextTerritory} disabled={busy || !!solo.session && (solo.busy || solo.uncertain)}>{end ? "See the final result" : `Next: ${hiddenSpots.includes(currentTerritory + 1) ? "a hidden fighter" : FACTIONS[defenders[currentTerritory + 1]].name}`}</button>
+                </div>
+              );
+            })()}
           </div>
         )}
-
-        {phase === "territory_result" && results.length > 0 && (() => {
-          const last = results[results.length-1];
-          const df = FACTIONS[last.defender];
-          return (
-            <div style={{ background:"rgba(0,0,0,0.5)", border:`2px solid ${last.won?"#34d399":"#f87171"}`, borderRadius:16, padding:24, marginBottom:18, textAlign:"center" }}>
-              <div style={{ fontSize:48, marginBottom:10 }}>{last.won?"✅":"💀"}</div>
-              <div style={{ fontSize:22, fontWeight:900, color:last.won?"#34d399":"#f87171", marginBottom:8 }}>{last.won?`Territory ${last.territory+1} Captured!`:`Territory ${last.territory+1} Lost`}</div>
-              {/* HP final display */}
-              <div style={{ display:"flex", justifyContent:"center", gap:24, marginBottom:14 }}>
-                <div style={{ textAlign:"center" }}>
-                  <img src={factionImgPath(FACTIONS[last.playerFaction].id,"symbol")} alt="" style={{ width:32, height:32, objectFit:"contain", background:"rgba(0,0,0,0.4)", borderRadius:6, padding:3, marginBottom:4 }} />
-                  <div style={{ fontSize:11, opacity:0.5, marginBottom:2 }}>{FACTIONS[last.playerFaction].name}</div>
-                  <div style={{ fontSize:16, fontWeight:900, color: last.playerHpFinal>0?"#34d399":"#f87171" }}>{last.playerHpFinal} HP</div>
-                </div>
-                <div style={{ alignSelf:"center", fontSize:20, opacity:0.5 }}>VS</div>
-                <div style={{ textAlign:"center" }}>
-                  <img src={factionImgPath(df.id,"symbol")} alt="" style={{ width:32, height:32, objectFit:"contain", background:"rgba(0,0,0,0.4)", borderRadius:6, padding:3, marginBottom:4 }} />
-                  <div style={{ fontSize:11, opacity:0.5, marginBottom:2 }}>{df.name}</div>
-                  <div style={{ fontSize:16, fontWeight:900, color: last.enemyHpFinal>0?"#34d399":"#f87171" }}>{last.enemyHpFinal} HP</div>
-                </div>
-              </div>
-              {playing && !last.won && <div style={{ textAlign:"left", maxWidth:520, margin:"0 auto 14px", background:"rgba(248,113,113,0.1)", border:"1px solid rgba(248,113,113,0.35)", borderRadius:12, padding:"10px 14px" }}>
-                <div style={{ fontWeight:900, fontSize:14, marginBottom:4 }}>Why you lost</div>
-                {whyLost({ faction: last.playerFaction, defender: last.defender, rounds: last.rounds, healsLeft: Math.max(0, Number(cfg?.factionWarsHealMax ?? 2) - healUsed), level: levelOf(playing) }).map((t, i) => <div key={i} style={{ fontSize:14, lineHeight:1.45, opacity:0.9 }}>{t}</div>)}
-              </div>}
-              {/* Round recap - last 3 rounds */}
-              {last.rounds && last.rounds.length > 0 && (
-                <div style={{ background:"rgba(0,0,0,0.3)", borderRadius:10, padding:"8px 12px", marginBottom:14, maxHeight:90, overflowY:"auto" }}>
-                  <div style={{ fontSize:9, opacity:0.4, marginBottom:5, letterSpacing:"0.06em" }}>FIGHT RECAP — {last.rounds.length} rounds</div>
-                  {last.rounds.slice(-3).reverse().map((r,i)=>(
-                    <div key={i} style={{ display:"flex", gap:8, fontSize:10, marginBottom:3, opacity:i===0?1:0.6 }}>
-                      <span style={{ opacity:0.4 }}>R{r.round}</span>
-                      <span style={{ color:"#34d399" }}>⚔️ {r.playerMove.label} <b>-{r.playerDmg}</b></span>
-                      <span style={{ opacity:0.3 }}>|</span>
-                      <span style={{ color:"#f87171" }}>🛡️ {r.enemyMove.label} <b>-{r.enemyDmg}</b></span>
-                    </div>
-                  ))}
-                </div>
-              )}
-              <div style={{ display:"flex", gap:10, justifyContent:"center", marginBottom:20 }}>
-                {defenders.map((def,i)=>(<TerritoryBadge key={i} index={i} result={results[i]} isCurrent={false} defender={hiddenSpots.includes(i) && !results[i] ? undefined : def} />))}
-              </div>
-              <button onClick={nextTerritory} disabled={busy || !!solo.session && (solo.busy || solo.uncertain)}
-                style={{ padding:"12px 28px", borderRadius:12, border:"none", cursor:"pointer", background:currentTerritory+1<TERRITORY_COUNT?"linear-gradient(135deg,#fbbf24,#f59e0b)":"linear-gradient(135deg,#34d399,#059669)", color:"#000", fontWeight:900, fontSize:15 }}>
-                {currentTerritory+1<TERRITORY_COUNT?`⚔️ Next Territory (${currentTerritory+2}/${TERRITORY_COUNT})`:"🏁 See Final Results"}
-              </button>
-            </div>
-          );
-        })()}
 
         {phase === "final_result" && (
           <div>

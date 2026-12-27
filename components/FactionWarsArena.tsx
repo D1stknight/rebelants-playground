@@ -10,7 +10,7 @@
 // `window.__fwArenaFinish()` resolves once the finishing move is over, so the game can wait for it before moving on.
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { uniKit, hasChampion, championUrl } from "./fight/mocap";
+import { uniKit, hasChampion, championUrl, forgeSword } from "./fight/mocap";
 import { useGLTF, PerformanceMonitor } from "@react-three/drei";
 import { EffectComposer, Bloom, ChromaticAberration, SMAA, ToneMapping, Vignette } from "@react-three/postprocessing";
 import { BlendFunction, ToneMappingMode, type ChromaticAberrationEffect } from "postprocessing";
@@ -33,6 +33,8 @@ export type ArenaFighter = {
   hp: number;            // 0..100
   label: string;         // "Warrior 2/5" / "Territory Defender"
   symbolSrc: string;     // faction symbol image
+  /** a Rebel its owner forged in Universe: his own body and the sword he was given there */
+  own?: { body: string; sword: string } | null;
 };
 
 export type FactionWarsArenaProps = {
@@ -54,6 +56,8 @@ export type FactionWarsArenaProps = {
   arena?: string;
   /** Let the player pick the finishing move when they win (solo). Otherwise it's picked automatically. */
   finisherChoice?: boolean;
+  /** fighting-game bars over the picture (names, health); `center` goes between them */
+  hud?: { center: string };
   /** optional game sound hooks (useFWAudio().sfx) for the finishing moves */
   sfx?: Partial<Record<"clash" | "hitLight" | "hitHeavy" | "imperial" | "ultra" | "berserker", () => void>>;
 };
@@ -72,6 +76,7 @@ const SUPPORTED = ["ashigaru", "buke", "bushi", "kenshi", "ronin", "samurai", "s
 const modelPath = (f: string) => hasChampion(f) ? championUrl(f) : `/faction-wars/characters/${SUPPORTED.includes(f) ? f : "samurai"}/${SUPPORTED.includes(f) ? f : "samurai"}.glb`;
 // a faction whose Universe fighter is not forged yet has no sword of its own; any small file keeps the hook order
 export function preloadFaction(f: string) { useGLTF.preload(modelPath(f)); }
+export function preloadOwn(o: { body: string; sword: string }) { useGLTF.preload(o.body); useGLTF.preload(forgeSword(o.sword)); }
 
 // ── palette from a faction colour ─────────────────────────────────────────────
 function mix(a: string, b: string, t: number) { return "#" + new Color(a).lerp(new Color(b), t).getHexString(); }
@@ -228,20 +233,33 @@ function ArenaPost({ dir, stage, on }: { dir: React.MutableRefObject<Director>; 
 }
 
 
+type Enter = (g: any, sword?: any) => void;
+function Body({ url, enter }: { url: string; enter: Enter }) { const g = useGLTF(url) as any; useEffect(() => { enter(g); }, [g.scene, enter]); return null; }
+/** a forged body knows fewer moves than a champion: the missing ones are his faction champion's (same skeleton) */
+function OwnBody({ url, sword, champion, enter }: { url: string; sword: string; champion: string; enter: Enter }) {
+  const g = useGLTF(url) as any, w = useGLTF(sword) as any, c = useGLTF(champion) as any;
+  const full = useMemo(() => { const has = new Set(g.animations.map((a: any) => a.name)); return { scene: g.scene, animations: [...g.animations, ...c.animations.filter((a: any) => !has.has(a.name))] }; }, [g, c]);
+  useEffect(() => { enter(full, w); }, [full, w.scene, enter]); return null;
+}
+/** if a player's own Rebel cannot be loaded, the faction's champion fights for him */
+class Substitute extends React.Component<{ instead: React.ReactNode; children: React.ReactNode }, { failed: boolean }> { state = { failed: false }; static getDerivedStateFromError() { return { failed: true }; } render() { return this.state.failed ? this.props.instead : this.props.children; } }
+function FighterModel({ stage, side, f }: { stage: FightStage; side: Side; f: ArenaFighter }) {
+  const { id, color } = f;
+  const enter = useCallback<Enter>((g, sword) => {
+    if (hasChampion(id)) { const { model, kit } = uniKit(g, id, cloneSkinned, sword); stage.setFighter(side, model, id, color, 0.78, kit); }
+    else { const m = cloneSkinned(g.scene); m.scale.setScalar(0.011); stage.setFighter(side, m, id, color); }
+  }, [stage, side, id, color]);
+  const cast = <Body key={id} url={modelPath(id)} enter={enter} />;
+  return f.own ? <Substitute key={f.own.body} instead={cast}><OwnBody url={f.own.body} sword={forgeSword(f.own.sword)} champion={modelPath(id)} enter={enter} /></Substitute> : cast;
+}
 /** loads both fighters' models into the fight engine and ticks it */
 function Fighters({ stage, player, enemy }: { stage: FightStage; player: ArenaFighter; enemy: ArenaFighter }) {
-  const gp = useGLTF(modelPath(player.id)) as any;
-  const ge = useGLTF(modelPath(enemy.id)) as any;
-  const enter = (side: Side, f: ArenaFighter, g: any) => {
-    if (hasChampion(f.id)) { const { model, kit } = uniKit(g, f.id, cloneSkinned); stage.setFighter(side, model, f.id, f.color, 0.78, kit); }
-    else { const m = cloneSkinned(g.scene); m.scale.setScalar(0.011); stage.setFighter(side, m, f.id, f.color); }
-  };
-  useEffect(() => { enter("player", player, gp); // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [gp.scene, player.id, stage]);
-  useEffect(() => { enter("enemy", enemy, ge); // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [ge.scene, enemy.id, stage]);
   useFrame((_, dt) => stage.update(dt));
-  return <primitive object={stage.group} />;
+  return <>
+    <Suspense fallback={null}><FighterModel stage={stage} side="player" f={player} /></Suspense>
+    <Suspense fallback={null}><FighterModel stage={stage} side="enemy" f={enemy} /></Suspense>
+    <primitive object={stage.group} />
+  </>;
 }
 
 // ── anim plumbing: prop path + legacy globals → (anim, animKey) ───────────────
@@ -263,13 +281,17 @@ function useAnimChannel(propAnim: FWAnim) {
 type Float = { id: number; side: Side; text: string; color: string; big: boolean };
 type Choice = { side: Side; options: Finisher[]; until: number };
 
-export default function FactionWarsArena({ player, enemy, battleAnim, registerGlobals = true, height = "clamp(250px, 44vw, 380px)", preload, title, finisherChoice = false, sfx, arenaSeed = "", arenaShared = false, arena }: FactionWarsArenaProps) {
+export default function FactionWarsArena({ player, enemy, battleAnim, registerGlobals = true, height = "clamp(250px, 44vw, 380px)", preload, title, finisherChoice = false, sfx, arenaSeed = "", arenaShared = false, arena, hud }: FactionWarsArenaProps) {
   const p = useAnimChannel(player.anim);
   const e = useAnimChannel(enemy.anim);
   const dir = useRef<Director>(newDirector());
   const stage = useMemo(() => new FightStage(), []);
   // glow + film look; turned off for good if the device starts dropping frames
   const [fxOn, setFxOn] = useState(true);
+  // sharpness follows the size of the picture, and steps down before the glow is given up
+  const box = useRef<HTMLDivElement>(null), [area, setArea] = useState(500000), [step, setStep] = useState(0);
+  useEffect(() => { const el = box.current; if (!el || typeof ResizeObserver === "undefined") return; const o = new ResizeObserver(() => setArea(Math.max(1, el.clientWidth * el.clientHeight))); o.observe(el); return () => o.disconnect(); }, []);
+  const dpr = Math.max(0.8, Math.min(typeof window === "undefined" ? 1 : window.devicePixelRatio || 1, [1.5, 1.2, 1, 1][step], Math.sqrt(2.1e6 / area)));
   const [floats, setFloats] = useState<Float[]>([]);
   const [banner, setBanner] = useState<string | null>(null);
   const [whiteFlash, setWhiteFlash] = useState<{ n: number; color: string; a: number }>({ n: 0, color: "#fff", a: 0.75 });
@@ -443,14 +465,24 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
       </div>
     </div>
   );
+  // health like in a fighting game: across the top of the picture, emptying towards the middle's opposite end
+  const bar = (f: ArenaFighter, side: "left" | "right") => (
+    <div className={`fwa-bar ${side}`}>
+      <img src={f.symbolSrc} alt="" />
+      <div className="fwa-in">
+        <div className="fwa-n"><b>{f.name}</b><span>{f.label}</span><em>{Math.max(0, Math.round(f.hp))}</em></div>
+        <div className="fwa-t"><i style={{ width: `${Math.max(0, f.hp)}%`, background: f.hp > 50 ? "linear-gradient(180deg,#6ff0b4,#10b981)" : f.hp > 25 ? "linear-gradient(180deg,#ffdf7a,#f59e0b)" : "linear-gradient(180deg,#ff9a8a,#dc2626)" }} /></div>
+      </div>
+    </div>
+  );
   const left = choice ? Math.max(0, choice.until - performance.now()) : 0;
 
   return (
-    <div style={{ position: "relative", width: "100%", height, borderRadius: 14, overflow: "hidden", marginBottom: 14, border: "1px solid rgba(255,255,255,0.08)",
+    <div ref={box} style={{ position: "relative", width: "100%", height, borderRadius: 14, overflow: "hidden", marginBottom: 14, border: "1px solid rgba(255,255,255,0.08)",
       background: `radial-gradient(ellipse at 50% 15%, ${pal.skyTop} 0%, ${pal.skyBottom} 60%, #000 100%)` }}>
       <div style={{ position: "absolute", inset: 0, background: `radial-gradient(ellipse at 22% 55%, ${player.color}33 0%, transparent 55%), radial-gradient(ellipse at 78% 55%, ${enemy.color}33 0%, transparent 55%)`, transition: "background .5s" }} />
-      <Canvas dpr={[1, 1.5]} shadows gl={{ alpha: false, antialias: true, powerPreference: "high-performance" }} camera={{ position: [0, CAM_BASE.y, CAM_BASE.z], fov: CAM_BASE.fov, near: 0.1, far: 60 }} style={{ position: "absolute", inset: 0 }}>
-        <PerformanceMonitor onDecline={() => setFxOn(false)} flipflops={1} />
+      <Canvas dpr={dpr} shadows gl={{ alpha: false, antialias: true, powerPreference: "high-performance" }} camera={{ position: [0, CAM_BASE.y, CAM_BASE.z], fov: CAM_BASE.fov, near: 0.1, far: 60 }} style={{ position: "absolute", inset: 0 }}>
+        <PerformanceMonitor onDecline={() => setStep((n) => { if (n >= 2) setFxOn(false); return Math.min(3, n + 1); })} />
         <ArenaPlace stage={stage} low={low} home={place} />
         <Suspense fallback={null}><Guardians home={place} low={low} /></Suspense>
         <Atmosphere fog={pal.fog} dir={dir} deep />
@@ -476,16 +508,15 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
       {(["top", "bottom"] as const).map((s) => <div key={s} style={{ position: "absolute", left: 0, right: 0, [s]: 0, height: bars ? "8%" : 0, background: "#000", transition: "height .35s ease", pointerEvents: "none", zIndex: 1 }} />)}
 
       {/* overlays */}
-      {nameTag(player, "left", playerLost)}
-      {nameTag(enemy, "right", enemyLost)}
-      <div style={{ position: "absolute", top: 8, left: "50%", transform: "translateX(-50%)", textAlign: "center", pointerEvents: "none" }}>
+      {hud ? <div className="fwa-hud" style={{ opacity: bars ? 0 : 1 }}>{bar(player, "left")}<div className="fwa-mid"><b>{hud.center}</b></div>{bar(enemy, "right")}</div> : <>{nameTag(player, "left", playerLost)}{nameTag(enemy, "right", enemyLost)}</>}
+      {!hud && <div style={{ position: "absolute", top: 8, left: "50%", transform: "translateX(-50%)", textAlign: "center", pointerEvents: "none" }}>
         <div style={{ fontSize: clash ? 40 : 24, fontWeight: 900, transition: "all .2s", lineHeight: 1,
           textShadow: clash ? "0 0 30px #fbbf24" : battleAnim === "win" ? "0 0 20px #34d399" : battleAnim === "lose" ? "0 0 20px #f87171" : "0 0 10px rgba(0,0,0,0.8)",
           transform: clash ? "scale(1.3)" : "scale(1)" }}>
           {clash ? "💥" : battleAnim === "win" ? "✅" : battleAnim === "lose" ? "💀" : "⚔️"}
         </div>
         <div style={{ fontSize: 9, fontWeight: 900, opacity: 0.35, letterSpacing: "0.12em", marginTop: 2 }}>VS</div>
-      </div>
+      </div>}
       {banner && (
         <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", animation: "fwBanner 1.7s ease-out both" }}>
           <div style={{ fontWeight: 900, fontSize: "clamp(16px, 3.2vw, 30px)", letterSpacing: "0.3em", color: "#fff", textShadow: `0 0 30px ${enemy.color}, 0 2px 8px rgba(0,0,0,0.9)`, padding: "10px 22px", borderTop: `1px solid ${enemy.color}88`, borderBottom: `1px solid ${enemy.color}88`, background: "rgba(0,0,0,0.35)" }}>{banner}</div>
@@ -523,6 +554,13 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
       {whiteFlash.n > 0 && <div key={whiteFlash.n} style={{ position: "absolute", inset: 0, pointerEvents: "none", background: whiteFlash.color, opacity: 0, animation: "fwWhite .32s ease-out both", ["--fwA" as any]: whiteFlash.a }} />}
       <div style={{ position: "absolute", inset: 0, pointerEvents: "none", background: "radial-gradient(ellipse at 50% 50%, transparent 55%, rgba(0,0,0,0.5) 100%)" }} />
       <style>{`
+        .fwa-hud{transition:opacity .3s;z-index:3;position:absolute;top:0;left:0;right:0;padding:10px 12px 26px;display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:12px;align-items:start;pointer-events:none;background:linear-gradient(rgba(4,5,9,.72),transparent)}
+        .fwa-bar{display:flex;gap:10px;align-items:center;min-width:0}.fwa-bar.right{flex-direction:row-reverse}.fwa-bar img{width:44px;height:44px;border-radius:10px;background:#efe9dc;object-fit:contain;padding:3px;flex-shrink:0}
+        .fwa-in{flex:1;min-width:0}.fwa-n{display:flex;align-items:baseline;gap:8px;color:#fff;text-shadow:0 1px 5px #000;margin-bottom:4px}.right .fwa-n{flex-direction:row-reverse}
+        .fwa-n b{font-size:18px;font-weight:900;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.fwa-n span{font-size:13px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;flex:1}.right .fwa-n span{text-align:right}.fwa-n em{font-style:normal;font-weight:900;font-size:18px;font-variant-numeric:tabular-nums}
+        .fwa-t{height:18px;border-radius:5px;background:rgba(0,0,0,.65);border:1px solid rgba(255,255,255,.35);overflow:hidden;display:flex}.left .fwa-t{justify-content:flex-end}.fwa-t i{display:block;height:100%;transition:width .45s ease}
+        .fwa-mid{padding-top:14px;text-align:center;color:#ffd876;text-shadow:0 1px 6px #000}.fwa-mid b{font-size:16px;font-weight:900;white-space:nowrap}
+        @media(max-width:640px){.fwa-hud{gap:6px;padding:7px 7px 18px}.fwa-bar{gap:6px}.fwa-bar img{width:28px;height:28px;border-radius:7px}.fwa-n b{font-size:13px}.fwa-n span{display:none}.fwa-n{justify-content:space-between}.fwa-n em{font-size:14px}.fwa-t{height:12px}.fwa-mid{padding-top:4px}.fwa-mid b{font-size:12px}}
         @keyframes fwFloat{0%{opacity:0;transform:translate(-50%,14px) scale(.6)}18%{opacity:1;transform:translate(-50%,-4px) scale(1.15)}70%{opacity:1;transform:translate(-50%,-26px) scale(1)}100%{opacity:0;transform:translate(-50%,-46px) scale(.95)}}
         @keyframes fwBanner{0%{opacity:0;transform:scale(1.08)}12%{opacity:1;transform:scale(1)}80%{opacity:1}100%{opacity:0}}
         @keyframes fwPulse{0%,100%{opacity:.55}50%{opacity:1}}

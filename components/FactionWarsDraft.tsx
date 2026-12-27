@@ -3,9 +3,12 @@
 // each of them with a fighter of your own. Rules and numbers: lib/factionWarsLevels.ts.
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { FACTIONS, FACTION_IDS, TERRITORY_COUNT, type FactionId } from "../lib/factionWarsSoloRules";
-import { BEATS, HABITS, LEVELS, TYPES, draftEnemy, levelOf, levelPrize, matchup, type Hint, type Level, type LevelId, type MoveType } from "../lib/factionWarsLevels";
+import { BEATS, HABITS, LEVELS, RONIN_CATCH, TYPES, draftEnemy, levelOf, levelPrize, matchup, type Hint, type Level, type LevelId, type MoveType } from "../lib/factionWarsLevels";
 
 export interface Draft { level: LevelId; defenders: FactionId[]; hidden: number[] }
+/** a Rebel the player forged in Universe. He fights in the place of his faction's champion, with that faction's moves and strength */
+export interface OwnRebel { token: string; faction: FactionId; body: string; sword: string; thumb: string | null }
+export type OwnRebels = Partial<Record<FactionId, OwnRebel>>;
 export const TYPE_LOOK: Record<MoveType, { name: string; icon: string; color: string }> = {
   attack: { name: "Attack", icon: "⚔️", color: "#f87171" }, trick: { name: "Trick", icon: "🌀", color: "#fbbf24" },
   magic: { name: "Magic", icon: "✨", color: "#c084fc" }, defend: { name: "Defend", icon: "🛡️", color: "#34d399" },
@@ -56,7 +59,11 @@ button.fwl-slot{cursor:pointer}.fwl-slot.now{border-color:#fbbf24;border-style:d
 .fwl-f:hover{transform:translateY(-2px)}.fwl-f img{width:100%;aspect-ratio:1;object-fit:cover;object-position:top;display:block}
 .fwl-f b{font-size:12px}.fwl-f small{font-size:11.5px;font-weight:800;color:var(--dim)}
 .fwl-f.up{border-color:rgba(52,211,153,.75)}.fwl-f.up small{color:#34d399}.fwl-f.down{border-color:rgba(248,113,113,.5)}.fwl-f.down small{color:#f87171}
-.fwl-f.used{opacity:.42}.fwl-f:focus-visible,.fwl-slot:focus-visible,.fwl-level:focus-visible,.fwl-go:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.fwl-f.used{opacity:.42}.fwl-cell{position:relative;display:flex}.fwl-cell .fwl-f{flex:1;min-width:0}.fwl-f span{font-size:11px;color:var(--dim);line-height:1}
+.fwl-x{position:absolute;top:0;right:0;width:30px;height:30px;border:0;border-radius:0 10px 0 10px;background:rgba(0,0,0,.78);color:#fff;font:700 18px/1 system-ui;cursor:pointer}
+.fwl-own{display:flex;align-items:center;justify-content:center;gap:6px 14px;flex-wrap:wrap;margin-top:14px;font-size:13px;color:var(--dim)}.fwl-own button{border:1px solid #fbbf24;background:rgba(251,191,36,.12);color:#fbbf24;font:inherit;font-weight:800;font-size:15px;border-radius:22px;padding:10px 20px;cursor:pointer}.fwl-own button:hover{background:rgba(251,191,36,.24)}
+.fwl-note{text-align:center;font-size:13px;color:var(--dim);margin-top:10px}.fwl-note b{color:#ff8f86}
+.fwl-f:focus-visible,.fwl-slot:focus-visible,.fwl-level:focus-visible,.fwl-go:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .fwl-go{border:0;border-radius:24px;padding:14px 30px;font:inherit;font-size:16px;font-weight:900;cursor:pointer;background:linear-gradient(135deg,#fbbf24,#f59e0b);color:#1a1204}
 .fwl-link{background:none;border:0;color:var(--dim);text-decoration:underline;font:inherit;font-size:13px;cursor:pointer;padding:6px}
 .fwl-ring{display:flex;gap:4px 12px;flex-wrap:wrap;justify-content:center;font-size:12.5px;color:var(--dim);margin:2px 0 16px}.fwl-ring b{font-weight:800}
@@ -73,8 +80,9 @@ interface Props {
   picks: (FactionId | null)[]; onPicks: (p: (FactionId | null)[]) => void;
   prizes: { common: number; rare: number; ultra: number }; img: (f: string, t: "symbol" | "char") => string;
   sfx: { cardFlip: () => void; cardSelect: () => void; cardDeselect: () => void; roundStart: () => void; clash: () => void }; children?: React.ReactNode;
+  own: OwnRebels; onOwn: () => void; onOwnOut: (f: FactionId) => void;
 }
-export default function FactionWarsDraft({ player, level, onLevel, draft, onDraft, picks, onPicks, prizes, img, sfx, children }: Props) {
+export default function FactionWarsDraft({ player, level, onLevel, draft, onDraft, picks, onPicks, prizes, img, sfx, children, own, onOwn, onOwnOut }: Props) {
   const lv = levelOf(level);
   // the draw: how many of the enemy's picks are on the table, and the face going round on the next one
   const [shown, setShown] = useState(draft ? TERRITORY_COUNT : 0), [face, setFace] = useState(0), [slot, setSlot] = useState(0);
@@ -107,6 +115,7 @@ export default function FactionWarsDraft({ player, level, onLevel, draft, onDraf
     const order = Array.from({ length: TERRITORY_COUNT }, (_, k) => (slot + 1 + k) % TERRITORY_COUNT), empty = order.find(k => !next[k]);
     if (empty !== undefined) setSlot(empty);
   };
+  const pic = (f: FactionId) => own[f]?.thumb || img(f, "char"), called = (f: FactionId) => own[f] ? `#${own[f]!.token}` : FACTIONS[f].name;
   const badge = (mine: FactionId, i: number) => { if (!draft || !seen(i)) return { c: "", t: "Unknown" }; const v = matchup(mine, draft.defenders[i]); return v > 0 ? { c: "up", t: "▲ Strong" } : v < 0 ? { c: "down", t: "▼ Weak" } : { c: "", t: "Even" }; };
 
   return (
@@ -143,7 +152,7 @@ export default function FactionWarsDraft({ player, level, onLevel, draft, onDraf
                 <div className={`fwl-vs ${b?.c || ""}`}>{b ? b.t : "vs"}</div>
                 <button type="button" className={`fwl-slot${ready && slot === i ? " now" : ""}${mine ? " has" : ""}`} disabled={!ready} style={mine && slot !== i ? { borderColor: mine.borderColor, background: mine.bgColor } : undefined}
                   onClick={() => { if (slot === i && picks[i]) { const n = [...picks]; n[i] = null; sfx.cardDeselect(); onPicks(n); } setSlot(i); }} aria-label={`Your fighter for territory ${i + 1}: ${mine ? mine.name : "empty"}`}>
-                  {mine ? <><img src={img(mine.id, "char")} alt="" /><strong>{mine.name}</strong></> : <q>+</q>}
+                  {mine ? <><img src={pic(mine.id)} alt="" /><strong>{called(mine.id)}</strong></> : <q>+</q>}
                 </button>
               </div>
             );
@@ -152,10 +161,15 @@ export default function FactionWarsDraft({ player, level, onLevel, draft, onDraf
         <div className="fwl-side">You</div>
         {ready && <div className="fwl-grid">
           {[...FACTION_IDS].map(f => { const used = picks.includes(f), b = badge(f, slot); return (
-            <button type="button" key={f} className={`fwl-f ${b.c}${used ? " used" : ""}`} onClick={() => put(f)}>
-              <img src={img(f, "char")} alt="" /><b>{FACTIONS[f].name}</b><small>{used ? "In your team" : b.t}</small>
-            </button>); })}
+            <div key={f} className="fwl-cell">
+              <button type="button" className={`fwl-f ${b.c}${used ? " used" : ""}`} onClick={() => put(f)} title={f === "ronin" ? RONIN_CATCH : undefined}>
+                <img src={pic(f)} alt="" /><b>{called(f)}</b>{own[f] && <span>{FACTIONS[f].name}</span>}<small>{used ? "In team" : b.t}</small>
+              </button>
+              {own[f] && <button type="button" className="fwl-x" onClick={() => { sfx.cardDeselect(); onOwnOut(f); }} aria-label={`Send Rebel #${own[f]!.token} home`}>×</button>}
+            </div>); })}
         </div>}
+        {ready && <div className="fwl-own"><button type="button" onClick={onOwn}>Bring your own Rebels</button><span>The ones you forged. Each takes the place of his faction's fighter.</span></div>}
+        {ready && <div className="fwl-note"><b>Ronin:</b> {RONIN_CATCH}</div>}
       </div>
       {children}
       <TypeRing />
@@ -172,6 +186,35 @@ export function EnemySignal({ hint, defender, level }: { hint: Hint | null; defe
         {!hint ? "…" : hint.kind === "exact" ? <>{f.name} is about to use <T t={hint.types[0]} /></> : hint.kind === "likely" ? <>{f.name} looks ready for <T t={hint.types[0]} /> <span style={{ fontSize: 12, fontWeight: 500, opacity: 0.65 }}>right 3 times out of 4</span></> : hint.kind === "two" ? <>{f.name}: <T t={hint.types[0]} /> or <T t={hint.types[1]} /></> : <>{f.name} shows nothing</>}
       </div>
       <div style={{ fontSize: 12, opacity: 0.75, lineHeight: 1.5 }}>Its habits: opens with {TYPE_LOOK[h.opens].name}, usually {TYPE_LOOK[h.usual].name}, ahead {TYPE_LOOK[h.ahead].name}, badly hurt {TYPE_LOOK[h.hurt].name}</div>
+    </div>
+  );
+}
+
+/** the rules, as they are played on a level */
+export function HowToPlay({ level, prizes, heals, onClose }: { level: Level | null; prizes: { common: number; rare: number; ultra: number }; heals: { max: number; amount: number; cost: number }; onClose: () => void }) {
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
+  const p = (n: number) => level ? levelPrize(n, level) : n;
+  const rows: [string, React.ReactNode][] = level ? [
+    ["The goal", <>Five territories, one fight for each. Win 1 or 2 for the Common crate ({p(prizes.common)} REBEL), 3 or 4 for Rare ({p(prizes.rare)}), all five for Ultra ({p(prizes.ultra)}).</>],
+    ["Before the fight", <>The enemy picks its five first. Put a fighter against each one: Strong hits harder and takes less, Weak is the other way round. Warlord hides 1 of its fighters, Legend 2.</>],
+    ["What beats what", <><TypeRing />The better type hits a third harder and takes a third less. The number on a move is its power.</>],
+    ["The signal", <>The enemy has already chosen when you pick. {LEVELS.map(l => `${l.name}: ${{ exact: "it shows its move", likely: "its signal is right 3 times out of 4", two: "it shows two moves, one is real", none: "it shows nothing" }[l.signal]}`).join(". ")}. Every faction also has its habits, written next to the signal.</>],
+    ["Do not repeat yourself", <>Each repeat makes a move weaker for the rest of the fight. From Veteran up the enemy also learns what you like and answers it.</>],
+    ["Healing", <>{heals.max} heals for the whole campaign, +{heals.amount} health for {heals.cost} REBEL each.</>],
+    ["Ronin", <>{RONIN_CATCH}</>],
+    ["Your own Rebels", <>A Rebel you forged in Universe fights in the place of his faction's champion, with his own look and sword and that faction's moves.</>],
+  ] : [
+    ["The goal", <>Five territories, one fight for each. Both start at 100 health, the first at 0 loses.</>],
+    ["Moves", <>Pick a move each round. More power is more damage, and every repeat makes a move weaker.</>],
+    ["Shared campaign", <>A campaign shared with your connected Rebel is played on the classic rules, without levels.</>],
+  ];
+  return (
+    <div className="fwl" role="dialog" aria-modal="true" aria-label="How to play" onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,.8)", display: "flex", alignItems: "center", justifyContent: "center", padding: 14 }}>
+      <LevelStyles />
+      <div onClick={e => e.stopPropagation()} style={{ background: "#0d101b", border: "1px solid rgba(255,255,255,.16)", borderRadius: 16, padding: "18px 20px", width: "100%", maxWidth: 680, maxHeight: "88vh", overflowY: "auto", color: "#fff" }}>
+        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}><b style={{ fontSize: 22 }}>How to play</b><button type="button" className="fwl-link" onClick={onClose}>Close</button></div>
+        {rows.map(([t, d]) => <div key={t} style={{ padding: "10px 0", borderTop: "1px solid rgba(255,255,255,.09)" }}><div style={{ fontWeight: 800, color: "#fbbf24", fontSize: 15, marginBottom: 3 }}>{t}</div><div style={{ fontSize: 15, lineHeight: 1.5, opacity: 0.92 }}>{d}</div></div>)}
+      </div>
     </div>
   );
 }
