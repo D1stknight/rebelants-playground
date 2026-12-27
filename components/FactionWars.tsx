@@ -102,7 +102,7 @@ const BATTLE_CSS = `
 .fwb-score{white-space:nowrap;color:rgba(255,255,255,.75)}.fwb-score b{color:#fff}.fwb-top button{border:1px solid rgba(255,255,255,.28);background:rgba(0,0,0,.4);color:#fff;font:inherit;font-weight:700;border-radius:18px;padding:7px 14px;cursor:pointer;white-space:nowrap}
 .fwb-stage{position:relative;scroll-margin-top:8px}.fwb-stage>div:last-child{margin-bottom:8px!important}
 .fwb-loot,.fwb-read{position:absolute;top:22%;left:0;right:0;text-align:center;z-index:98;pointer-events:none}.fwb-loot{font-size:28px;font-weight:900;color:#fbbf24;text-shadow:0 0 24px rgba(251,191,36,.9)}
-.fwb-read{top:88px}.fwb-read span{display:inline-block;padding:8px 18px;border-radius:22px;background:rgba(0,0,0,.8);border:2px solid var(--r);font-weight:800;font-size:18px}.fwb-read b{color:var(--r)}
+.fwb-read{top:auto;bottom:11%}.fwb-read span{display:inline-block;padding:8px 18px;border-radius:22px;background:rgba(0,0,0,.8);border:2px solid var(--r);font-weight:800;font-size:18px}.fwb-read b{color:var(--r)}
 .fwb .fw-move-grid{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:7px}
 .fwb-move{position:relative;display:flex;flex-direction:column;gap:6px;justify-content:space-between;text-align:left;padding:9px 11px;border-radius:11px;border:2px solid rgba(255,255,255,.14);background:rgba(8,9,16,.82);color:#fff;font:inherit;cursor:pointer;min-width:0;transition:border-color .15s,background .15s}
 .fwb-move:hover:not(:disabled){border-color:var(--t);background:color-mix(in srgb,var(--t) 13%,rgba(8,9,16,.9))}.fwb-move:disabled{opacity:.42;cursor:default}.fwb-move.sel{border-color:var(--t)}.fwb-move.armed{border-color:#fbbf24;box-shadow:0 0 18px rgba(251,191,36,.5)}
@@ -116,7 +116,7 @@ const BATTLE_CSS = `
 .fwb-result h2{margin:0;font-size:24px;color:#ff9a90}.fwb-result.won h2{color:#5eeab0}.fwb-result p{margin:3px 0 0;font-size:14px;color:rgba(255,255,255,.75)}.fwb-why{margin-top:10px;font-size:15px;line-height:1.45}.fwb-why b{display:block}
 @media(max-width:1000px){.fwb{--stage:max(250px,calc(100vh - 400px))}@supports(height:100dvh){.fwb{--stage:max(250px,calc(100dvh - 400px))}}.fwb .fw-move-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:760px){.fwb{--stage:max(230px,calc(100vh - 520px))}@supports(height:100dvh){.fwb{--stage:max(230px,calc(100dvh - 520px))}}
-.fwb-top{gap:6px 10px;flex-wrap:wrap;justify-content:space-between}.fwb-chips{order:5;flex-basis:100%}.fwb-chip{width:32px;height:32px}.fwb .fw-move-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.fwb-move{padding:8px;gap:4px}.fwb-move strong{font-size:12.5px;gap:4px}.fwb-move strong i{font-size:14px}.fwb-move>span{font-size:11.5px;gap:5px;flex-wrap:wrap}.fwb-move>small{font-size:10.5px}.fwb-foot{flex-wrap:wrap}.fwb-foot p{flex-basis:100%;font-size:13px}.fwb-read{top:62px}.fwb-read span{font-size:14px;padding:6px 12px}}
+.fwb-top{gap:6px 10px;flex-wrap:wrap;justify-content:space-between}.fwb-chips{order:5;flex-basis:100%}.fwb-chip{width:32px;height:32px}.fwb .fw-move-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.fwb-move{padding:8px;gap:4px}.fwb-move strong{font-size:12.5px;gap:4px}.fwb-move strong i{font-size:14px}.fwb-move>span{font-size:11.5px;gap:5px;flex-wrap:wrap}.fwb-move>small{font-size:10.5px}.fwb-foot{flex-wrap:wrap}.fwb-foot p{flex-basis:100%;font-size:13px}.fwb-read{bottom:8%}.fwb-read span{font-size:14px;padding:6px 12px}}
 `;
 
 type SamuraiAnimState = "idle" | "attack" | "magic" | "trick" | "defend" | "hit" | "win" | "lose";
