@@ -16,30 +16,25 @@ export const SignMark = ({ id, size = 34, color = "currentColor" }: { id: SignId
 );
 const GOOD = "#6fe08a", BAD = "#ff8a72";
 
-export default function FortPanel({ level, onLevel, fort, squad, disabled, error, onRetry, currency = "REBEL" }: { level: RaidLevelId; onLevel: (l: RaidLevelId) => void; fort: Fort | null; squad: AntRole[]; disabled: boolean; error?: string; onRetry: () => void; currency?: string }) {
-  const L = raidLevel(level), card: React.CSSProperties = { borderRadius: 12, padding: 14, background: "rgba(0,0,0,.42)", border: "1px solid rgba(255,255,255,.13)" };
-  const status = (id: SignId) => { const a = answered(squad, id); return squad.length ? <span style={{ color: a.ok ? GOOD : BAD, fontWeight: 800 }}>{a.ok ? "Answered" : a.have}</span> : null; };
+export default function FortPanel({ level, onLevel, fort, squad, disabled, error, onRetry }: { level: RaidLevelId; onLevel: (l: RaidLevelId) => void; fort: Fort | null; squad: AntRole[]; disabled: boolean; error?: string; onRetry: () => void }) {
+  const L = raidLevel(level), box: React.CSSProperties = { borderRadius: 10, padding: "8px 11px", background: "rgba(0,0,0,.42)", border: "1px solid rgba(255,255,255,.13)" };
+  const line = (id: SignId, maybe = false) => { const a = answered(squad, id); return (
+    <article key={id} title={SIGNS[id].danger} style={{ ...box, borderStyle: maybe ? "dashed" : "solid", borderColor: a.ok ? `${GOOD}99` : maybe ? "rgba(255,107,94,.7)" : "rgba(255,190,110,.45)", display: "flex", gap: 10, alignItems: "center" }}>
+      <SignMark id={id} size={30} color={a.ok ? GOOD : "#ffc27a"} />
+      <div style={{ minWidth: 0 }}><b style={{ fontSize: 15.5 }}>{maybe ? "Maybe: " : ""}{SIGNS[id].name}</b> <span style={{ color: a.ok ? GOOD : BAD, fontWeight: 800, fontSize: 14, whiteSpace: "nowrap" }}>{a.ok ? "✓ answered" : a.have}</span><div style={{ fontSize: 14, color: "rgba(255,255,255,.82)" }}>{SIGNS[id].answer}</div></div>
+    </article>); };
   return (
-    <section aria-label="The fortress" style={{ marginBottom: 16, borderRadius: 18, padding: 18, background: "linear-gradient(160deg,rgba(30,20,14,.92),rgba(8,10,20,.95))", border: "1px solid rgba(255,190,110,.28)", fontSize: 15, lineHeight: 1.45, color: "rgba(255,255,255,.88)" }}>
-      <h2 style={{ margin: 0, fontSize: 24, fontWeight: 900, color: "#ffe2b0" }}>The fortress</h2>
-      <p style={{ margin: "4px 0 14px" }}>Every raid is a different fortress. Read its signs, then build a squad that answers them.</p>
-      <div role="group" aria-label="Level" className="rf-lv">
-        {RAID_LEVELS.map((l) => { const on = l.id === level; return (
-          <button key={l.id} type="button" disabled={disabled} aria-pressed={on} onClick={() => onLevel(l.id)} style={{ font: "inherit", textAlign: "left", cursor: disabled ? "default" : "pointer", color: "inherit", padding: "11px 13px", borderRadius: 12, background: on ? `${l.color}22` : "rgba(0,0,0,.35)", border: `2px solid ${on ? l.color : "rgba(255,255,255,.14)"}` }}>
-            <span style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "baseline" }}><b style={{ fontSize: 17, color: l.color }}>{l.name}</b><span style={{ fontSize: 13 }}>{l.tag}</span></span>
-            <span style={{ display: "block", fontSize: 13.5, marginTop: 3 }}>{l.text}</span>
-          </button>); })}
-      </div>
-      <div className="rf-pay">
-        {(["common", "rare", "ultra"] as const).map((k) => <div key={k} style={{ ...card, padding: "9px 12px" }}><b style={{ color: { common: "#34d399", rare: "#60a5fa", ultra: "#fbbf24" }[k], fontSize: 16 }}>{{ common: "Common", rare: "Rare", ultra: "Ultra" }[k]} +{L.pay[k].toLocaleString("en-US")} {currency}</b><div style={{ fontSize: 13.5 }}>{CRATES[k].home} ants home{CRATES[k].carriers ? `, ${CRATES[k].carriers} of them carriers` : ""}{k === "ultra" && L.nft ? ". Can hold an NFT" : ""}</div></div>)}
-      </div>
-      {error ? <div role="status" style={{ ...card, color: "#ffd0c4" }}>{error} <button type="button" onClick={onRetry} style={{ font: "inherit", fontWeight: 800, marginLeft: 8, padding: "7px 13px", borderRadius: 9, border: "1px solid rgba(255,255,255,.3)", background: "rgba(255,255,255,.1)", color: "#fff", cursor: "pointer" }}>Try again</button></div>
-        : !fort ? <div role="status" style={{ ...card, minHeight: 120, display: "grid", placeItems: "center" }}>Your scouts are looking at the walls</div>
-        : <div className="rf-signs" aria-live="polite">
-          {fort.signs.map((id) => { const ok = answered(squad, id).ok; return <article key={id} style={{ ...card, borderColor: ok ? `${GOOD}88` : "rgba(255,190,110,.4)" }}><div style={{ display: "flex", gap: 10, alignItems: "center" }}><SignMark id={id} color={ok ? GOOD : "#ffc27a"} /><b style={{ fontSize: 17 }}>{SIGNS[id].name}</b></div><div style={{ margin: "7px 0 5px" }}>{SIGNS[id].danger}</div><div><b>{SIGNS[id].answer}.</b> {status(id)}</div></article>; })}
-          {fort.maybe && <article style={{ ...card, borderStyle: "dashed", borderColor: "rgba(255,107,94,.65)" }}><div style={{ display: "flex", gap: 10, alignItems: "center" }}><SignMark id="hidden" color="#ff8a72" /><b style={{ fontSize: 17 }}>Hidden in the dark</b></div><div style={{ margin: "7px 0 5px" }}>One of these two is waiting for you.</div>{fort.maybe.map((id) => <div key={id} style={{ marginTop: 4 }}><b>{SIGNS[id].name}:</b> {SIGNS[id].answer.charAt(0).toLowerCase() + SIGNS[id].answer.slice(1)}. {status(id)}</div>)}</article>}
-        </div>}
-      <style>{`.rf-lv{display:grid;grid-template-columns:repeat(4,1fr);gap:10px}.rf-pay{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:10px 0}.rf-signs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px}@media(max-width:760px){.rf-lv{grid-template-columns:1fr 1fr}.rf-pay{grid-template-columns:1fr}}`}</style>
+    <section aria-label="The fortress" className="rf" style={{ marginBottom: 10, borderRadius: 14, padding: "12px 14px", background: "linear-gradient(160deg,rgba(30,20,14,.92),rgba(8,10,20,.95))", border: "1px solid rgba(255,190,110,.28)", fontSize: 14.5, lineHeight: 1.35, color: "rgba(255,255,255,.9)" }}>
+      <div className="rf-top"><h2 style={{ margin: 0, fontSize: 19, fontWeight: 900, color: "#ffe2b0" }}>1. The fortress</h2>
+        <div role="group" aria-label="Level" className="rf-lv">
+          {RAID_LEVELS.map((l) => { const on = l.id === level; return <button key={l.id} type="button" disabled={disabled} aria-pressed={on} title={`${l.tag}. ${l.text}`} onClick={() => onLevel(l.id)} style={{ font: "inherit", fontWeight: 800, cursor: "pointer", padding: "8px 6px", borderRadius: 9, color: on ? "#0b0f14" : l.color, background: on ? l.color : "rgba(0,0,0,.35)", border: `2px solid ${on ? l.color : `${l.color}66`}` }}>{l.name}</button>; })}
+        </div></div>
+      <div style={{ margin: "8px 0" }}><b>{L.tag}.</b> {(["common", "rare", "ultra"] as const).map((k) => <span key={k} style={{ marginRight: 14, display: "inline-block" }}><b style={{ color: { common: "#34d399", rare: "#60a5fa", ultra: "#fbbf24" }[k] }}>{{ common: "Common", rare: "Rare", ultra: "Ultra" }[k]} {L.pay[k].toLocaleString("en-US")}</b> for {CRATES[k].home} home{CRATES[k].carriers ? `, ${CRATES[k].carriers} carriers` : ""}{k === "ultra" && L.nft ? ", can hold an NFT" : ""}</span>)}</div>
+      {error ? <div role="status" style={{ ...box, color: "#ffd0c4" }}>{error} <button type="button" onClick={onRetry} style={{ font: "inherit", fontWeight: 800, marginLeft: 8, padding: "6px 13px", borderRadius: 9, border: "1px solid rgba(255,255,255,.3)", background: "rgba(255,255,255,.1)", color: "#fff", cursor: "pointer" }}>Try again</button></div>
+        : !fort ? <div role="status" style={{ ...box, minHeight: 56, display: "grid", placeItems: "center" }}>Your scouts are looking at the walls</div>
+        : <div className="rf-signs">{fort.signs.map((id) => line(id))}{fort.maybe?.map((id) => line(id, true))}</div>}
+      {fort?.maybe && <div style={{ marginTop: 6, fontSize: 14 }}>One of the two "maybe" signs is really there. You find out in the battle.</div>}
+      <style>{`.rf-top{display:flex;align-items:center;gap:16px}.rf-lv{flex:1;display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}.rf-signs{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:8px}@media(max-width:760px){.rf-top{flex-direction:column;align-items:stretch;gap:8px}}`}</style>
     </section>
   );
 }

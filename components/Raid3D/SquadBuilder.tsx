@@ -1,54 +1,77 @@
-// components/Raid3D/SquadBuilder.tsx — 20 ants in marching order. Tap a kind to add one. Tap a place and then a kind to change it,
-// or a second place to swap the two. A red mark = one of the fortress's signs will hit that place.
-import React, { useState } from "react";
-import { BASE_SURVIVAL, calcSquadCost, ROLE_COST, RONIN_BONUS, signCost, SIGNS, SQUAD_SIZE, type AntRole, type Fort } from "../../lib/raidRules";
+// components/Raid3D/SquadBuilder.tsx — the line of 20, always full. Drag an ant onto another and they change places; drag a kind onto
+// a place and he becomes that. Without dragging: tap a place, then a kind, or move him with the arrows. On a phone, hold an ant
+// for a moment to pick him up (a quick swipe scrolls the page as usual).
+import React, { useEffect, useRef, useState } from "react";
+import { BASE_SURVIVAL, ROLE_COST, RONIN_BONUS, signCost, SIGNS, SQUAD_SIZE, type AntRole, type Fort, type SignId } from "../../lib/raidRules";
+import { seats, type CaptainPick } from "./CaptainPicker";
 
-const WHAT: Record<AntRole, string> = { scout: "Among the first 4 they help everyone", soldier: "Hold off the elite guard", carrier: "Bring the crate home", guard: "Shield whoever walks next to them", bomber: "Never come back, but the next 3 ants get through easier" };
-const ROLES: AntRole[] = ["scout", "soldier", "carrier", "guard", "bomber"], one = (r: AntRole) => ({ scout: "Scout", soldier: "Soldier", carrier: "Carrier", guard: "Guard", bomber: "Bomber" }[r]);
+const KINDS: AntRole[] = ["scout", "soldier", "carrier", "guard", "bomber"], name = (r: AntRole) => r.charAt(0).toUpperCase() + r.slice(1);
+const DOES: Record<AntRole, string> = { scout: "In the first 4 places he helps everyone.", soldier: "Fights off the elite guard.", carrier: "Brings the crate home. You need 2 for a Rare, 4 for an Ultra.", guard: "Shields the ants right next to him.", bomber: "Blows up the gate and never comes home. The next 3 ants get through easier." };
+/** signs that hit a place in the line, the word on the ant and what helps him; the other signs count the whole squad */
+const PLACE: Partial<Record<SignId, [string, string]>> = { archers: ["Archers", "Put a guard right next to him"], oil: ["Oil", "Only soldiers are safe in the first 6 places"], bridge: ["Bridge", "The ant before him is the same kind: change one of them"], riders: ["Riders", "Only guards are safe in the last 5 places"] };
+type Hold = { from: number | AntRole; x: number; y: number };
 
-/** signs that hit a place in the line; the others hit everyone and are counted on the fortress's card */
-const PLACE = new Set(["archers", "oil", "bridge", "riders"]);
+export default function SquadBuilder({ squad, onChange, picks, onPicks, disabled, lastSquad, faction, fort, auto, sel, onSel }: { squad: AntRole[]; onChange: (s: AntRole[]) => void; picks: CaptainPick[]; onPicks: (p: CaptainPick[]) => void; disabled: boolean; lastSquad?: AntRole[] | null; faction: any; fort: Fort | null; auto: AntRole[]; sel: number | null; onSel: (i: number | null) => void }) {
+  const c = faction.colors, ronin = faction.id === "ronin", at = seats(picks, squad), signs = fort ? [...fort.signs, ...(fort.maybe || [])] : [];
+  const who = (i: number) => { const q = at.indexOf(i); return q < 0 ? null : { q, p: picks[q], label: picks[q].kind === "cast" ? "Champion" : `#${picks[q].token}`, pic: picks[q].kind === "cast" ? `/descent/portraits/${faction.id}.png` : picks[q].thumb }; };
+  const hits = (i: number) => signs.filter((s) => PLACE[s] && signCost(squad, s, i) > 0);
+  const [hold, setHold] = useState<Hold | null>(null), [over, setOver] = useState<number | null>(null), box = useRef<HTMLDivElement>(null);
+  const change = (i: number, r: AntRole) => { if (squad[i] !== r) onChange(squad.map((x, k) => (k === i ? r : x))); };
+  /** two ants change places, and a Rebel goes with his place */
+  const swap = (i: number, j: number) => { if (i === j) return; const n = squad.slice(); [n[i], n[j]] = [n[j], n[i]]; onPicks(picks.map((p, q) => ({ ...p, at: at[q] === i ? j : at[q] === j ? i : at[q] }))); onChange(n); };
 
-export default function SquadBuilder({ squad, onChange, disabled, lastSquad, faction, captains, fort, auto, children }: { /** shown between the kinds and the line */ children?: React.ReactNode; squad: AntRole[]; onChange: (s: AntRole[]) => void; disabled: boolean; lastSquad?: AntRole[] | null; faction: any; captains: Record<number, { name: string; short: string; pic?: string | null }>; fort: Fort | null; auto: AntRole[] }) {
-  const [at, setAt] = useState<number | null>(null), c = faction.colors, ronin = faction.id === "ronin", sel = at !== null && at < squad.length ? at : null, full = squad.length >= SQUAD_SIZE;
-  const signs = fort ? [...fort.signs, ...(fort.maybe || [])] : [], hits = (i: number) => signs.filter((s) => PLACE.has(s) && signCost(squad, s, i) > 0);
-  const place = (r: AntRole) => { if (disabled) return; if (sel !== null) { const n = squad.slice(); n[sel] = r; onChange(n); setAt(sel + 1 < n.length ? sel + 1 : null); } else if (!full) onChange([...squad, r]); };
-  const tap = (i: number) => { if (disabled) return; if (sel === null) return setAt(i); if (sel !== i) { const n = squad.slice(); [n[sel], n[i]] = [n[i], n[sel]]; onChange(n); } setAt(null); };
-  const btn: React.CSSProperties = { font: "inherit", fontWeight: 800, fontSize: 14, minHeight: 40, padding: "8px 15px", borderRadius: 10, border: `1px solid ${c.primary}55`, background: c.bg, color: c.text, cursor: disabled ? "default" : "pointer" };
-  const chance = (r: AntRole) => (r === "bomber" ? "0% come home" : `${Math.round((BASE_SURVIVAL[r] + (ronin ? RONIN_BONUS : 0)) * 100)}% come home`);
-  const h = sel !== null ? hits(sel) : [];
+  // ── dragging, with mouse, pen or finger. The handlers live on the window, so they always see the newest state through this ref
+  const live = useRef<any>(null); live.current = { swap, change, onSel, sel, disabled };
+  const g = useRef<{ from: number | AntRole; x: number; y: number; id: number; on: boolean; timer: number } | null>(null);
+  useEffect(() => {
+    const placeAt = (x: number, y: number) => { const e = (document.elementFromPoint(x, y) as HTMLElement | null)?.closest?.("[data-place]") as HTMLElement | null; return e && box.current?.contains(e) ? Number(e.dataset.place) : null; };
+    const stop = () => { if (g.current) clearTimeout(g.current.timer); g.current = null; setHold(null); setOver(null); };
+    const move = (e: PointerEvent) => { const d = g.current; if (!d || e.pointerId !== d.id) return; const far = Math.hypot(e.clientX - d.x, e.clientY - d.y);
+      if (!d.on) { if (e.pointerType === "touch") { if (far > 9) stop(); return; } if (far < 5) return; d.on = true; }
+      setHold({ from: d.from, x: e.clientX, y: e.clientY }); setOver(placeAt(e.clientX, e.clientY)); };
+    const up = (e: PointerEvent) => { const d = g.current; if (!d || e.pointerId !== d.id) return; const L = live.current, on = d.on, to = on ? placeAt(e.clientX, e.clientY) : null; stop();
+      if (!on) return; const eat = (x: Event) => { x.stopPropagation(); x.preventDefault(); }; window.addEventListener("click", eat, { capture: true, once: true }); setTimeout(() => window.removeEventListener("click", eat, true), 60);
+      if (to === null) return; if (typeof d.from === "number") { L.swap(d.from, to); L.onSel(to); } else { L.change(to, d.from); L.onSel(to); } };
+    const touch = (e: TouchEvent) => { if (g.current?.on) e.preventDefault(); };
+    window.addEventListener("pointermove", move); window.addEventListener("pointerup", up); window.addEventListener("pointercancel", stop); window.addEventListener("touchmove", touch, { passive: false });
+    return () => { stop(); window.removeEventListener("pointermove", move); window.removeEventListener("pointerup", up); window.removeEventListener("pointercancel", stop); window.removeEventListener("touchmove", touch); };
+  }, []);
+  const grab = (from: number | AntRole) => (e: React.PointerEvent) => { if (disabled || e.button) return; const d = { from, x: e.clientX, y: e.clientY, id: e.pointerId, on: false, timer: 0 }; g.current = d; if (e.pointerType === "touch") { (e.target as Element).releasePointerCapture?.(e.pointerId); d.timer = window.setTimeout(() => { if (g.current !== d) return; d.on = true; try { navigator.vibrate?.(12); } catch { /* ok */ } setHold({ from, x: d.x, y: d.y }); setOver(typeof from === "number" ? from : null); }, 190); } };
+
+  const face = (r: AntRole, w: ReturnType<typeof who>, h: number) => <img key={w?.pic || r} src={w?.pic || faction.roles[r]?.img} alt="" draggable={false} style={{ display: "block", margin: "0 auto", height: h, maxWidth: "88%", objectFit: w ? "cover" : "contain", objectPosition: "50% 15%", borderRadius: 6 }} onError={(e) => { (e.target as HTMLImageElement).style.visibility = "hidden"; }} />;
+  const btn: React.CSSProperties = { font: "inherit", fontWeight: 800, fontSize: 14, minHeight: 38, padding: "6px 12px", borderRadius: 10, border: "1px solid rgba(255,255,255,.28)", background: "rgba(255,255,255,.08)", color: "#fff", cursor: "pointer" };
+  const s = sel !== null && sel < squad.length ? sel : null, w = s !== null ? who(s) : null, dragged = hold ? (typeof hold.from === "number" ? { r: squad[hold.from], w: who(hold.from) } : { r: hold.from, w: null }) : null;
   return (
-    <div style={{ fontSize: 14, lineHeight: 1.35, color: "rgba(255,255,255,.86)" }}>
-      {ronin && <div style={{ marginBottom: 12, padding: "11px 14px", borderRadius: 12, border: "1px solid #ef4444aa", background: "rgba(120,16,16,.35)", fontSize: 15 }}><b style={{ color: "#ff9d8c" }}>The strongest of all.</b> Out of every 100 ants, {Math.round(RONIN_BONUS * 100)} more come home than with anyone else. <b>But no master, so nobody shields his carriers:</b> guards next to them do not help them survive.</div>}
-      <div className="sb-roles">
-        {ROLES.map((r) => { const n = squad.filter((x) => x === r).length, off = disabled || (full && sel === null); return (
-          <button key={r} type="button" disabled={off} onClick={() => place(r)} style={{ font: "inherit", color: "inherit", padding: 0, borderRadius: 14, overflow: "hidden", textAlign: "center", border: `2px solid ${n ? c.primary : "rgba(255,255,255,.14)"}`, background: n ? c.bg : "rgba(255,255,255,.04)", cursor: off ? "default" : "pointer", opacity: disabled ? 0.5 : 1, position: "relative", display: "flex", flexDirection: "column", justifyContent: "flex-start", alignItems: "stretch" }}>
-            <span style={{ display: "block", height: 96, background: n ? c.gradient : "rgba(0,0,0,.3)" }}><img src={faction.roles[r]?.img} alt="" style={{ height: "100%", width: "100%", objectFit: "contain" }} onError={(e) => { (e.target as HTMLImageElement).style.visibility = "hidden"; }} /></span>
-            {n > 0 && <b style={{ position: "absolute", top: 7, right: 7, minWidth: 26, height: 26, lineHeight: "26px", borderRadius: 13, background: c.primary, color: "#000", fontSize: 14 }}>{n}</b>}
-            <span style={{ display: "block", padding: "8px 7px 10px" }}><b style={{ display: "block", fontSize: 16, color: c.text }}>{one(r)}</b><span style={{ display: "block", fontSize: 13, margin: "3px 0 5px" }}>{WHAT[r]}</span><span style={{ display: "block", fontSize: 13, color: "rgba(255,255,255,.72)" }}>{chance(r)}</span><b style={{ fontSize: 13, color: "#fbbf24" }}>{ROLE_COST[r]} REBEL</b></span>
+    <div ref={box} className={hold ? "sb held" : "sb"} style={{ fontSize: 15, lineHeight: 1.4, color: "rgba(255,255,255,.88)" }} onContextMenu={(e) => { if (g.current) e.preventDefault(); }}>
+      <p style={{ margin: "0 0 8px", fontSize: 14 }}><b>Drag an ant onto another to swap. Drag a kind onto an ant to change him.</b> <span className="sb-t">Hold him a moment to pick him up.</span> Or tap an ant, then a kind.</p>
+      <div className="sb-k" role="group" aria-label="Kinds of ants">
+        {KINDS.map((r) => { const on = s !== null && squad[s] === r; return (
+          <button key={r} type="button" disabled={disabled} aria-pressed={on} onPointerDown={grab(r)} onClick={() => { if (s !== null) change(s, r); }} title={DOES[r]} className="sb-kind" style={{ font: "inherit", color: on ? "#06120a" : "#fff", borderRadius: 10, border: `2px solid ${on ? c.primary : "rgba(255,255,255,.25)"}`, background: on ? c.primary : "rgba(255,255,255,.06)", cursor: "grab" }}>
+            <span style={{ flex: "none" }}>{face(r, null, 38)}</span><span><b style={{ display: "block", fontSize: 14 }}>{name(r)}</b><span style={{ fontSize: 12.5, opacity: 0.88, whiteSpace: "nowrap" }}>{squad.filter((x) => x === r).length} <i className="sb-c" style={{ fontStyle: "normal" }}> · {ROLE_COST[r]} REBEL</i></span></span>
           </button>); })}
       </div>
-      {children}
-      <div style={{ display: "flex", justifyContent: "space-between", flexWrap: "wrap", gap: 8, margin: "16px 0 8px", fontSize: 15 }}><b>Marching order, {squad.length} of {SQUAD_SIZE}</b><span>Squad: {calcSquadCost(squad)} REBEL</span></div>
       <div className="sb-line">
-        {Array.from({ length: SQUAD_SIZE }, (_, i) => { const r = squad[i]; if (!r) return <div key={i} style={{ minHeight: 78, borderRadius: 10, border: "1px dashed rgba(255,255,255,.2)", display: "grid", placeItems: "center", color: "rgba(255,255,255,.45)" }}>{i + 1}</div>; const bad = hits(i).length > 0, on = sel === i, who = captains[i]; return (
-          <button key={i} type="button" disabled={disabled} aria-pressed={on} aria-label={`Place ${i + 1}, ${one(r)}${bad ? ", in danger" : ""}${who ? `, ${who.name}` : ""}`} onClick={() => tap(i)} style={{ font: "inherit", color: "inherit", padding: "3px 0 4px", minHeight: 78, borderRadius: 10, position: "relative", cursor: disabled ? "default" : "pointer", background: on ? "rgba(255,255,255,.24)" : who ? "rgba(251,191,36,.2)" : c.bg, boxShadow: who ? "0 0 0 2px #fbbf24, 0 0 16px rgba(251,191,36,.45)" : "none", border: `2px solid ${on ? "#fff" : bad ? "#ff8a72" : `${c.primary}66`}` }}>
-            <img key={who?.pic || r} src={who?.pic || faction.roles[r]?.img} alt="" style={{ display: "block", margin: "0 auto", height: 44, maxWidth: "88%", objectFit: who ? "cover" : "contain", objectPosition: "50% 15%", borderRadius: who ? 6 : 0 }} onError={(e) => { (e.target as HTMLImageElement).style.visibility = "hidden"; }} />
-            {who && <b style={{ display: "block", fontSize: 13, color: "#fbbf24", lineHeight: 1.15 }}>{who.short}</b>}<span style={{ display: "block", fontSize: 12, fontWeight: 700 }}>{one(r)}</span>
-            <span style={{ position: "absolute", top: 3, left: 5, fontSize: 12, textShadow: "0 0 4px #000,0 0 4px #000" }}>{i + 1}</span>
-            {bad && <span aria-hidden="true" style={{ position: "absolute", top: 3, right: 4, width: 17, height: 17, lineHeight: "17px", borderRadius: "50%", background: "#ff5c40", color: "#fff", fontSize: 13, fontWeight: 900 }}>!</span>}
+        {squad.map((r, i) => { const m = who(i), bad = hits(i), on = s === i, lit = over === i && hold, from = hold?.from === i; return (
+          <button key={i} type="button" data-place={i} disabled={disabled} aria-pressed={on} aria-label={`Place ${i + 1}, ${m ? m.label + ", " : ""}${name(r)}${bad.length ? `, in danger: ${bad.map((x) => PLACE[x]![0]).join(", ")}` : ""}`} onPointerDown={grab(i)} onClick={() => onSel(on ? null : i)}
+            style={{ font: "inherit", color: "#fff", padding: "3px 0 0", minHeight: 88, borderRadius: 11, position: "relative", overflow: "hidden", display: "flex", flexDirection: "column", cursor: "grab", opacity: from ? 0.35 : 1, transform: lit && !from ? "scale(1.07)" : on ? "translateY(-3px)" : "none", transition: "transform .12s", background: lit || on ? "rgba(255,255,255,.24)" : m ? "rgba(251,191,36,.2)" : c.bg, border: `2px solid ${lit || on ? "#fff" : m ? "#fbbf24" : `${c.primary}66`}` }}>
+            <span style={{ position: "absolute", top: 3, left: 6, fontSize: 12.5, fontWeight: 700, textShadow: "0 0 4px #000,0 0 4px #000" }}>{i + 1}</span>
+            {face(r, m, m ? 32 : 44)}
+            {m && <b style={{ fontSize: 12.5, lineHeight: 1.1, color: "#fbbf24" }}>{m.label}</b>}<span style={{ fontSize: 12.5, fontWeight: 700, lineHeight: 1.2 }}>{name(r)}</span>
+            <span style={{ marginTop: "auto", minHeight: 17, fontSize: 11.5, lineHeight: "17px", fontWeight: 800, background: bad.length ? "#d8432a" : "transparent" }}>{bad.length ? PLACE[bad[0]]![0] + (bad.length > 1 ? ` +${bad.length - 1}` : "") : ""}</span>
           </button>); })}
       </div>
-      <div role="status" style={{ minHeight: 44, margin: "9px 0 4px", fontSize: 14.5, display: "flex", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
-        {sel !== null ? <><span><b>Place {sel + 1}, {captains[sel] ? `${captains[sel].name}, ` : ""}{one(squad[sel])}.</b> {h.length ? `In danger: ${h.map((s) => SIGNS[s].name.toLowerCase()).join(", ")}.` : "Safe place."} Tap a kind to change him, or another place to swap.</span><button type="button" style={btn} onClick={() => { onChange(squad.filter((_, i) => i !== sel)); setAt(null); }}>Take him out</button></> : <span>{full ? "Tap a place to change it, or two places to swap them." : "Tap a kind to add it to the line."}{squad.some((_, i) => hits(i).length > 0) ? " A red mark means one of the signs will hit that ant." : ""}</span>}
+      <div aria-live="polite" className="sb-info">
+        <div style={{ flex: 1, minWidth: 220 }}>{s === null ? <>A red word means a sign will hit that ant there. Tap him to see what helps.</> : <>
+          <b>Place {s + 1}: {w ? (w.p.kind === "cast" ? "Champion, " : `Rebel ${w.label}, `) : ""}{name(squad[s])}.</b> {hits(s).length ? hits(s).map((x) => <span key={x} style={{ color: "#ffb7a6" }}><b>{fort?.maybe?.includes(x) ? "Maybe " : ""}{PLACE[x]![0]}:</b> {PLACE[x]![1]}. </span>) : <>{DOES[squad[s]]} {squad[s] !== "bomber" && `${Math.round((BASE_SURVIVAL[squad[s]] + (ronin ? RONIN_BONUS : 0)) * 100)} of 100 come home without help.`}</>}</>}</div>
+        {s !== null && <div style={{ display: "flex", gap: 7 }}>
+          <button type="button" aria-label="Move him one place forward" style={{ ...btn, opacity: s === 0 ? 0.4 : 1 }} disabled={disabled || s === 0} onClick={() => { swap(s, s - 1); onSel(s - 1); }}>←</button><button type="button" aria-label="Move him one place back" style={{ ...btn, opacity: s === SQUAD_SIZE - 1 ? 0.4 : 1 }} disabled={disabled || s === SQUAD_SIZE - 1} onClick={() => { swap(s, s + 1); onSel(s + 1); }}>→</button>
+          {w && w.q > 0 && <button type="button" style={btn} disabled={disabled} onClick={() => { const p = picks.map((x, k) => ({ ...x, at: at[k] })); onPicks([p[w.q], ...p.filter((_, k) => k !== w.q)]); }}>Let him lead</button>}
+        </div>}
+        <div style={{ display: "flex", gap: 7 }}><button type="button" disabled={disabled} style={btn} onClick={() => { onSel(null); onChange([...auto]); }}>Start over</button>
+          {lastSquad?.length === SQUAD_SIZE && <button type="button" disabled={disabled} title="The same line twice in a row: 10% fewer come home" style={btn} onClick={() => { onSel(null); onChange([...lastSquad]); }}>Last line (-10%)</button>}</div>
       </div>
-      <div style={{ display: "flex", gap: 9, flexWrap: "wrap", marginTop: 6 }}>
-        <button type="button" disabled={disabled} style={btn} onClick={() => { setAt(null); onChange([...auto]); }}>Basic squad</button>
-        {lastSquad?.length === SQUAD_SIZE && <button type="button" disabled={disabled} style={btn} onClick={() => { setAt(null); onChange([...lastSquad]); }}>Last squad</button>}
-        <button type="button" disabled={disabled} style={{ ...btn, background: "rgba(255,255,255,.05)", border: "1px solid rgba(255,255,255,.18)", color: "rgba(255,255,255,.8)" }} onClick={() => { setAt(null); onChange([]); }}>Clear</button>
-        <span style={{ alignSelf: "center", fontSize: 13.5, color: "rgba(255,255,255,.72)" }}>Send the same squad twice in a row and 10% fewer come home.</span>
-      </div>
-      <style>{`.sb-roles{display:grid;grid-template-columns:repeat(5,1fr);gap:10px}.sb-line{display:grid;grid-template-columns:repeat(10,1fr);gap:6px}@media(max-width:760px){.sb-roles{grid-template-columns:repeat(3,1fr);gap:8px}.sb-line{grid-template-columns:repeat(5,1fr)}}`}</style>
+      {hold && dragged && <div aria-hidden="true" style={{ position: "fixed", left: hold.x, top: hold.y, transform: "translate(-50%,-62%) rotate(-3deg)", zIndex: 3000, pointerEvents: "none", width: 88, padding: "6px 0", borderRadius: 11, textAlign: "center", background: "#17222a", border: `2px solid ${dragged.w ? "#fbbf24" : c.primary}`, boxShadow: "0 14px 34px rgba(0,0,0,.65)", color: "#fff", fontSize: 13, fontWeight: 800 }}>{face(dragged.r, dragged.w, 54)}{dragged.w ? dragged.w.label : name(dragged.r)}</div>}
+      <style>{`.sb button{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}.sb.held,.sb.held button{cursor:grabbing!important}.sb-k{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin-bottom:9px}.sb-kind{display:flex;align-items:center;justify-content:center;gap:9px;padding:4px 6px;text-align:left;line-height:1.2}.sb-line{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px}.sb-info{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:9px;font-size:14.5px;min-height:40px}.sb-t{display:none}@media(pointer:coarse){.sb-t{display:inline}}@media(max-width:760px){.sb-line{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}.sb-k{gap:5px}.sb-c{display:none}.sb-kind{flex-direction:column;gap:1px;text-align:center;padding:4px 0}}`}</style>
     </div>
   );
 }
