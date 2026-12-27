@@ -18,6 +18,7 @@ import { castleTex } from "../SiegeWar/castle";
 import { Weather, roll, wetSnow } from "../SiegeWar/weather";
 import { Steps } from "../SiegeWar/steps";
 import { SKIES } from "../SiegeWar/stage";
+import { SIGNS } from "../../lib/raidRules";
 import { Particles, Rings } from "../SiegeWar/fx";
 import { CHAMPS } from "../SiegeWar/kits";
 import { Army, SLUNG } from "./army";
@@ -144,7 +145,7 @@ export async function createBattle(canvas, o) {
     if (u.role === "bomber") { const at = f ? f.p.clone() : V(u.p.x * 0.6, 0, 7.4); at.z = Math.max(at.z, 5.6) + 0.6; if (i === lastBomb) at.set(at.x * 0.4, 0, 8.4 + GZ); flying.push({ from: u.p.clone().setY(1.9), to: at, t: 0, i }); return; }
     stop = 0.07; shake = Math.max(shake, 0.3); sfx("slash_hit_" + (1 + Math.floor(R() * 2)), 0.9);
     if (win) { const d = f ? dirTo(u, f) : V(0, 0, 1); spark(f ? between(u, f) : u.p.clone().setY(1.2), d, 1.3); if (f) pay(f, d, 1.1); const n = f ? elabel(f) : "the gate guard"; feed(u.role === "carrier" ? `${label(u)} breaks through for the loot` : u.role === "guard" ? `${label(u)} held the line against ${n}` : u.role === "scout" ? `${label(u)} slipped past ${n}` : `${label(u)} cut down ${n}`, "good"); }
-    else { const d = f ? dirTo(f, u) : V(0, 0, -1); spark(f ? between(u, f) : u.p.clone().setY(1.2), d, 1.2, [4, 1.1, 0.7]); pay(u, d, 1.1); feed(down(u, `${label(u)} fell to ${f ? elabel(f) : "the " + o.enemy.name}`), "bad"); } };
+    else { const d = f ? dirTo(f, u) : V(0, 0, -1); spark(f ? between(u, f) : u.p.clone().setY(1.2), d, 1.2, [4, 1.1, 0.7]); pay(u, d, 1.1); feed(down(u, o.slots[i].why ? `${label(u)} was ${SIGNS[o.slots[i].why].fell}` : `${label(u)} fell to ${f ? elabel(f) : "the " + o.enemy.name}`), "bad"); } };
   const settle = (i) => { const u = A[i], win = !!o.slots[i].survived; u.settled = true; doneN++; if (win && u.alive) { if (u.foe) { u.foe.foe = null; u.foe = null; } if (u.role === "carrier") { u.run = "loot"; homeN++; } else if (u.role === "scout") u.run = "fire"; else if (u.role === "bomber") u.run = "back"; } hud({ current: doneN }); o.on({ k: "unit", i, survived: win }); };
 
   // ── the ending: whoever is left, together, each in his own way
