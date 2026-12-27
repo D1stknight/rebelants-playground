@@ -16,7 +16,7 @@ import type { Biome } from "./biomes";
 const makeSafe = () => new ShaderPass(new ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: { inputBuffer: { value: null } }, vertexShader: "varying vec2 u;void main(){u=position.xy*.5+.5;gl_Position=vec4(position.xy,1.,1.);}", fragmentShader: "varying vec2 u;uniform sampler2D inputBuffer;void main(){vec4 c=texture2D(inputBuffer,u);bvec3 ok=greaterThanEqual(c.rgb,vec3(0.));gl_FragColor=vec4(ok.r?min(c.r,7.):0.,ok.g?min(c.g,7.):0.,ok.b?min(c.b,7.):0.,c.a>=0.?min(c.a,1.):1.);}" }), "inputBuffer");
 
 export type StageActor = { id: number; factionId: string; anim: ArenaAnim; animKey: number; dead: boolean; scale: number; flashKey: number; pos: [number, number, number]; dissolveAt?: number | null; boss?: boolean; queen?: boolean; stage?: number; look?: number };
-export type StageFx = { id: number; kind: "sparks" | "slash" | "glyph" | "dome" | "poison" | "dust" | "dissolve"; x: number; z: number; color: string; t0: number; life: number };
+export type StageFx = { id: number; kind: "sparks" | "slash" | "glyph" | "dome" | "poison" | "dust" | "dissolve" | "aura"; x: number; z: number; color: string; t0: number; life: number };
 
 type Props = {
   biome: Biome;
@@ -24,6 +24,8 @@ type Props = {
   player: StageActor;
   enemies: StageActor[];
   targetId: number | null;
+  /** the fight is won: he turns round to you and celebrates */ cheer?: boolean;
+  /** nobody sees it now (a finishing move plays on top): stop drawing */ paused?: boolean;
   /** swing → contact in ms, per "player:attack" / "enemy:magic" … (the UI waits exactly this long) */
   impact: Record<string, number>;
   onPickTarget: (id: number) => void;
@@ -55,7 +57,7 @@ export function enemySlots(n: number): [number, number, number][] {
   if (n === 2) return [[-1.0, 0, -1.4], [0.9, 0, -2.1]];
   return [[-1.6, 0, -1.2], [-0.25, 0, -2.3], [0.85, 0, -1.9]];
 }
-export const FX_LIFE: Record<StageFx["kind"], number> = { sparks: 450, slash: 280, glyph: 900, dome: 700, poison: 800, dust: 900, dissolve: 1400 };
+export const FX_LIFE: Record<StageFx["kind"], number> = { sparks: 450, slash: 280, glyph: 900, dome: 700, poison: 800, dust: 900, dissolve: 1400, aura: 1200 };
 
 export function Atmosphere({ biome }: { biome: Biome }) {
   const { scene } = useThree();
@@ -160,8 +162,9 @@ export function Motes({ color, count = 50 }: { color: string; count?: number }) 
   );
 }
 
-function CameraRig({ shakeRef, focus }: { shakeRef: React.MutableRefObject<number>; focus: React.MutableRefObject<[number, number, number] | null> }) {
+function CameraRig({ shakeRef, focus, cheer }: { cheer: boolean; shakeRef: React.MutableRefObject<number>; focus: React.MutableRefObject<[number, number, number] | null> }) {
   const { camera, size } = useThree();
+  const near = useRef(0);
   const cur = useRef({ lx: CAM_LOOK[0], ly: CAM_LOOK[1], lz: CAM_LOOK[2] });
   useEffect(() => {
     const cam = camera as PerspectiveCamera; const aspect = size.width / Math.max(1, size.height);
@@ -177,7 +180,9 @@ function CameraRig({ shakeRef, focus }: { shakeRef: React.MutableRefObject<numbe
     // a tall phone screen: a little to the side, so your own fighter stays in the picture
     const tall = Math.max(0, Math.min(1, (1 - size.width / Math.max(1, size.height)) / 0.5));
     camera.position.set(CAM_POS[0] + tall * 0.55 + Math.sin(t * 0.3) * 0.05 + (Math.random() - 0.5) * s * 0.08, CAM_POS[1] + Math.sin(t * 0.45) * 0.03 + (Math.random() - 0.5) * s * 0.05, CAM_POS[2]);
-    camera.lookAt(c.lx + tall * 0.22, c.ly - tall * 0.35, c.lz);
+    const n = (near.current += ((cheer ? 1 : 0) - near.current) * Math.min(1, dt * 3.2)); if (n > 0.002) { camera.position.x += (PLAYER_POS[0] * 0.55 - camera.position.x) * n; camera.position.y += (1.3 - camera.position.y) * n; camera.position.z -= 0.65 * n; }
+    const mx = (a: number, b: number) => a + (b - a) * n;
+    camera.lookAt(mx(c.lx + tall * 0.22, PLAYER_POS[0] - 0.05), mx(c.ly - tall * 0.35, 0.95), mx(c.lz, PLAYER_POS[2]));
   });
   return null;
 }
@@ -196,6 +201,7 @@ function FxNode({ fx }: { fx: StageFx }) {
       case "glyph": { const m = G.children[0] as Mesh; m.position.set(x, 0.035, z); m.rotation.z = e * 2.5; m.scale.setScalar(0.6 + e * 0.5); (m.material as any).opacity = 0.9 * (1 - k * k); break; }
       case "dome": { const m = G.children[0] as Mesh; m.position.set(x, 0.85, z); m.scale.setScalar(0.9 + Math.sin(k * Math.PI) * 0.12); (m.material as any).opacity = 0.2 * Math.sin(k * Math.PI); break; }
       case "poison": G.children.forEach((m, i) => { const s = seeds[i]; m.position.set(x + Math.cos(s.a) * s.r * 0.6, 0.2 + e * (1.2 + s.v * 0.6), z + Math.sin(s.a) * s.r * 0.4); m.scale.setScalar(0.03 * (1 - k)); }); break;
+      case "aura": G.children.forEach((m, i) => { const s = seeds[i], u = (k * 1.5 + i / 14) % 1, a = s.a + k * 5; m.position.set(x + Math.cos(a) * (0.62 - u * 0.25), 0.05 + u * 2, z + Math.sin(a) * (0.62 - u * 0.25)); m.scale.set(0.022, 0.09, 0.022).multiplyScalar(Math.sin(u * Math.PI) * Math.min(1, (1 - k) * 4)); }); break;
       case "dust": { const m = G.children[0] as Mesh; m.position.set(x, 0.04, z); m.scale.setScalar(0.3 + e * 1.4); (m.material as any).opacity = 0.55 * (1 - k); break; }
       case "dissolve": G.children.forEach((m, i) => { const s = seeds[i]; const kk = Math.min(1, Math.max(0, (k - (i % 5) * 0.08) / 0.8)); m.position.set(x + Math.cos(s.a + kk * 2) * s.r * 0.45, 0.3 + kk * (1.6 + s.v * 0.7), z + Math.sin(s.a + kk * 2) * s.r * 0.3); m.scale.setScalar(0.04 * Math.sin(kk * Math.PI) * s.v); }); break;
     }
@@ -207,6 +213,7 @@ function FxNode({ fx }: { fx: StageFx }) {
       {fx.kind === "glyph" && (<mesh rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.45, 0.62, 6, 1]} /><meshBasicMaterial color={fx.color} transparent opacity={0.9} side={DoubleSide} blending={AdditiveBlending} depthWrite={false} /></mesh>)}
       {fx.kind === "dome" && (<mesh><sphereGeometry args={[0.75, 24, 16]} /><meshBasicMaterial color={fx.color} transparent opacity={0.2} side={DoubleSide} blending={AdditiveBlending} depthWrite={false} /></mesh>)}
       {fx.kind === "poison" && seeds.map((_, i) => (<mesh key={i}><sphereGeometry args={[1, 5, 5]} /><meshBasicMaterial color={fx.color} transparent blending={AdditiveBlending} depthWrite={false} /></mesh>))}
+      {fx.kind === "aura" && seeds.map((_, i) => (<mesh key={i}><sphereGeometry args={[1, 6, 6]} /><meshBasicMaterial color={fx.color} transparent blending={AdditiveBlending} depthWrite={false} /></mesh>))}
       {fx.kind === "dust" && (<mesh rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.5, 0.9, 32]} /><meshBasicMaterial color="#8a8073" transparent opacity={0.55} side={DoubleSide} depthWrite={false} /></mesh>)}
       {fx.kind === "dissolve" && seeds.map((_, i) => (<mesh key={i}><sphereGeometry args={[1, 5, 5]} /><meshBasicMaterial color={i % 4 ? fx.color : "#ffffff"} transparent blending={AdditiveBlending} depthWrite={false} /></mesh>))}
     </group>
@@ -224,7 +231,7 @@ function TargetRing({ pos, color }: { pos: [number, number, number]; color: stri
   );
 }
 
-export default function DescentStage({ biome, own = null, player, enemies, targetId, impact, onPickTarget, shake, speedRef, fx, renderEnemyLabel, renderEnemyFloats }: Props) {
+export default function DescentStage({ biome, own = null, player, enemies, targetId, paused = false, cheer = false, impact, onPickTarget, shake, speedRef, fx, renderEnemyLabel, renderEnemyFloats }: Props) {
   const pImp = { attack: impact["player:attack"], magic: impact["player:magic"], trick: impact["player:trick"] }, eImp = { attack: impact["enemy:attack"], magic: impact["enemy:magic"], trick: impact["enemy:trick"] };
   const safe = useMemo(makeSafe, []);
   const shakeRef = useRef(0); useEffect(() => { if (shake > 0) shakeRef.current = Math.max(shakeRef.current, shake); }, [shake]);
@@ -232,9 +239,10 @@ export default function DescentStage({ biome, own = null, player, enemies, targe
   const target = enemies.find((e) => e.id === targetId) || null; focus.current = target ? target.pos : null;
   return (
     <div style={{ position: "absolute", inset: 0, background: `radial-gradient(ellipse at 50% 30%, ${biome.skyTop} 0%, ${biome.skyBottom} 55%, #000 100%)` }}>
-      <Canvas dpr={[1, 1.5]} shadows gl={{ alpha: true, antialias: false }} onCreated={({ gl }) => { gl.toneMappingExposure = 1.55; }} camera={{ position: CAM_POS, fov: 42, near: 0.1, far: 40 }} style={{ position: "absolute", inset: 0 }}>
+      <Canvas frameloop={paused ? "never" : "always"} dpr={[1, 1.5]} shadows gl={{ alpha: true, antialias: false }} onCreated={({ gl }) => { gl.toneMappingExposure = 1.55; }} camera={{ position: CAM_POS, fov: 42, near: 0.1, far: 40 }} style={{ position: "absolute", inset: 0 }}>
         <Atmosphere biome={biome} />
-        <CameraRig shakeRef={shakeRef} focus={focus} />
+        <CameraRig shakeRef={shakeRef} focus={focus} cheer={cheer} />
+        {cheer && <pointLight position={[CAM_POS[0], 2, CAM_POS[2] - 0.2]} intensity={7} distance={6} color="#ffe9d0" />}
         <ambientLight color={biome.ambientColor} intensity={1.0} />
         <hemisphereLight args={[biome.keyLightColor, biome.skyBottom, 0.6]} />
         <directionalLight position={[2, 4, 3]} intensity={2.6} color={biome.keyLightColor} castShadow shadow-mapSize={[1024, 1024]} />
@@ -246,7 +254,7 @@ export default function DescentStage({ biome, own = null, player, enemies, targe
         {target && !target.dead && <TargetRing pos={target.pos} color="#ffd166" />}
         <Suspense fallback={<Html center zIndexRange={[5, 0]} style={{ pointerEvents: "none" }}><div style={{ fontFamily: "'Noto Serif JP', serif", letterSpacing: "0.4em", fontSize: 12, color: biome.particleColor, whiteSpace: "nowrap", textShadow: "0 0 20px #000", animation: "hdPulse 1.2s ease-in-out infinite" }}>◆ THE HIVE STIRS ◆</div><style>{`@keyframes hdPulse{0%,100%{opacity:.35}50%{opacity:1}}`}</style></Html>}>
           {hasChampion(player.factionId)
-            ? <StandIn key={own?.body || "champion"} instead={<UniverseCharacter factionId={player.factionId} anim={player.anim} animKey={player.animKey} position={PLAYER_POS} rotationY={Math.PI - 0.15} speedRef={speedRef} flashKey={player.flashKey} impactMs={pImp} lungeTo={player.anim === "attack" && target ? target.pos : null} />}><UniverseCharacter own={own} factionId={player.factionId} anim={player.anim} animKey={player.animKey} position={PLAYER_POS} rotationY={Math.PI - 0.15} speedRef={speedRef} flashKey={player.flashKey} impactMs={pImp} lungeTo={player.anim === "attack" && target ? target.pos : null} /></StandIn>
+            ? <StandIn key={own?.body || "champion"} instead={<UniverseCharacter factionId={player.factionId} anim={player.anim} animKey={player.animKey} position={PLAYER_POS} rotationY={cheer ? 2 * Math.PI - 0.22 : Math.PI - 0.15} speedRef={speedRef} flashKey={player.flashKey} impactMs={pImp} lungeTo={player.anim === "attack" && target ? target.pos : null} />}><UniverseCharacter own={own} factionId={player.factionId} anim={player.anim} animKey={player.animKey} position={PLAYER_POS} rotationY={cheer ? 2 * Math.PI - 0.22 : Math.PI - 0.15} speedRef={speedRef} flashKey={player.flashKey} impactMs={pImp} lungeTo={player.anim === "attack" && target ? target.pos : null} /></StandIn>
             : <ArenaCharacter scale={0.86} factionId={player.factionId} anim={player.anim} animKey={player.animKey} position={PLAYER_POS} rotationY={Math.PI - 0.15} dead={player.dead} speedRef={speedRef} flashKey={player.flashKey} holdOn={["lose"]} actionSpeed={1.25} clipOffsets={CLIP_OFFSETS} />}
           {enemies.map((e) => (
             <group key={e.id}>

@@ -4,7 +4,7 @@ import React from "react";
 import type { Card } from "../../lib/descentCards";
 
 export const TITLE = `"Shippori Mincho B1","Noto Serif JP",serif`, TEXT = `"Zen Kaku Gothic New",system-ui,sans-serif`;
-export const TYPE = { attack: { name: "Attack", c: "#ff6b5e" }, skill: { name: "Skill", c: "#5ecbf0" }, power: { name: "Power", c: "#c48bff" } } as const;
+export const TYPE = { attack: { name: "Attack", c: "#ff6b5e" }, skill: { name: "Skill", c: "#5ecbf0" }, power: { name: "Power", c: "#c48bff" }, finisher: { name: "Finisher", c: "#ff4b3a" } } as const;
 export const RARE: Record<string, { name: string; c: string }> = { starter: { name: "", c: "#8d8792" }, common: { name: "Common", c: "#c9d3da" }, rare: { name: "Rare", c: "#b07bff" }, legendary: { name: "Legendary", c: "#ffb545" }, faction: { name: "Yours only", c: "#ff7ab8" } };
 const base = (id: string) => id.replace(/\+$/, "");
 
@@ -18,24 +18,27 @@ button.hc{cursor:pointer}button.hc:focus-visible{outline:3px solid #fff;outline-
 .hc-n{margin:calc(var(--w)*-.07) calc(var(--w)*.075) 0;position:relative;font:800 calc(var(--w)*.118)/1.12 ${TITLE}}.hc-n.up{color:#ffd76b}
 .hc-k{margin:2px calc(var(--w)*.075) 0;font-size:max(11px,calc(var(--w)*.085));color:var(--t);font-weight:700}
 .hc-x{margin:calc(var(--w)*.035) calc(var(--w)*.075);font-size:max(11.5px,calc(var(--w)*.098));line-height:1.3;color:rgba(247,241,232,.93)}.hc-x b{color:#7df0b0}.hc-x b.dn{color:#ff9d8f}
+.hc-on{display:block;margin-top:4px;font-weight:800;color:#d9b8ff}.hc.pw{box-shadow:0 0 16px rgba(178,112,255,.55),0 8px 22px rgba(0,0,0,.6);background:#1f1430}.hc.pw .hc-art:after{background:linear-gradient(transparent,#1f1430)}
+.hc.fin{border-width:3px;background:linear-gradient(#3a0d10,#17080b);box-shadow:0 0 24px rgba(255,75,58,.6),0 8px 22px rgba(0,0,0,.6)}.hc.fin .hc-art:after{background:linear-gradient(transparent,#350c0f)}.hc.fin .hc-cost{background:radial-gradient(circle at 38% 30%,#ffd9b0,#ff4b3a 60%,#8f1717);color:#fff}
 .hc.off{filter:saturate(.35) brightness(.55)}.hc.sel{transform:translateY(-26px) scale(1.08);box-shadow:0 0 0 3px #ffd76b,0 0 34px rgba(255,215,107,.6);z-index:5}
 .hc-key{position:absolute;right:7px;bottom:5px;font-size:11px;opacity:.45}
 @media(hover:hover){button.hc:not(.off):not(.sel):hover{transform:translateY(-18px) scale(1.06);z-index:4;box-shadow:0 0 0 2px var(--t),0 14px 34px rgba(0,0,0,.7)}}
 `;
 
-interface Props { c: Card; cost?: number; onClick?: () => void; sel?: boolean; off?: boolean; w?: number | string; hotkey?: number; label?: string; style?: React.CSSProperties;
+interface Props { /** a finishing move in place of a card: his picture and name */ fin?: { id: string; name: string; text: string }; c?: Card; cost?: number; onClick?: () => void; sel?: boolean; off?: boolean; w?: number | string; hotkey?: number; label?: string; style?: React.CSSProperties;
   /** what one hit really does now (strength, relics); shown in place of the printed number */ dmg?: number }
-export default function CardFace({ c, cost, onClick, sel, off, w, hotkey, label, style, dmg }: Props) {
-  const t = TYPE[c.type], r = RARE[c.rarity] || RARE.common, shownCost = c.effect.xCost ? "X" : cost ?? c.cost;
+const NONE = { id: "", name: "", type: "attack", cost: 0, target: "enemy", rarity: "faction", text: "", effect: {} } as Card;
+export default function CardFace({ c: card, fin, cost, onClick, sel, off, w, hotkey, label, style, dmg }: Props) {
+  const c = fin ? { ...NONE, ...fin } : card || NONE, t = fin ? TYPE.finisher : TYPE[c.type], r = RARE[c.rarity] || RARE.common, shownCost = c.effect.xCost ? "X" : cost ?? c.cost;
   const m = dmg != null && c.effect.dmg != null && dmg !== c.effect.dmg ? c.text.match(/^(.*?[Dd]eal )(\d+)(.*)$/) : null;
   const inside = <>
-    <span className={`hc-cost${typeof shownCost === "number" && shownCost < c.cost ? " low" : ""}`}>{shownCost}</span>
-    <span className="hc-art"><img src={`/descent/cards/${base(c.id)}.webp`} alt="" loading="lazy" draggable={false} onError={e => { (e.target as HTMLImageElement).style.display = "none"; }} /></span>
+    <span className={`hc-cost${typeof shownCost === "number" && shownCost < c.cost ? " low" : ""}`}>{fin ? "1×" : shownCost}</span>
+    <span className="hc-art"><img src={fin ? `/descent/fin/${c.id}.webp` : `/descent/cards/${base(c.id)}.webp`} alt="" loading="lazy" draggable={false} onError={e => { (e.target as HTMLImageElement).style.display = "none"; }} /></span>
     <span className={`hc-n${c.up ? " up" : ""}`}>{c.name}</span>
     <span className="hc-k">{t.name}{c.target === "all" ? ", all enemies" : ""}</span>
-    <span className="hc-x">{m ? <>{m[1]}<b className={dmg! < c.effect.dmg! ? "dn" : ""}>{dmg}</b>{m[3]}</> : c.text}</span>
+    <span className="hc-x">{m ? <>{m[1]}<b className={dmg! < c.effect.dmg! ? "dn" : ""}>{dmg}</b>{m[3]}</> : c.text}{c.type === "power" && <span className="hc-on">Lasts the whole fight</span>}</span>
     {hotkey != null && <span className="hc-key">{hotkey}</span>}
   </>;
-  const st = { ["--t" as any]: t.c, ["--r" as any]: r.c, ...(w ? { ["--w" as any]: typeof w === "number" ? `${w}px` : w } : {}), ...style } as React.CSSProperties, cls = `hc${sel ? " sel" : ""}${off ? " off" : ""}`;
+  const st = { ["--t" as any]: t.c, ["--r" as any]: fin ? t.c : r.c, ...(w ? { ["--w" as any]: typeof w === "number" ? `${w}px` : w } : {}), ...style } as React.CSSProperties, cls = `hc${sel ? " sel" : ""}${off ? " off" : ""}${fin ? " fin" : c.type === "power" ? " pw" : ""}`;
   return onClick ? <button type="button" className={cls} style={st} onClick={onClick} aria-label={label || `${c.name}. ${c.text}`} aria-pressed={sel}>{inside}</button> : <span className={cls} style={st}>{inside}</span>;
 }

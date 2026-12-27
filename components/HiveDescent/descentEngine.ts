@@ -69,7 +69,8 @@ export type Player = {
 export type Who = "player" | { enemy: number };
 export type Ev =
   | { t: "play"; card: Card; target: number | null }
-  | { t: "anim"; who: Who; anim: "attack" | "defend" | "magic" | "trick" | "hit" | "win" | "lose" }
+  | { t: "finisher"; target: number; kills: boolean }
+  | { t: "anim"; who: Who; anim: "attack" | "defend" | "magic" | "trick" | "hit" | "win" | "lose" | "power" | "cast" | "focus" }
   | { t: "dmg"; who: Who; amount: number; blocked: number; crit?: boolean; kind?: "poison" | "burn" | "thorns" | "self" }
   | { t: "dodge" }
   | { t: "block"; who: Who; amount: number }
@@ -104,6 +105,8 @@ export type Run = {
   deck: Card[];                 // the run's full deck (persists between floors)
   draw: Card[]; hand: Card[]; discard: Card[]; exhaust: Card[];
   turnNo: number; rng: number;
+  /** the finishing move chosen before the run (an id of components/fight/finishers), once per run */
+  finisher: string | null; finisherUsed: boolean;
   unbanked: number; banked: number; phase: Phase;
   rewardOffers: RewardOffer[];
   paths: TunnelKind[]; tunnel: TunnelKind; room: Room | null; pending: RoomAct | null; trail: TunnelKind[];
@@ -184,11 +187,12 @@ export function applyRelic(p: Player, r: Relic): Player {
 }
 
 // ── Run lifecycle ─────────────────────────────────────────────────────────────
-export function newRun(seed: string, factionId: string): Run {
+export function newRun(seed: string, factionId: string, finisher: string | null = null): Run {
   const faction = getDescentFaction(factionId);
   const run: Run = {
     seed, factionId, faction, floor: 1, enemies: [], player: basePlayer(), relics: [],
     deck: starterDeck(factionId), draw: [], hand: [], discard: [], exhaust: [], turnNo: 0, rng: 0,
+    finisher, finisherUsed: false,
     unbanked: 0, banked: 0, phase: "intro", rewardOffers: [], paths: [], tunnel: "hunt", room: null, pending: null, trail: [], startedAt: Date.now(), turns: 0, kills: 0, crits: 0, cardsPlayed: 0, maxFloorReached: 1,
   };
   const l1 = floorLineup(1); run.enemies = l1.map((k, i) => makeEnemy(run, 1, i, k, l1.length));
@@ -319,7 +323,7 @@ export function playCard(run0: Run, handIdx: number, targetId: number | null): {
   run.hand.splice(handIdx, 1);
   run.cardsPlayed++;
   evs.push({ t: "play", card, target: target ? target.id : null });
-  evs.push({ t: "anim", who: "player", anim: card.type === "attack" ? "attack" : card.type === "power" ? "magic" : card.effect.block ? "defend" : "trick" });
+  evs.push({ t: "anim", who: "player", anim: card.type === "attack" ? "attack" : card.type === "power" ? "power" : card.effect.block ? "defend" : card.target === "self" ? "focus" : "cast" });
   const ef = card.effect;
   const targets: Enemy[] = card.target === "all" ? alive : target ? [target] : [];
 
@@ -359,6 +363,24 @@ export function playCard(run0: Run, handIdx: number, targetId: number | null): {
   checkEnemyDeaths(run, evs);
   if (p.hp <= 0) { handlePlayerDeath(run, evs); return { run, evs }; }
   checkFloorClear(run, evs);
+  return { run, evs };
+}
+
+// ── The finishing move: once per run, free ────────────────────────────────────
+export const FINISH_BOSS = 0.5, FINISH_QUEEN = 60;
+/** null = it works on this one now; otherwise the reason why not */
+export function finishBlocked(run: Run, e: Enemy): string | null {
+  if (!run.finisher || run.finisherUsed || run.phase !== "battle" || !e.alive) return "Not now";
+  return e.isBoss && e.kind !== "the_queen" && e.hp > e.maxHp * FINISH_BOSS ? `${e.name} must be below half health first` : null;
+}
+/** Any enemy falls, a boss once he is below half. The Queen is too strong to fall: she loses health. */
+export function playFinisher(run0: Run, targetId: number): { run: Run; evs: Ev[] } {
+  const run = clone(run0), evs: Ev[] = [], e = run.enemies.find((x) => x.id === targetId);
+  if (!e || finishBlocked(run, e)) return { run: run0, evs };
+  run.finisherUsed = true; const kills = e.kind !== "the_queen", dmg = kills ? e.hp : Math.min(e.hp, FINISH_QUEEN);
+  evs.push({ t: "finisher", target: e.id, kills });
+  e.hp -= dmg; if (kills) e.block = 0; evs.push({ t: "dmg", who: { enemy: e.id }, amount: dmg, blocked: 0 });
+  checkEnemyDeaths(run, evs); checkFloorClear(run, evs);
   return { run, evs };
 }
 

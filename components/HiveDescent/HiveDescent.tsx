@@ -10,8 +10,10 @@ import { BIOMES } from "./biomes";
 import { newRun, rarityForRun, totalPossibleRebel, type Run } from "./descentEngine";
 import GameBoards, { recordBoardRun } from "../GameBoards";
 import { TEXT, TITLE } from "./CardFace";
+import { GLORY, SORROW } from "../arena/celebrate";
 import type { DescentOwn } from "./FactionPicker";
 
+const ChampionPreview = dynamic(() => import("./ChampionPreview"), { ssr: false });
 const FactionPicker = dynamic(() => import("./FactionPicker"), { ssr: false });
 const DescentBattle = dynamic(() => import("./DescentBattle"), { ssr: false });
 
@@ -39,18 +41,20 @@ const HiveDescent: React.FC = () => {
   const [best, setBest] = useState<Best | null>(null);
   const [starting, setStarting] = useState(false);
   const [err, setErr] = useState("");
+  const [tall, setTall] = useState(false);
+  useEffect(() => { const u = () => setTall(window.innerWidth < 760 || window.innerWidth < window.innerHeight); u(); window.addEventListener("resize", u); return () => window.removeEventListener("resize", u); }, []);
   const seed = useMemo(() => todaySeed(), []);
   useEffect(() => { setBest(loadBest()); }, []);
 
   const canStart = balance >= cost && !starting;
 
   const [own, setOwn] = useState<DescentOwn | null>(null);   // your forged Rebel, in the champion's place: looks and sword only
-  async function handleConfirmFaction(id: string, mine: DescentOwn | null) {
+  async function handleConfirmFaction(id: string, mine: DescentOwn | null, finisher: string) {
     if (!canStart) return;
     setOwn(mine); setStarting(true); setErr("");
     const s = await spend(cost, "descent");
     if (!s?.ok) { setStarting(false); setErr("The entry could not be paid. Check your REBEL and try again."); setRunState("lobby"); return; }
-    setRun(newRun(seed, id)); setRunState("running"); setStarting(false);
+    setRun(newRun(seed, id, finisher)); setRunState("running"); setStarting(false);
   }
 
   // ── finish (once per run)
@@ -101,7 +105,7 @@ const HiveDescent: React.FC = () => {
     const stats: [string, string][] = [["Floor", String(run.maxFloorReached)], ["Enemies down", String(run.kills)], ["Cards played", String(run.cardsPlayed)], ["Turns", String(run.turns)]];
     return (
       <div className="hd" style={{ ["--c" as any]: victory ? "#ffd76b" : cashed ? "#7df0b0" : "#ff7a6b" }}><Style />
-        <div className="hd-end">
+        <div className="hd-end"><div className="hd-him"><ChampionPreview factionId={run.factionId} own={own} moves={victory || cashed ? GLORY : SORROW} x={tall ? 0 : 1.05} y={tall ? 0.42 : 0} /></div><div className="hd-res">
           <h1>{victory ? "The Queen falls" : cashed ? "You escaped the hive" : "The hive claims you"}</h1>
           <p>{victory ? `Ten floors, and ${who} walks out.` : cashed ? `${who} left with the loot after floor ${run.floor}.` : `${who} fell on floor ${run.floor}. Half of what you found went with it.`}</p>
           <div className="hd-won">+{run.banked} REBEL</div>
@@ -109,7 +113,7 @@ const HiveDescent: React.FC = () => {
           {run.relics.length > 0 && <p style={{ fontSize: 16 }}>Relics: {run.relics.map((x) => x.name).join(", ")}</p>}
           <div className="hd-two"><button type="button" className="hd-go" disabled={!canStart} onClick={() => { setRun(null); setRunState("picking"); }}>Descend again, {cost} REBEL</button><button type="button" className="hd-b" onClick={() => { setRunState("lobby"); setRun(null); }}>Back to the start</button></div>
           <div style={{ width: "100%", maxWidth: 560, margin: "34px auto 0", textAlign: "left" }}><GameBoards game="descent" playerId={pid} accent="#ffd76b" font={TEXT} compact /></div>
-        </div>
+        </div></div>
       </div>
     );
   }
@@ -153,9 +157,9 @@ const css = `
 .hd-b{border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.07);color:inherit;border-radius:12px;min-height:56px;padding:0 24px;font:700 17px/1 ${TEXT};cursor:pointer}.hd-two{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;margin-top:28px}
 .hd-w{max-width:1120px;margin:0 auto;padding:24px 20px 46px}.hd-w h2{font-size:34px;margin:48px 0 18px}.hd-steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:26px}.hd-steps b{font:800 23px/1.2 ${TITLE};color:#ffd76b}.hd-steps p{margin-top:6px;opacity:.88}
 .hd-way{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px 10px}.hd-way>div{position:relative;border:2px solid rgba(255,255,255,.12);border-radius:13px;padding:13px;min-height:122px;display:flex;flex-direction:column}.hd-way b{font:800 32px/1 ${TITLE}}.hd-way span{margin-top:6px;font-weight:700;line-height:1.25;flex:1}.hd-way i{font-style:normal;color:#ffd76b;font-weight:800}.hd-way em{position:absolute;top:12px;right:12px;font-style:normal;font-size:14px;font-weight:800;color:#7df0b0}.hd-way em.x{color:#ff9d8f}
-.hd-end{min-height:100vh;display:grid;align-content:center;justify-items:center;text-align:center;padding:40px 18px;background:radial-gradient(ellipse at 50% 0,color-mix(in srgb,var(--c) 26%,transparent),transparent 60%)}.hd-end h1{font-size:clamp(42px,8vw,92px);line-height:1;color:var(--c)}.hd-end>p{font-size:20px;margin-top:16px}.hd-won{font:800 clamp(38px,6vw,64px)/1 ${TITLE};color:#ffd76b;margin:26px 0 12px}
+.hd-end{position:relative;min-height:100vh}.hd-him{position:fixed;inset:0}.hd-him:after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent 34%,rgba(7,5,10,.88) 66%)}.hd-res{position:relative;min-height:100vh;margin-left:46%;display:grid;align-content:center;justify-items:center;text-align:center;padding:40px 24px}.hd-end h1{font-size:clamp(42px,5.6vw,80px);line-height:1;color:var(--c)}.hd-res>p{font-size:20px;margin-top:16px}.hd-won{font:800 clamp(38px,6vw,64px)/1 ${TITLE};color:#ffd76b;margin:26px 0 12px}
 .hd-end dl{display:flex;flex-wrap:wrap;gap:12px 38px;justify-content:center;margin:12px 0}.hd-end dt{font-size:16px;opacity:.75}.hd-end dd{margin:0;font:800 30px/1.1 ${TITLE}}
-@media(max-width:760px),(max-aspect-ratio:1/1){.hd-hero{background:linear-gradient(transparent 26%,rgba(7,5,10,.9) 58%,#07050a),url(/descent/lobby-hero.jpg) 41% 20%/auto 118%}.hd-say{width:auto;margin:auto 18px 26px}.hd-say p{font-size:18px}.hd-go{width:100%}.hd-way{grid-template-columns:repeat(2,1fr)}}
+@media(max-width:760px),(max-aspect-ratio:1/1){.hd-him:after{background:linear-gradient(transparent 26%,rgba(7,5,10,.92) 56%)}.hd-res{margin-left:0;padding:42vh 18px 30px;align-content:start}.hd-hero{background:linear-gradient(transparent 26%,rgba(7,5,10,.9) 58%,#07050a),url(/descent/lobby-hero.jpg) 41% 20%/auto 118%}.hd-say{width:auto;margin:auto 18px 26px}.hd-say p{font-size:18px}.hd-go{width:100%}.hd-way{grid-template-columns:repeat(2,1fr)}}
 `;
 const Style = () => <><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@700;800&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" /><style dangerouslySetInnerHTML={{ __html: css }} /></>;
 

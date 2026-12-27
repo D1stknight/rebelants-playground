@@ -6,12 +6,13 @@ import dynamic from "next/dynamic";
 import type { ArenaAnim } from "../arena/ArenaCharacter";
 import type { StageActor, StageFx } from "./DescentStage";
 import { enemySlots, PLAYER_POS, FX_LIFE } from "./DescentStage";
-import { biomeOf, beginBattle, playCard, endTurn, chooseReward, choosePath, roomAct, pickCardFor, cancelPick, leaveRoom, actBlocked, isBossFloor, TUNNELS, canPlay, cardCost, aliveEnemies, RONIN_BLOOD, type Run, type Ev, type RewardOffer, type TunnelKind, type Enemy, type Who } from "./descentEngine";
+import { biomeOf, beginBattle, playCard, endTurn, chooseReward, choosePath, roomAct, pickCardFor, cancelPick, leaveRoom, actBlocked, isBossFloor, TUNNELS, canPlay, cardCost, aliveEnemies, RONIN_BLOOD, FINISH_QUEEN, finishBlocked, playFinisher, type Run, type Ev, type RewardOffer, type TunnelKind, type Enemy, type Who } from "./descentEngine";
 import { getRarityColor } from "./relics";
 import { upgradeCard, POWERS, type Card } from "../../lib/descentCards";
 import { DESCENT_TOTAL_FLOORS } from "../../lib/descentConfig";
 import { useDescentAudio } from "../../lib/useDescentAudio";
 import CardFace, { CARD_CSS, RARE, TEXT, TITLE } from "./CardFace";
+import { finishersFor } from "../fight/finishers";
 import type { DescentOwn } from "./FactionPicker";
 
 const DescentStage = dynamic(() => import("./DescentStage"), { ssr: false });
@@ -19,7 +20,7 @@ const DescentStage = dynamic(() => import("./DescentStage"), { ssr: false });
 const FONT = TEXT;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // swing → contact, from the measured contact frames minus CLIP_OFFSETS, over the actor's clip speed (player 1.25×, enemy 1.15×)
-const IMPACT: Record<string, number> = { "player:attack": 440, "player:magic": 480, "player:trick": 300, "enemy:attack": 480, "enemy:magic": 520, "enemy:trick": 320 };
+const IMPACT: Record<string, number> = { "player:attack": 440, "player:magic": 480, "player:trick": 300, "player:power": 700, "player:cast": 450, "player:focus": 420, "enemy:attack": 480, "enemy:magic": 520, "enemy:trick": 320 };
 
 type Float = { id: number; who: "player" | number; text: string; color: string; big?: boolean };
 type Log = { id: number; text: string; tone: string };
@@ -27,6 +28,7 @@ type AnimState = { anim: ArenaAnim; key: number };
 
 type Props = { run: Run; own?: DescentOwn | null; onRun: (r: Run) => void; onAbandon: () => void };
 
+const FinisherCinema = dynamic(() => import("./FinisherCinema"), { ssr: false });
 const TUT_KEY = "ra:hd:tut:v1";
 
 export default function DescentBattle({ run, own = null, onRun, onAbandon }: Props) {
@@ -47,6 +49,8 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
   const [banner, setBanner] = useState<string | null>(null);
   const [targetId, setTargetId] = useState<number | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
+  const [strike, setStrike] = useState<number | null>(null);   // whom the blow now playing is meant for (the next target is chosen only after it)
+  const [finSel, setFinSel] = useState(false), [cinema, setCinema] = useState<{ foe: Enemy; fade: () => void; go: () => void; fading?: boolean } | null>(null);
   const [showPile, setShowPile] = useState<"draw" | "discard" | "exhaust" | null>(null);
   const [dissolve, setDissolve] = useState<Record<string, number>>({});   // enemy id → when it started disintegrating
   const [gone, setGone] = useState<Record<string, boolean>>({});          // fully disintegrated → unmounted
@@ -62,6 +66,7 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
   const [isMobile, setMobile] = useState(false), [leaving, setLeaving] = useState(false);
   useEffect(() => { const f = () => setMobile(window.innerWidth < 700); f(); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
 
+  useEffect(() => { if (!busy) setStrike(null); }, [busy]);
   // displayed HP/block follow the run when not animating
   useEffect(() => {
     if (busy) return;
@@ -123,8 +128,9 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
         case "anim": {
           playAnim(ev.who, ev.anim);
           if (ev.anim === "lose") setDead((d) => ({ ...d, [key(ev.who)]: true }));
+          if (ev.who === "player" && (ev.anim === "power" || ev.anim === "cast" || ev.anim === "focus")) { audio.sfx.magic(); const c = ev.anim === "power" ? "#c48bff" : ev.anim === "cast" ? biome.particleColor : "#ffd76b"; spawnFx("aura", "player", c); if (ev.anim === "power") spawnFx("glyph", "player", c); }
           if (ev.anim === "magic") audio.sfx.magic(); else if (ev.anim === "trick") audio.sfx.trick(); else if (ev.anim === "defend") audio.sfx.block();
-          if (ev.anim === "attack" || ev.anim === "magic" || ev.anim === "trick") await sleep(IMPACT[`${ev.who === "player" ? "player" : "enemy"}:${ev.anim}`] ?? 400);
+          if (ev.anim !== "defend" && ev.anim !== "lose" && ev.anim !== "hit" && ev.anim !== "win") await sleep(IMPACT[`${ev.who === "player" ? "player" : "enemy"}:${ev.anim}`] ?? 400);
           else if (ev.anim === "defend") { spawnFx("dome", ev.who, ev.who === "player" ? "#67e8f9" : biome.particleColor); await sleep(200 * f); }
           else if (ev.anim === "lose") await sleep(150 * f);
           break;
@@ -160,7 +166,7 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
         case "text": pushLog(ev.text, ev.tone ?? "info"); if (ev.text.startsWith("The Queen")) { setBanner(ev.text.includes("steals") ? "THE QUEEN RISES" : "THE QUEEN'S FURY"); setShake((k) => k + 1); later(2400, () => setBanner(null)); } await sleep(160 * f); break;
         case "turn": if (ev.n > 1) pushLog(`— turn ${ev.n} —`, "info"); break;
         case "enemyDown": { pushLog(`${ev.name} destroyed · +${ev.rebel} REBEL`, "good"); audio.sfx.enemyDie(); const id = ev.enemy; later(350, () => { setDissolve((d) => ({ ...d, [String(id)]: performance.now() })); spawnFx("dissolve", { enemy: id }, biome.particleColor); }); later(1900, () => setGone((g) => ({ ...g, [String(id)]: true }))); await sleep(900); break; }
-        case "floorClear": await sleep(1100); pushLog(`Floor ${ev.floor} cleared`, "boom"); audio.sfx.floorClear(); setFlash("rgba(255,255,255,0.35)"); later(300, () => setFlash(null)); await sleep(1000); break;
+        case "floorClear": await sleep(2300); pushLog(`Floor ${ev.floor} cleared`, "boom"); audio.sfx.floorClear(); setFlash("rgba(255,255,255,0.35)"); later(300, () => setFlash(null)); await sleep(1000); break;
         case "playerDown": if (ev.revived) { audio.sfx.rally(); setDead((d) => ({ ...d, player: false })); setPAnim((a) => ({ anim: "idle", key: a.key + 1 })); } else { audio.music(null); audio.sfx.lose(); } await sleep(ev.revived ? 900 : 2400); break;
       }
     }
@@ -173,7 +179,7 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
     const tgt = card.target === "enemy" ? (targetId ?? alive[0]?.id ?? null) : null;
     const { run: next, evs } = playCard(run, idx, tgt);
     if (next === run) return;
-    setSelected(null);
+    setSelected(null); setFinSel(false); setStrike(tgt ?? targetId);
     setBusy(true); audio.sfx.card();
     if (next.phase === "battle") onRun(next);   // hand + energy update instantly; visuals catch up
     void (async () => { await playEvents(evs, { fast: true }); if (next.phase !== "battle") onRun(next); setBusy(false); })();
@@ -203,17 +209,34 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
     if (busy) return;
     const card = run.hand[idx];
     if (!canPlay(run, idx)) return;
+    setFinSel(false);
     if (selected !== idx && (isMobile || card.target === "enemy" && alive.length > 1)) { setSelected(idx); return; }  // a phone reads the card first; with several enemies, pick a target next
     doPlay(idx);
   }, [busy, run, alive.length, selected, doPlay, isMobile]);
 
+  // the finishing move, once per run: a film of its own, then the enemy is gone
+  const fin = run.finisher ? finishersFor(run.factionId).find((f) => f.id === run.finisher) || null : null;
+  const doFinish = useCallback((id: number) => {
+    const foe = run.enemies.find((e) => e.id === id); if (busy || !foe) return;
+    const { run: next, evs } = playFinisher(run, id); if (next === run) return;
+    setFinSel(false); setSelected(null); setStrike(id); setBusy(true); audio.sfx.card();
+    const rest = async (list: Ev[]) => { await playEvents(list); onRun(next); setBusy(false); };
+    if (foe.kind === "the_queen") { playAnim("player", "power"); spawnFx("aura", "player", "#ff4b3a"); void sleep(900).then(() => { playAnim("player", "attack"); return sleep(440); }).then(() => rest(evs.filter((v) => v.t !== "finisher"))); return; }
+    const fade = () => { setCinema((c) => c && { ...c, fading: true }); setGone((g) => ({ ...g, [String(id)]: true })); setDead((d) => ({ ...d, [String(id)]: true })); };
+    const go = () => { setCinema(null); void rest(evs.filter((v) => v.t !== "finisher" && !(v.t === "dmg") && !(v.t === "anim" && v.anim === "lose"))); };
+    setCinema({ foe, fade, go });
+  }, [busy, run, playEvents, onRun, playAnim, spawnFx, audio]);
+  const canFin = !!fin && !run.finisherUsed && run.phase === "battle" && !busy, finOk = alive.filter((e) => !finishBlocked(run, e)), finWhy = alive.map((e) => finishBlocked(run, e)).find(Boolean) || null;
+  const onFin = () => { if (!canFin) return; if (finSel && finOk.length === 1) { doFinish(finOk[0].id); return; } setSelected(null); setFinSel(!finSel); };
+
   const onPickTarget = useCallback((id: number) => {
     setTargetId(id);
-    if (selected != null) { const idx = selected; setSelected(null); if (canPlay(run, idx)) { const { run: next, evs } = playCard(run, idx, id); if (next !== run) { setBusy(true); audio.sfx.card(); if (next.phase === "battle") onRun(next); void (async () => { await playEvents(evs, { fast: true }); if (next.phase !== "battle") onRun(next); setBusy(false); })(); } } }
-  }, [selected, run, onRun, playEvents, audio]);
+    if (finSel) { doFinish(id); return; }
+    if (selected != null) { const idx = selected; setSelected(null); if (canPlay(run, idx)) { const { run: next, evs } = playCard(run, idx, id); if (next !== run) { setStrike(id); setBusy(true); audio.sfx.card(); if (next.phase === "battle") onRun(next); void (async () => { await playEvents(evs, { fast: true }); if (next.phase !== "battle") onRun(next); setBusy(false); })(); } } }
+  }, [selected, run, onRun, playEvents, audio, finSel, doFinish]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (showHelp) { if (e.key === "Escape" || e.key === "Enter") closeHelp(); return; } if (e.key === "e" || e.key === "Enter") doEndTurn(); const n = parseInt(e.key, 10); if (n >= 1 && n <= run.hand.length) onCardClick(n - 1); if (e.key === "Escape") setSelected(null); };
+    const onKey = (e: KeyboardEvent) => { if (showHelp) { if (e.key === "Escape" || e.key === "Enter") closeHelp(); return; } if (e.key === "e" || e.key === "Enter") doEndTurn(); const n = parseInt(e.key, 10); if (n >= 1 && n <= run.hand.length) onCardClick(n - 1); if (e.key.toLowerCase() === "f") onFin(); if (e.key === "Escape") { setSelected(null); setFinSel(false); } };
     window.addEventListener("keydown", onKey); return () => window.removeEventListener("keydown", onKey);
   }, [doEndTurn, onCardClick, run.hand.length, showHelp, closeHelp]);
 
@@ -221,11 +244,11 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
   const p = run.player;
   const playerActor: StageActor = { id: -1, factionId: run.factionId, anim: pAnim.anim, animKey: pAnim.key, dead: !!dead.player, scale: 1, flashKey: flashes.player || 0, pos: PLAYER_POS };
   const slots = enemySlots(run.enemies.length);
-  const enemyActors: StageActor[] = run.enemies.map((e, i) => ({ e, i })).filter(({ e }) => (e.alive || dead[String(e.id)]) && !gone[String(e.id)]).map(({ e, i }) => ({ id: e.id, factionId: e.factionId, boss: e.isBoss, queen: e.kind === "the_queen", stage: e.stage || 1, look: i, anim: eAnims[e.id]?.anim ?? "idle", animKey: eAnims[e.id]?.key ?? 0, dead: !!dead[String(e.id)] || !e.alive, scale: e.scale, flashKey: flashes[String(e.id)] || 0, pos: slots[i], dissolveAt: dissolve[String(e.id)] ?? null }));
+  const enemyActors: StageActor[] = run.enemies.map((e, i) => ({ e, i })).filter(({ e }) => !gone[String(e.id)])   /* a fallen enemy stays until his fall has been shown */.map(({ e, i }) => ({ id: e.id, factionId: e.factionId, boss: e.isBoss, queen: e.kind === "the_queen", stage: e.stage || 1, look: i, anim: eAnims[e.id]?.anim ?? "idle", animKey: eAnims[e.id]?.key ?? 0, dead: !!dead[String(e.id)] || (!e.alive && !busy), scale: e.scale, flashKey: flashes[String(e.id)] || 0, pos: slots[i], dissolveAt: dissolve[String(e.id)] ?? null }));
   const enemyById = useMemo(() => Object.fromEntries(run.enemies.map((e) => [e.id, e])) as Record<number, Enemy>, [run.enemies]);
 
   const renderEnemyLabel = useCallback((id: number) => {
-    const e = enemyById[id]; if (!e || !e.alive) return null;
+    const e = enemyById[id]; if (!e || dead[String(id)]) return null;
     const hp = dispHp[String(id)] ?? e.hp; if (hp <= 0) return null; const bl = dispBlock[String(id)] ?? e.block, isT = id === targetId, k = e.intent.kind;
     const marks: [number, string, string, string][] = [[e.poison, "Poison", "#a3e635", "loses this much health each turn"], [e.burn, "Burn", "#ff9a4a", "loses 3 health for this many turns"], [e.vulnerable, "Vulnerable", "#ff7a8a", "takes half as much again"], [e.weak, "Weak", "#9fc4ff", "hits a quarter less"], [e.strength, "Strength", "#ffd166", "added to every hit"]];
     const hit = Math.round(Math.max(0, e.intent.dmg) * (e.weak > 0 ? 0.75 : 1)), what = e.stun > 0 ? "Stunned" : k === "guard" ? `Guards ${e.intent.hint.replace(/\D/g, "")}` : k === "buff" ? "Gets stronger" : `${k === "heavy" ? "Heavy hit" : k === "special" ? "Unleashes" : "Hits"} ${hit}${e.intent.hits > 1 ? ` × ${e.intent.hits}` : ""}`;
@@ -237,7 +260,7 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
         {marks.some(m => m[0] > 0) && <div className="hb-mk">{marks.filter(m => m[0] > 0).map(m => <span key={m[1]} title={`${m[1]}: ${m[3]}`} style={{ color: m[2] }}>{m[1]} {m[0]}</span>)}</div>}
       </div>
     );
-  }, [enemyById, dispHp, dispBlock, targetId, biome.particleColor]);
+  }, [enemyById, dispHp, dispBlock, targetId, biome.particleColor, dead]);
 
   const renderEnemyFloats = useCallback((id: number) => (
     <div style={{ position: "relative", width: 160, height: 60, fontFamily: FONT }}>
@@ -260,17 +283,17 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
   const hitNow = (c: Card) => c.effect.dmg == null ? undefined : Math.max(0, Math.round((c.effect.dmg + p.strength + p.tempStrength) * p.dmgMult * (p.weak > 0 ? 0.75 : 1)));
   const n = run.hand.length, selCard = selected != null ? run.hand[selected] : null, shownHp = dispHp.player ?? p.hp;
   // the cards always fit: the more there are, the more they overlap
-  const cw = isMobile ? 92 : 138, room = (typeof window === "undefined" ? 1200 : window.innerWidth) - (isMobile ? 34 : 380), lap = n > 1 ? Math.min(10, (room - cw) / (n - 1) - cw) : 0;
+  const cw = isMobile ? 92 : 138, room = (typeof window === "undefined" ? 1200 : window.innerWidth) - (isMobile ? 34 : canFin || fin && !run.finisherUsed ? 540 : 380), lap = n > 1 ? Math.min(10, (room - cw) / (n - 1) - cw) : 0;
 
   return (
     <div className="hb" style={{ ["--b" as any]: biome.particleColor }}>
       <style dangerouslySetInnerHTML={{ __html: CARD_CSS + BATTLE_CSS }} />
-      <DescentStage biome={biome} own={own} player={playerActor} enemies={enemyActors} impact={IMPACT} targetId={targetId} onPickTarget={onPickTarget} shake={shake} speedRef={speedRef} fx={fx} renderEnemyLabel={renderEnemyLabel} renderEnemyFloats={renderEnemyFloats} />
+      <DescentStage biome={biome} own={own} player={playerActor} enemies={enemyActors} impact={IMPACT} targetId={strike ?? targetId} cheer={pAnim.anim === "win"} paused={!!cinema && !cinema.fading} onPickTarget={onPickTarget} shake={shake} speedRef={speedRef} fx={fx} renderEnemyLabel={renderEnemyLabel} renderEnemyFloats={renderEnemyFloats} />
       {flash && <div style={{ position: "absolute", inset: 0, background: flash, pointerEvents: "none", animation: "hdFlash .35s ease-out both" }} />}
 
       <div className="hb-top">
         <div className="hb-where"><h2>Floor {run.floor}<small> of {DESCENT_TOTAL_FLOORS}</small></h2><p>{biome.name === biome.name.toUpperCase() ? "The Corrupted Queen" : biome.name}</p>
-          {(run.relics.length > 0 || powers.length > 0) && <div className="hb-rel">{powers.map(([k, c]) => <span key={k} title={POWERS[k]?.text} style={{ color: "#d6b3ff" }}>{POWERS[k]?.name || k}{c > 1 ? ` ×${c}` : ""}</span>)}{run.relics.map(r => <span key={r.id} title={describeRelic(r.effect)} style={{ color: getRarityColor(r.rarity) }}>{r.name}</span>)}</div>}
+          {(run.relics.length > 0 || powers.length > 0) && <div className="hb-rel">{powers.length > 0 && <b style={{ color: "#d6b3ff" }}>Working now:</b>}{powers.map(([k, c]) => <span key={k} title={POWERS[k]?.text} style={{ color: "#d6b3ff" }}>{POWERS[k]?.name || k}{c > 1 ? ` ×${c}` : ""}</span>)}{run.relics.map(r => <span key={r.id} title={describeRelic(r.effect)} style={{ color: getRarityColor(r.rarity) }}>{r.name}</span>)}</div>}
         </div>
         <div className="hb-btn"><span className="hb-gold" title="Found, not yet yours. Escape or win to keep it all, fall and you keep half">{run.unbanked} REBEL</span>
           <button type="button" onClick={() => setShowHelp(true)}>How to play</button><button type="button" onClick={audio.toggleMute}>{audio.muted ? "Sound off" : "Sound on"}</button><button type="button" onClick={() => setLeaving(true)}>Leave</button></div>
@@ -282,15 +305,17 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
         {floats.filter((f) => f.who === "player").map((f) => (<div key={f.id} style={{ position: "absolute", left: "50%", bottom: 0, transform: "translateX(-50%)", fontWeight: 900, fontSize: f.big ? 40 : 28, color: f.color, whiteSpace: "nowrap", textShadow: "0 2px 6px #000", animation: "hdFloat 1s cubic-bezier(0.2,0.9,0.3,1) both" }}>{f.text}</div>))}
       </div>
 
-      <div className="hb-low">
+      <div className="hb-low" style={pAnim.anim === "win" ? { opacity: 0, transition: "opacity .4s", visibility: busy ? "visible" : "hidden" } : undefined}>
         <div className="hb-me">
           <div className="hb-hp" title={`${shownHp} of ${p.maxHp} health`}><i style={{ width: `${hpPct * 100}%` }} className={hpPct < 0.25 ? "bad" : ""} />{run.phase === "battle" && through > 0 && <u style={{ left: `${Math.max(0, hpPct - through / p.maxHp) * 100}%`, width: `${Math.min(hpPct, through / p.maxHp) * 100}%` }} />}<b>{shownHp}<small> / {p.maxHp}</small></b></div>
           <div className="hb-info">{pBlock > 0 && <span className="bl">{pBlock} Block</span>}{p.strength > 0 && <span className="st">+{p.strength} Strength</span>}{p.tempStrength > 0 && <span className="st">+{p.tempStrength} this turn</span>}
             {run.phase === "battle" && <span className={through > 0 ? "in" : "ok"}>{incoming <= 0 ? "No attack coming" : through > 0 ? `${through} damage coming${pBlock > 0 ? ` after Block` : ""}` : "All of it blocked"}</span>}</div>
         </div>
-        {selCard ? <p className="hb-say">{isMobile && <><b>{selCard.name}:</b> {selCard.text} </>}{selCard.target === "enemy" && alive.length > 1 ? "Tap the enemy to hit." : "Tap the card again to play it."}</p> : null}
+        {finSel && fin ? <p className="hb-say"><b>{fin.name}:</b> {finOk.length === 0 ? `${finWhy}.` : finOk.length === 1 && finOk[0].kind === "the_queen" ? `the Queen will not fall to it, she loses ${FINISH_QUEEN} health. ${isMobile ? "Tap" : "Click"} it again.` : finOk.length === 1 ? `ends ${finOk[0].name}, once per run. ${isMobile ? "Tap" : "Click"} it again.` : `${isMobile ? "tap" : "click"} the enemy to finish. Only once per run.`}</p> : null}
+        {selCard ? <p className="hb-say">{isMobile && <><b>{selCard.name}:</b> {selCard.text} {selCard.type === "power" ? "Lasts the whole fight. " : ""}</>}{selCard.target === "enemy" && alive.length > 1 ? "Tap the enemy to hit." : "Tap the card again to play it."}</p> : null}
         <div className="hb-row">
-          <div className="hb-en3"><div className={`hb-orb${p.energy ? "" : " out"}`} title="Energy: every card costs some, it is back next turn">{p.energy}</div><button type="button" onClick={() => setShowPile("draw")}>Draw {run.draw.length}</button></div>
+          <div className="hb-en3"><div className={`hb-orb${p.energy ? "" : " out"}`} title="Energy: every card costs some, it is back next turn">{p.energy}</div><button type="button" onClick={() => setShowPile("draw")}>Draw {run.draw.length}</button>{isMobile && fin && !run.finisherUsed && <button type="button" className={`hb-fin${finSel ? " on" : ""}`} disabled={!canFin} onClick={onFin}>Finisher</button>}</div>
+          {fin && !run.finisherUsed && !isMobile && <CardFace fin={{ id: fin.id, name: fin.name, text: "Ends one enemy. Once per run." }} w={cw} sel={finSel} off={!canFin} onClick={onFin} />}
           <div className="hb-hand" style={{ ["--w" as any]: `${cw}px` }}>
             {run.hand.map((c, i) => { const mid = (n - 1) / 2, ok = canPlay(run, i) && run.phase === "battle", d = isMobile ? 0 : i - mid; return (
               <span key={`${c.id}-${i}`} style={{ marginLeft: i ? lap : 0, transform: `translateY(${d * d * 1.6}px) rotate(${d * 1.7}deg)`, animation: `hdCard .35s ${i * 0.05}s ease-out both`, zIndex: selected === i ? 9 : i, position: "relative", display: "block" }}>
@@ -305,6 +330,7 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
       {leaving && <div className="hb-over"><div className="hb-pan"><h2>Leave the hive?</h2><p>{run.unbanked > 0 ? `It counts as falling: you keep half, ${Math.floor(run.unbanked / 2)} of ${run.unbanked} REBEL.` : "You have found nothing yet, and the entry is not given back."}</p><div className="hb-two"><button type="button" className="hb-pill" onClick={() => setLeaving(false)}>Stay</button><button type="button" className="hb-pill red" onClick={onAbandon}>Leave</button></div></div></div>}
       {showHelp && <HelpOverlay onClose={closeHelp} ronin={run.factionId === "ronin"} />}
       {run.phase === "reward" && !busy && <RewardOverlay run={run} onChoose={(o) => onRun(chooseReward(run, o))} />}
+      {cinema && fin && <FinisherCinema factionId={run.factionId} own={own} finisher={fin.id} title={fin.name} foe={cinema.foe} tint={biome.particleColor} onFade={cinema.fade} onDone={cinema.go} />}
       {run.phase === "path" && <PathOverlay run={run} onPick={(k) => { audio.sfx.card(); onRun(choosePath(run, k)); }} />}
       {run.phase === "room" && <RoomOverlay run={run} onRun={(r) => { audio.sfx.card(); onRun(r); }} />}
     </div>
@@ -332,6 +358,7 @@ const BATTLE_CSS = `
 .hb-say{text-align:center;font-size:17px;font-weight:700;color:#ffd76b;margin:10px auto -4px!important;max-width:640px;text-shadow:0 1px 5px #000;position:relative;z-index:12}
 .hb-row{display:flex;align-items:flex-end;justify-content:center;gap:16px;margin-top:22px}.hb-hand{display:flex;justify-content:center;align-items:flex-end;flex:1;min-width:0;min-height:196px;padding-bottom:12px}
 .hb-en3,.hb-end{display:grid;justify-items:center;gap:9px;flex:0 0 138px;padding-bottom:10px}.hb-orb{width:76px;height:76px;border-radius:50%;display:grid;place-items:center;font:800 40px/1 ${TITLE};color:#1b1204;background:radial-gradient(circle at 38% 30%,#fff3c4,#f2b02e 58%,#a86406);box-shadow:0 0 30px rgba(242,176,46,.55),inset 0 -6px 12px rgba(90,40,0,.5)}.hb-orb.out{filter:grayscale(.9) brightness(.6);box-shadow:none}
+.hb-row>.hc.fin{margin-bottom:22px}.hb-en3 button.hb-fin{background:linear-gradient(#c8261c,#5c0d0d);border-color:#ff8a6b;box-shadow:0 0 16px rgba(255,75,58,.55)}.hb-fin.on{outline:3px solid #ffd76b}.hb-fin:disabled{filter:grayscale(.7) brightness(.6)}
 .hb-end .go{min-width:138px;min-height:62px;border-radius:12px;border:2px solid #ffd9b0;background:linear-gradient(#e8472f,#8f1717);font:800 22px/1 ${TITLE};cursor:pointer;color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.6)}.hb-end .go:disabled{filter:grayscale(.8) brightness(.6);cursor:default}
 .hb-over{position:absolute;inset:0;background:rgba(6,3,9,.88);backdrop-filter:blur(7px);z-index:50;overflow-y:auto;display:flex;padding:22px 16px}.hb-pan{margin:auto;width:100%;max-width:1060px;text-align:center}.hb-pan h2{font-size:clamp(28px,4.4vw,44px);line-height:1.1}.hb-pan>p{font-size:17px;opacity:.85;margin-top:8px}
 .hb-cards{display:flex;flex-wrap:wrap;gap:22px 18px;justify-content:center;margin:26px 0}.hb-pill{min-height:50px;padding:0 26px;font-size:17px;border-radius:12px}.hb-pill.red{background:#8f1717;border-color:#ff8a7a}.hb-pill.main{background:linear-gradient(#ffd77a,#e09a1c);color:#1b1204;border:0;font:800 21px/1 ${TITLE};min-height:58px;padding:0 34px}.hb-pill.main:disabled{filter:grayscale(1) brightness(.55);cursor:default}.hb-two{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:22px}
@@ -340,7 +367,7 @@ const BATTLE_CSS = `
 .hb-way{display:flex;gap:16px;justify-content:center;margin-top:26px}.hb-way .hb-tile{flex:0 1 280px;width:auto;align-items:center;text-align:center}
 .hb-rule{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:4px 30px;text-align:left;margin:20px 0}.hb-rule div{padding:11px 0;border-top:1px solid rgba(255,255,255,.14)}.hb-rule b{color:#ffd166;display:block;font-size:17px}
 @media(max-width:699px){.hb{font-size:15px}.hb-top{padding:10px 10px}.hb-where h2{font-size:22px}.hb-where p{font-size:14px;margin-top:2px}.hb-btn{gap:5px;max-width:58%}.hb-btn button{min-height:38px;padding:0 9px;font-size:13px}.hb-gold{flex-basis:100%;text-align:right;font-size:18px}.hb-rel{font-size:12.5px;max-width:200px}
-.hb-low{padding:34px 10px calc(10px + env(safe-area-inset-bottom))}.hb-me{flex-direction:column;align-items:stretch}.hb-hp{flex:none}.hb-info{justify-content:center}.hb-row{flex-wrap:wrap;gap:6px 10px;margin-top:16px;justify-content:space-between}.hb-hand{order:-1;flex:1 0 100%;min-height:136px;padding:0 0 4px}.hb-en3,.hb-end{display:flex;align-items:center;flex:0 0 auto;padding:0}.hb-end{flex-direction:row-reverse}.hb-orb{width:52px;height:52px;font-size:28px}.hb-end .go{min-width:112px;min-height:52px;font-size:19px}
+.hb-low{padding:34px 10px calc(10px + env(safe-area-inset-bottom))}.hb-me{flex-direction:column;align-items:stretch}.hb-hp{flex:none}.hb-info{justify-content:center}.hb-row{flex-wrap:wrap;gap:6px 10px;margin-top:16px;justify-content:space-between}.hb-hand{order:-1;flex:1 0 100%;min-height:136px;padding:0 0 4px}.hb-en3,.hb-end{display:flex;align-items:center;flex:0 0 auto;padding:0}.hb-end{flex-direction:row-reverse}.hb-orb{width:46px;height:46px;font-size:26px}.hb-end .go{min-width:98px;min-height:50px;font-size:18px}.hb-en3,.hb-end{gap:6px}.hb-en3 button,.hb-end button:not(.go){padding:0 9px;font-size:13.5px}
 .hc.sel{transform:translateY(-16px) scale(1.12)}.hb-hand .hc-x,.hb-hand .hc-k{display:none}.hb-hand .hc-art{height:62%}.hb-hand .hc-n{font-size:14.5px;margin-top:-4px}.hb-en{width:130px}.hb-in{font-size:16px;padding:6px 9px}.hb-en b{font-size:13.5px}.hb-eh{width:104px}.hb-say{font-size:15px;margin:6px auto 12px!important}.hb-way{flex-direction:column}.hb-way .hb-tile{flex:none;flex-direction:row;min-height:0;text-align:left;gap:14px}.hb-way .hb-tile .m{flex:0 0 84px;width:84px}.hb-tile{width:calc(50% - 10px);min-height:120px;padding:13px}.hb-cards{gap:18px 14px}}
 @media(prefers-reduced-motion:reduce){.hb *{animation-duration:.01s!important}}
 @keyframes hdFlash{from{opacity:.9}to{opacity:0}}
@@ -361,8 +388,9 @@ function HelpOverlay({ onClose, ronin }: { onClose: () => void; ronin: boolean }
     ["Vulnerable, Weak", "Vulnerable takes half as much again. Weak hits a quarter less."],
     ["Poison, Burn", "Poison takes its number in health each turn, then drops by 1. Burn takes 3 a turn."],
     ["Stun", "The enemy loses its next turn."],
-    ["Exhaust", "The card is gone until the next floor."],
-    ["Powers", "Played once, they work every turn of the fight."],
+    ["Once per fight", "The card is gone after you play it, and back on the next floor."],
+    ["Power cards", "Purple. Play one once and it keeps working until the fight ends. Play them early."],
+    ["Finisher", `The move you chose before the run, once per run and free. It ends any enemy, a boss when he is below half health. The Queen loses ${FINISH_QUEEN} health instead.`],
     ["Ronin", `The strongest of all, but no master, so nobody can heal the Ronin. Only cutting down an enemy gives ${RONIN_BLOOD} health back.${ronin ? " That is you." : ""}`],
   ];
   return <div className="hb-over" style={{ zIndex: 60 }} onClick={onClose}><div className="hb-pan" style={{ maxWidth: 860 }} onClick={(e) => e.stopPropagation()}><h2>How to play</h2><div className="hb-rule">{rows.map(([a, b]) => <div key={a}><b>{a}</b>{b}</div>)}</div><button type="button" className="hb-pill main" onClick={onClose}>Into the hive</button></div></div>;
