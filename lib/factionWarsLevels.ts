@@ -14,17 +14,17 @@ export interface Level {
   hidden: number;
   /** its damage, against the classic rules */
   might: number;
-  /** its prizes, against the normal Common / Rare / Ultra */
-  prize: number;
+  /** its prizes, against the saved Common / Rare / Ultra. Simulated: playing without thinking loses REBEL on every level, also with the Ashigaru's cheaper entry */
+  prize: { common: number; rare: number; ultra: number };
 }
 export const LEVELS: Level[] = [
-  { id: "recruit", name: "Recruit", tag: "Easy", color: "#34d399", signal: "exact", habit: 0.8, reads: 0, saves: 0, hidden: 0, might: 1.92, prize: 0.6,
+  { id: "recruit", name: "Recruit", tag: "Easy", color: "#34d399", signal: "exact", habit: 0.8, reads: 0, saves: 0, hidden: 0, might: 1.92, prize: { common: 1, rare: 1, ultra: 1 },
     about: "The enemy shows its next move. Learn what beats what." },
-  { id: "veteran", name: "Veteran", tag: "Normal", color: "#60a5fa", signal: "likely", habit: 0.65, reads: 0.15, saves: 0.4, hidden: 0, might: 2.25, prize: 1,
+  { id: "veteran", name: "Veteran", tag: "Normal", color: "#60a5fa", signal: "likely", habit: 0.65, reads: 0.15, saves: 0.4, hidden: 0, might: 2.25, prize: { common: 1.5, rare: 1.5, ultra: 1.5 },
     about: "Its signal is right 3 times out of 4." },
-  { id: "warlord", name: "Warlord", tag: "Hard", color: "#fbbf24", signal: "two", habit: 0.45, reads: 0.45, saves: 0.8, hidden: 1, might: 2.85, prize: 2,
+  { id: "warlord", name: "Warlord", tag: "Hard", color: "#fbbf24", signal: "two", habit: 0.45, reads: 0.45, saves: 0.8, hidden: 1, might: 2.85, prize: { common: 3, rare: 3, ultra: 3 },
     about: "Shows two possible moves, learns what you repeat, hides 1 fighter." },
-  { id: "legend", name: "Legend", tag: "Super hard", color: "#f87171", signal: "none", habit: 0.3, reads: 0.6, saves: 1, hidden: 2, might: 2.72, prize: 3.5,
+  { id: "legend", name: "Legend", tag: "Super hard", color: "#f87171", signal: "none", habit: 0.3, reads: 0.6, saves: 1, hidden: 2, might: 2.72, prize: { common: 3.5, rare: 4, ultra: 4 },
     about: "Shows nothing, reads you, hides 2 fighters." },
 ];
 export const levelOf = (id: unknown): Level => LEVELS.find(l => l.id === id) || LEVELS[1];
@@ -57,9 +57,9 @@ export const STRENGTH: Record<FactionId, [number, number]> = {
   kenshi: [0.93, 0.81], wokou: [1.02, 1.25], sohei: [0.72, 1.02], yamabushi: [1.05, 0.78], bushi: [1.08, 0.86],
 };
 
-/** The Ronin is the strongest fighter in every game. His price: he has no master, so nobody can heal him */
+/** The Ronin is the strongest fighter in every game. The price (Miguel, Dec 27): no master, so nobody can heal the Ronin */
 export const canHeal = (f: FactionId) => f !== "ronin";
-export const RONIN_CATCH = "Strongest of all. No master: he cannot be healed.";
+export const RONIN_CATCH = "The strongest of all. But no master, so no healing.";
 const hitCap = (f: FactionId) => f === "ronin" ? 55 : HIT_CAP;
 
 /** the computer's five, and which of them stay hidden until their fight */
@@ -157,6 +157,6 @@ export function whyLost(o: { faction: FactionId; defender: FactionId; rounds: { 
 const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
 
 /** prizes of a level. The consolation prizes (Strategic Retreat, Buke's Noble Guard) stay the normal Common on every level */
-export const levelPrize = (base: number, level: Level) => Math.round(base * level.prize);
+export const levelPrize = (base: number, level: Level, crate: "common" | "rare" | "ultra") => Math.round(base * level.prize[crate]);
 /** the most one campaign can pay on a level: a perfect win with the Shogun's 15%, and the plunder on the way */
-export const levelMaxPayout = (ultra: number, plunder: number, level: Level) => Math.ceil(ultra * level.prize * 1.15) + plunder * 2 + 100;
+export const levelMaxPayout = (ultra: number, plunder: number, level: Level) => Math.ceil(ultra * level.prize.ultra * 1.15) + plunder * 2 + 100;
