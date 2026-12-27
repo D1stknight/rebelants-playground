@@ -8,7 +8,7 @@ import { AnimationClip, AnimationMixer, Box3, Color, DoubleSide, LoopOnce, LoopR
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { FBXLoader } from "three/examples/jsm/loaders/FBXLoader.js";
 
-export type ArenaAnim = "idle" | "attack" | "magic" | "trick" | "defend" | "hit" | "win" | "lose";
+export type ArenaAnim = "idle" | "attack" | "magic" | "trick" | "defend" | "hit" | "win" | "lose" | "power" | "cast" | "focus";   // the last three: only the Universe fighters have them
 const ANIMS: ArenaAnim[] = ["idle", "attack", "magic", "trick", "defend", "hit", "win", "lose"];
 export const SUPPORTED = ["ashigaru", "buke", "bushi", "kenshi", "ronin", "samurai", "shogun", "sohei", "warrior", "wokou", "yamabushi"];
 

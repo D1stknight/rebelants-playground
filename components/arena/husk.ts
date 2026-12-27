@@ -25,6 +25,18 @@ export function dressFighter(root: THREE.Object3D, u: FighterUniforms, husk: boo
   });
 }
 
+/** the same ash and glowing cracks, on materials somebody else owns (the fight engine) */
+export function ashen(m: any, tint: THREE.Color) {
+  m.emissiveMap = null; m.emissive?.setRGB(0, 0, 0);
+  m.onBeforeCompile = (s: any) => {
+    s.uniforms.hT = { value: tint }; s.vertexShader = "varying vec3 hO;\n" + s.vertexShader.replace("#include <begin_vertex>", "#include <begin_vertex>\nhO=position;");
+    s.fragmentShader = "varying vec3 hO;uniform vec3 hT;" + NOISE + s.fragmentShader
+      .replace("#include <map_fragment>", "#include <map_fragment>\n{float l=dot(diffuseColor.rgb,vec3(.3,.6,.1));diffuseColor.rgb=mix(vec3(l)*vec3(.62,.54,.56),diffuseColor.rgb*.3,.3);}")
+      .replace("#include <emissivemap_fragment>", "#include <emissivemap_fragment>\n{float ck=abs(vn3(hO*vec3(13.,9.,13.))-.5);totalEmissiveRadiance+=hT*1.1*smoothstep(.024,0.,ck);}");
+  };
+  m.customProgramCacheKey = () => "ashen"; m.needsUpdate = true;
+}
+
 /** Bosses carry a crown of horns; they ride the head bone. */
 export function addHorns(body: THREE.Object3D, size = 1) {
   const hd: any = bone(body, "Head"); if (!hd) return;
