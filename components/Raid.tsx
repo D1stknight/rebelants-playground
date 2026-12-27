@@ -728,7 +728,7 @@ export default function Raid() {
   const [showRules, setShowRules] = useState(false);
 
   // Game state
-  const [squad, setSquad]                 = useState<AntRole[]>([]);
+  const [squad, setSquad]                 = useState<AntRole[]>([...DEFAULT_SQUAD]);
   const [lastSquad,setLastSquad]=useState<AntRole[]|null>(()=>{if(typeof window==="undefined")return null;try{const v=localStorage.getItem(LAST_SQUAD_KEY);return v?JSON.parse(v):null;}catch{return null;}});
   const [phase, setPhase]                 = useState<Phase>("idle");
   const battleDoneRef = useRef<(() => void) | null>(null);
@@ -1078,9 +1078,9 @@ export default function Raid() {
 
           <div style={{ padding:'16px 20px' }}>
             <SquadBuilder squad={squad} onChange={setSquad} disabled={isBattling} lastSquad={isSquad(lastSquad) ? lastSquad : null} faction={faction} fort={phase === "idle" ? fort : null} auto={DEFAULT_SQUAD}
-              captains={Object.fromEntries(seats(picks, squad).map((i, q) => [i, `${picks[q].kind === "cast" ? `${faction.name} champion` : `Rebel #${picks[q].token}`}${q === 0 ? " (captain)" : ""}`]))} />
-            <div style={{ height: 14 }} />
-            <CaptainPicker picks={picks} onChange={setPicks} squad={squad} faction={faction} disabled={isBattling} />
+              captains={Object.fromEntries(seats(picks, squad).map((i, q) => { const p = picks[q], cast = p.kind === "cast"; return [i, { name: cast ? `${faction.name} champion` : `Rebel #${p.token}`, short: cast ? "Champion" : `#${p.token}`, pic: cast ? `/descent/portraits/${factionId}.png` : p.thumb }]; }))}>
+              <CaptainPicker picks={picks} onChange={setPicks} squad={squad} onSquad={(s) => setSquad(s as AntRole[])} faction={faction} disabled={isBattling} />
+            </SquadBuilder>
           </div>
         </div>
 
