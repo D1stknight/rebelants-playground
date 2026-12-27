@@ -155,7 +155,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const newBal = debit.balance;
 
     // the entry is paid: the run the game's payout (or the Shuffle's prize roll) is decided against
-    const run = game ? await openRun({ game, userId: economyUser.userId, playerId, entry: amt, cfg: liveCfg }) : null;
+    const run = game ? await openRun({ game, userId: economyUser.userId, playerId, entry: amt, cfg: liveCfg, level: body.level }) : null;
     if (run) await sendBadges([runEvent(economyUser.userId, run.game === "gp" ? "grand-prix" : (run.game as any), { context: { runId: run.id } })]);
 
     return res.status(200).json({
