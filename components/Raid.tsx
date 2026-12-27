@@ -890,6 +890,7 @@ export default function Raid() {
   const [picks, setPicks] = useState<CaptainPick[]>([{ kind: "cast", role: "soldier" }]), [captains, setCaptains] = useState<BattleCaptain[]>([]);
   useEffect(() => { setPicks(loadPicks()); }, []);
   const [rarity, setRarity]               = useState<Rarity>("none");
+  const [crate, setCrate] = useState("");
   const [prize, setPrize]                 = useState<Prize|null>(null);
   const [showResult, setShowResult]       = useState(false);
   const [showBuyPoints, setShowBuyPoints] = useState(false);
@@ -986,7 +987,7 @@ export default function Raid() {
     await new Promise(r=>setTimeout(r,900));
 
     const battleSlots: AntSlot[] = out.slots;
-    setCaptains(captainsFor(picks, squad, factionId, faction.name)); setSlots(battleSlots); setPhase("battling");
+    setCaptains(captainsFor(picks, squad, factionId, faction.name)); setSlots(battleSlots); setCrate(String(out.rarity || "")); setPhase("battling");
 
     // ── Live battle: RaidBattleCanvas drives the reveal (onUnitResolved) and resolves this promise when the war is over
   setEnemyFactionId(pickEnemyFaction(factionId));
@@ -1148,7 +1149,7 @@ export default function Raid() {
         {/* ── BATTLE SCENE ── */}
         {(phase==='battling'||phase==='revealed') && slots.length>0 && (
           <div style={{ marginBottom:16 }}>
-          <RaidBattle3D key={`${factionId}-${enemyFactionId}-${slots.length}`} slots={slots} captains={captains} faction={faction} enemy={FACTION_DATA[enemyFactionId] ?? FACTION_DATA['ronin']}
+          <RaidBattle3D key={`${factionId}-${enemyFactionId}-${slots.length}`} slots={slots} captains={captains} crate={crate} faction={faction} enemy={FACTION_DATA[enemyFactionId] ?? FACTION_DATA['ronin']}
             onUnitResolved={(i, s) => { setRevealed(v => (v.includes(i) ? v : [...v, i])); if (s) raidSfx.survive(); else raidSfx.die(); }}
             onComplete={() => { battleDoneRef.current?.(); }} />
           <div style={{ height:12 }} />
