@@ -19,6 +19,7 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 import { FightStage, type StageEvent } from "./fight/stage";
 import { autoFinisher, finishersFor, type Finisher } from "./fight/finishers";
 import { fightAudio } from "./fight/audio";
+import { LightPool, keepShaders } from "./fight/lights";
 import { arenaFor, homeOf, buildArena, THEMES, type ArenaScene } from "./fight/arenas";
 
 export type FWAnim = "idle" | "attack" | "magic" | "trick" | "defend" | "hit" | "win" | "lose";
@@ -121,6 +122,14 @@ function ArenaPlace({ stage, low, home }: { stage: FightStage; low: boolean; hom
   return null;
 }
 
+/** the few lights the powers borrow, and shaders kept for the next time they are needed (see fight/lights.ts) */
+function Borrowed() {
+  const { gl, scene } = useThree(); const pool = useRef<LightPool | null>(null);
+  useEffect(() => { gl.debug.checkShaderErrors = false; const p = pool.current = new LightPool(scene, 3); return () => { p.dispose(); pool.current = null; }; }, [gl, scene]);
+  useFrame(() => { pool.current?.update(); keepShaders(gl); });
+  return null;
+}
+
 /** the home fighter, twice, as giants of stone (once its model is there) */
 function Guardians({ home, low }: { home: string; low: boolean }) {
   const g = useGLTF(modelPath(homeOf(home))) as any; const { scene } = useThree(); const done = useRef<any>(null);
@@ -220,9 +229,10 @@ function ArenaPost({ dir, stage, on }: { dir: React.MutableRefObject<Director>; 
   const off = useMemo(() => new Vector2(0, 0), []);
   useEffect(() => { stage.fx.hdr = on ? 2.4 : 1; return () => { stage.fx.hdr = 1; }; }, [on, stage]);
   useFrame(() => { const s = Math.min(1, dir.current.shake * 0.5); off.set(0.0022 * s, 0.0012 * s); if (ca.current) (ca.current as any).offset = off; });
-  if (!on) return null;
+  // too slow for the glow: only the film tone stays. (Leaving the composer altogether would rebuild every surface, a freeze at the worst moment)
+  if (!on) return <EffectComposer key="plain" multisampling={0} frameBufferType={HalfFloatType} enableNormalPass={false}><ToneMapping mode={ToneMappingMode.ACES_FILMIC} /></EffectComposer>;
   return (
-    <EffectComposer multisampling={0} frameBufferType={HalfFloatType} enableNormalPass={false}>
+    <EffectComposer key="full" multisampling={0} frameBufferType={HalfFloatType} enableNormalPass={false}>
       <Bloom mipmapBlur intensity={0.8} luminanceThreshold={1.35} luminanceSmoothing={0.25} radius={0.72} />
       <ChromaticAberration ref={ca as any} offset={off} radialModulation={false} modulationOffset={0} blendFunction={BlendFunction.NORMAL} />
       <Vignette offset={0.32} darkness={0.55} />
@@ -483,6 +493,7 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
       <div style={{ position: "absolute", inset: 0, background: `radial-gradient(ellipse at 22% 55%, ${player.color}33 0%, transparent 55%), radial-gradient(ellipse at 78% 55%, ${enemy.color}33 0%, transparent 55%)`, transition: "background .5s" }} />
       <Canvas dpr={dpr} shadows gl={{ alpha: false, antialias: true, powerPreference: "high-performance" }} camera={{ position: [0, CAM_BASE.y, CAM_BASE.z], fov: CAM_BASE.fov, near: 0.1, far: 60 }} style={{ position: "absolute", inset: 0 }}>
         <PerformanceMonitor onDecline={() => setStep((n) => { if (n >= 2) setFxOn(false); return Math.min(3, n + 1); })} />
+        <Borrowed />
         <ArenaPlace stage={stage} low={low} home={place} />
         <Suspense fallback={null}><Guardians home={place} low={low} /></Suspense>
         <Atmosphere fog={pal.fog} dir={dir} deep />
