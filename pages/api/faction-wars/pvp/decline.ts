@@ -1,3 +1,4 @@
+import { lockedMatch, shownMatch } from "../../../../lib/server/fwpvp-duel";
 import { withPlaygroundMatchExperience } from "../../../../lib/server/raap-fwpvp-experience";
 import { withSignedPlayer } from "../../../../lib/server/player-auth";
 // POST /api/faction-wars/pvp/decline
@@ -70,10 +71,10 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       await tightenChatTTL(challengeId, cfg.factionWarsChatPostCleanupMins);
     } catch {}
 
-    return res.status(200).json({ ok: true, match, refunded, refundedTo, refundedBalance });
+    return res.status(200).json({ ok: true, match: await shownMatch(match, req), refunded, refundedTo, refundedBalance });
   } catch (e: any) {
     return res.status(500).json({ ok: false, error: e?.message || "decline failed" });
   }
 }
 
-export default withSignedPlayer("playerId", withPlaygroundMatchExperience("decline", handler));
+export default withSignedPlayer("playerId", withPlaygroundMatchExperience("decline", lockedMatch(handler)));

@@ -99,6 +99,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     const now = Date.now();
 
     const match: PvpMatch = {
+      rules: 2,   // secret moves (lib/factionWarsDuel.ts). Matches made before this keep the turn-by-turn rules
       challengeId,
       status: "pending",
       challengerPlayerId,

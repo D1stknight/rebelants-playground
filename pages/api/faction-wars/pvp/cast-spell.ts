@@ -1,3 +1,4 @@
+import { lockedMatch, shownMatch } from "../../../../lib/server/fwpvp-duel";
 import { withPlaygroundMatchExperience } from "../../../../lib/server/raap-fwpvp-experience";
 import { withSignedPlayer } from "../../../../lib/server/player-auth";
 // POST /api/faction-wars/pvp/cast-spell
@@ -54,6 +55,8 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     if (match.status !== "active") {
       return res.status(409).json({ ok: false, error: "Match is not active" });
     }
+
+    if (match.rules === 2 && !match.duel?.startedAt) return res.status(409).json({ ok: false, error: "The fight has not started" });
 
     const isChallenger = match.challengerPlayerId === playerId;
     const isOpponent = match.opponentPlayerId === playerId;
@@ -119,7 +122,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
 
     return res.status(200).json({
       ok: true,
-      match,
+      match: await shownMatch(match, req),
       cost,
       spellExpiresAt: spell.expiresAt,
     });
@@ -128,4 +131,4 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 }
 
-export default withSignedPlayer("playerId", withPlaygroundMatchExperience("cast-spell", handler));
+export default withSignedPlayer("playerId", withPlaygroundMatchExperience("cast-spell", lockedMatch(handler)));
