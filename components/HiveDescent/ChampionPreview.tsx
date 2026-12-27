@@ -1,6 +1,6 @@
 // components/HiveDescent/ChampionPreview.tsx
 // A champion standing in the hive, facing you — used by the faction picker. Same tunnel, floor, fog and rig as the battle stage.
-import React, { Suspense, useEffect, useRef, useState } from "react";
+import React, { Suspense, useEffect, useRef } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import type { Group } from "three";
@@ -25,8 +25,7 @@ function Turntable({ children }: { children: React.ReactNode }) {
 
 export default function ChampionPreview({ factionId, own = null, moves, biome = BIOMES[0], x = 0, y = 0, style }: { /** recorded moves he goes through, again and again (the screen after a run) */ moves?: Move[]; factionId: string; own?: { body: string; sword: string } | null; y?: number; biome?: Biome; x?: number; style?: React.CSSProperties }) {
   useEffect(() => { if (hasChampion(factionId)) preloadUniverse(factionId); else preloadFaction(factionId); }, [factionId]);
-  const [again, setAgain] = useState(1); useEffect(() => { if (!moves) return; const t = setInterval(() => setAgain((n) => n + 1), 1500 + moves.reduce((a, m) => a + (1000 * (m[2] - m[1])) / m[3], 0)); return () => clearInterval(t); }, [moves]);
-  const act = { anim: (moves ? "win" : "idle") as "win" | "idle", animKey: moves ? again : 0, moves };
+  const act = { anim: (moves ? "win" : "idle") as "win" | "idle", animKey: 0, moves };
   return (
     <div style={{ position: "absolute", inset: 0, ...style }}>
       <Canvas dpr={[1, 1.5]} shadows gl={{ alpha: true, antialias: true }} camera={{ position: [x, 1.35, 3.6], fov: 40, near: 0.1, far: 40 }} style={{ position: "absolute", inset: 0 }}>
