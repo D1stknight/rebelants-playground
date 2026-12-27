@@ -9,7 +9,7 @@ import { useGLTF } from "@react-three/drei";
 import * as THREE from "three";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import type { ArenaAnim, ArenaCharacterProps } from "./ArenaCharacter";
-import { learnGrip, normSword, holdSword } from "../SiegeWar/rig";
+import { learnGrip, normSword, holdSword, learnLeft, LeftGrip, slim } from "../SiegeWar/rig";
 import { Trail } from "../SiegeWar/fx";
 import { CHAMPS, KITS } from "../SiegeWar/kits";
 import { makeArm } from "../SiegeWar/arms";
@@ -29,28 +29,35 @@ const FOE_MOVE: Record<string, [string, number, number]> = { magic: ["sword_powe
 
 const grips = new WeakMap<object, any>();
 const blades = new Map<string, THREE.Mesh>();
-function gripOf(gltf: any) { let g = grips.get(gltf); if (!g) { const by = Object.fromEntries(gltf.animations.map((a: any) => [a.name, a])); g = learnGrip(gltf.scene, [by.sword_idle, by.sword_combo, by.sword_power_slash].filter(Boolean)); grips.set(gltf, g); } return g; }
-function bladeOf(url: string, gltf: any) { let b = blades.get(url); if (!b) { b = normSword(gltf, 1.1); b.material = b.material.clone(); Object.assign(b.material, { metalness: 0.7, roughness: 0.28, envMapIntensity: 1.4 }); blades.set(url, b); } return b; }
+function gripOf(gltf: any) { let g = grips.get(gltf); if (!g) { const by = Object.fromEntries(gltf.animations.map((a: any) => [a.name, a])); const r = learnGrip(gltf.scene, [by.sword_idle, by.sword_combo, by.sword_power_slash].filter(Boolean)); let left = null; try { left = learnLeft(gltf.scene, r); } catch { /* one hand holds it */ } g = { r, left }; grips.set(gltf, g); } return g; }
+function bladeOf(url: string, gltf: any) { let b = blades.get(url); if (!b) { b = slim(normSword(gltf, 1.1)); b.material = b.material.clone(); Object.assign(b.material, { metalness: 0.7, roughness: 0.28, envMapIntensity: 1.4 }); blades.set(url, b); } return b; }
 
-type Props = ArenaCharacterProps & { lungeTo?: [number, number, number] | null; /** ms from the start of a strike to contact */ impactMs?: Partial<Record<ArenaAnim, number>>; boss?: boolean; look?: number };
+type Props = ArenaCharacterProps & { lungeTo?: [number, number, number] | null; /** ms from the start of a strike to contact */ impactMs?: Partial<Record<ArenaAnim, number>>; boss?: boolean; look?: number; /** a player's forged Rebel in the champion's place: his body, the sword chosen in the Forge */ own?: { body: string; sword: string } | null };
 
-export default function UniverseCharacter({ factionId, anim, animKey, position = [0, 0, 0], rotationY = 0, scale = 1, corrupted = false, corruptColor = "#ff5a1f", holdOn = ["lose"], speedRef, flashKey = 0, idleSpeed = 1, dissolveAt = null, actionSpeed = 1.2, lungeTo = null, impactMs, boss = false, look = 0 }: Props) {
-  const burl = bodyUrl(factionId, corrupted, look), surl = swordUrl();
-  const gltf = useGLTF(burl) as any, sgltf = useGLTF(surl) as any;
+// a forged body carries fewer moves than a champion: the missing ones come from his faction's champion
+const fulls = new WeakMap<object, any>();
+function withMoves(own: any, champ: any) { if (own === champ) return own; let f = fulls.get(own); if (!f) { const has = new Set(own.animations.map((a: any) => a.name)); f = { scene: own.scene, animations: [...own.animations, ...champ.animations.filter((a: any) => !has.has(a.name))] }; fulls.set(own, f); } return f; }
+/** if a player's own Rebel cannot be loaded, the champion stands in for him */
+export class StandIn extends React.Component<{ instead: React.ReactNode; children: React.ReactNode }, { failed: boolean }> { state = { failed: false }; static getDerivedStateFromError() { return { failed: true }; } render() { return this.state.failed ? this.props.instead : this.props.children; } }
+
+export default function UniverseCharacter({ factionId, anim, animKey, position = [0, 0, 0], rotationY = 0, scale = 1, corrupted = false, corruptColor = "#ff5a1f", holdOn = ["lose"], speedRef, flashKey = 0, idleSpeed = 1, dissolveAt = null, actionSpeed = 1.2, lungeTo = null, impactMs, boss = false, look = 0, own = null }: Props) {
+  const burl = bodyUrl(factionId, corrupted, look), surl = own ? `${M}${own.sword}_drawn.glb` : swordUrl();
+  const champ = useGLTF(burl) as any, gltf = withMoves(useGLTF(own ? own.body : burl) as any, champ), sgltf = useGLTF(surl) as any;
   const world = useThree((s) => s.scene);
   const group = useRef<THREE.Group>(null), st = useRef({ end: 0, hold: false, cur: null as any, lt: 9, lhit: 0, lunge: null as any, trailTo: 0 });
 
   const fig = useMemo(() => {
     const body = clone(gltf.scene), u = fighterUniforms(), tint = new THREE.Color(corruptColor);
     dressFighter(body, u, corrupted, tint);
-    const grip = gripOf(gltf), sw: any = corrupted ? bladeOf(surl, sgltf).clone() : makeArm((CHAMPS as any)[factionId].s); sw.frustumCulled = false; sw.castShadow = true;
+    const grip = gripOf(gltf), sw: any = corrupted || own ? bladeOf(surl, sgltf).clone() : makeArm((CHAMPS as any)[factionId].s); sw.frustumCulled = false; sw.castShadow = true;
     const cloth = makeCloth(body);
-    holdSword(body, sw, grip);
+    const held = holdSword(body, sw, grip.r), long = (sw.userData.base ?? 0.2) > 0.5, span = long ? [-0.34, -0.2] : [-0.142, -0.092];
+    const hands: any = grip.left ? new LeftGrip(body, grip.left, sw, held, span[0], span[1]) : null;
     if (boss) addHorns(body);
     const mixer = new THREE.AnimationMixer(body), acts: Record<string, THREE.AnimationAction> = {};
     for (const c of gltf.animations) acts[c.name] = mixer.clipAction(c);
-    return { body, u, sw, mixer, acts, cloth };
-  }, [gltf, sgltf, surl, corrupted, corruptColor, boss]);
+    return { body, u, sw, mixer, acts, cloth, hands, span };
+  }, [gltf, sgltf, surl, corrupted, corruptColor, boss, own?.body]);
 
   const trail = useMemo(() => new Trail(world, corrupted ? [3.2, 0.8, 0.25] : (KITS as any)[factionId]?.c.map((x: number) => x * 0.8) ?? [1, 1.4, 3]), [world, corrupted, factionId]);
   useEffect(() => () => { world.remove(trail.m); trail.m.geometry.dispose(); trail.mat.dispose(); }, [world, trail]);
@@ -86,14 +93,14 @@ export default function UniverseCharacter({ factionId, anim, animKey, position =
   const a = useMemo(() => new THREE.Vector3(), []), b = useMemo(() => new THREE.Vector3(), []);
   useFrame((_, raw) => {
     const dt = Math.min(raw, 0.05) * (speedRef ? speedRef.current : 1), s = st.current, g = group.current; if (!g) return;
-    fig.mixer.update(dt); fig.u.hit.value *= Math.exp(-raw * 10);
+    fig.hands?.undo(); fig.mixer.update(dt); fig.u.hit.value *= Math.exp(-raw * 10);
     if (s.end && s.cur && s.cur.time >= Math.min(s.end, s.cur.getClip().duration - 0.03) && !s.hold) idle();
     // close in, strike, step back
     let k = 0, ry = rotationY;
     if (s.lunge) { s.lt += dt; const i = s.lhit; k = s.lt < i ? 1 - Math.pow(1 - s.lt / i, 2.4) : s.lt < i + 0.26 ? 1 : Math.max(0, 1 - (s.lt - i - 0.26) / 0.34); if (s.lt > i + 0.62) s.lunge = null; }
     let x = position[0], z = position[2];
     if (k > 0 && s.lunge) { const dx = s.lunge[0] - x, dz = s.lunge[2] - z, l = Math.hypot(dx, dz) || 1, go = Math.max(0, l - 1.15); x += (dx / l) * go * k; z += (dz / l) * go * k; const want = Math.atan2(dx, dz); let d = (want - rotationY) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; ry = rotationY + d * k; }
-    g.position.set(x, position[1], z); g.rotation.y = ry; g.scale.setScalar(scale); fig.cloth?.step(dt);
+    g.position.set(x, position[1], z); g.rotation.y = ry; g.scale.setScalar(scale); const nm = s.cur?.getClip().name || ""; if (fig.hands) { fig.body.updateMatrixWorld(true); fig.hands.apply(dt, /^sword_/.test(nm) && nm !== "sword_kick", fig.span[0], fig.span[1], nm === "sword_idle", true); } fig.cloth?.step(dt);
     if (dissolveAt != null) { const q = Math.min(1, (performance.now() - dissolveAt) / 1300); fig.u.dis.value = q; g.visible = q < 1; }
     if (s.end && s.trailTo && s.cur && s.cur.time < s.trailTo && (anim === "attack" || anim === "magic" || anim === "trick")) { fig.sw.updateWorldMatrix(true, false); const { len = 1.1, base = 0.2 } = fig.sw.userData; a.set(0, base, 0).applyMatrix4(fig.sw.matrixWorld); b.set(0, len * 0.92, 0).applyMatrix4(fig.sw.matrixWorld); trail.push(a, b); }
     trail.update(dt, 7);
