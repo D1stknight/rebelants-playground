@@ -54,12 +54,12 @@ function useRaidAudio() {
   return { muted, toggleMute, startMarch, stopMarch, sfx };
 }
 import { addWin } from "../lib/winsStore";
-import { calcSquadCost, CRATES, isRaidLevel, isSquad, raidLevel, SIGNS, SQUAD_SIZE, type AntRole, type AntSlot, type Fort, type RaidLevelId, type Rarity, type SignId } from "../lib/raidRules";
+import { calcSquadCost, CRATES, isRaidLevel, isSquad, raidLevel, RONIN_BONUS, SIGNS, SQUAD_SIZE, type AntRole, type AntSlot, type Fort, type RaidLevelId, type Rarity, type SignId } from "../lib/raidRules";
 import FortPanel, { SignMark } from "./Raid3D/FortPanel";
 import SquadBuilder from "./Raid3D/SquadBuilder";
 import BuyPointsModal from "./BuyPointsModal";
 import RaidBattle3D from "./Raid3D/RaidBattle3D";
-import CaptainPicker, { captainsFor, loadPicks, seats, type BattleCaptain, type CaptainPick } from "./Raid3D/CaptainPicker";
+import CaptainPicker, { captainsFor, loadPicks, savePicks, type BattleCaptain, type CaptainPick } from "./Raid3D/CaptainPicker";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -740,7 +740,10 @@ export default function Raid() {
   const [picks, setPicks] = useState<CaptainPick[]>([{ kind: "cast", role: "soldier" }]), [captains, setCaptains] = useState<BattleCaptain[]>([]);
   useEffect(() => { setPicks(loadPicks()); }, []);
   const [rarity, setRarity]               = useState<Rarity>("none");
-  const [crate, setCrate] = useState("");
+  const [crate, setCrate] = useState(""), [selPlace, setSelPlace] = useState<number | null>(null), lineRef = useRef<HTMLElement | null>(null), stageRef = useRef<HTMLDivElement | null>(null);
+  // launching takes you to the fight, and a finished raid back to the next fortress
+  const wasPhase = useRef<Phase>("idle"), [stageH, setStageH] = useState<number | undefined>(undefined);
+  useEffect(() => { const from = wasPhase.current; wasPhase.current = phase; if (phase === from) return; if (phase === "battling") setStageH(window.innerWidth < 760 ? undefined : Math.max(420, Math.min(760, window.innerHeight - 90))); const go = () => stageRef.current?.scrollIntoView({ block: "start" }); if (phase === "launching" || phase === "battling") requestAnimationFrame(() => requestAnimationFrame(go)); else if (phase === "idle") window.scrollTo(0, 0); }, [phase]);
   // the fortress in front of you, one for each level (dealt and kept by the server: pages/api/raid/scout.ts)
   const [level, setLevelState] = useState<RaidLevelId>("recruit"), [forts, setForts] = useState<Partial<Record<RaidLevelId, Fort>>>({}), [scoutErr, setScoutErr] = useState(""), [raided, setRaided] = useState<Fort | null>(null), [scoutTry, setScoutTry] = useState(0), fort = forts[level] || null;
   useEffect(() => { try { const l = localStorage.getItem("ra:raid:level"); if (isRaidLevel(l)) setLevelState(l); } catch { /* ok */ } }, []);
@@ -961,11 +964,12 @@ export default function Raid() {
       <div style={{ position:'fixed', inset:0, zIndex:1, pointerEvents:'none', background:'radial-gradient(ellipse at 50% 20%, rgba(6,182,212,0.08) 0%, transparent 60%)' }} />
 
       {/* ── HEADER ── */}
-      <header style={{ position:'relative', zIndex:20, maxWidth:980, margin:'0 auto', padding:'16px 20px 0', display:'flex', alignItems:'center', justifyContent:'space-between', fontFamily: "'Noto Serif JP', 'Hiragino Mincho ProN', serif" }}>
+      <header style={{ position:'relative', zIndex:20, maxWidth:1120, margin:'0 auto', padding:'10px 16px 0', display:'flex', alignItems:'center', justifyContent:'space-between', fontFamily: "'Noto Serif JP', 'Hiragino Mincho ProN', serif" }}>
         <Link href="/" style={{ display:'flex', alignItems:'center', gap:10, textDecoration:'none', color:'white' }}>
           <span style={{ fontSize:20, filter:'drop-shadow(0 0 8px rgba(34,211,238,0.6))' }}>←</span>
-          <span style={{ fontSize:11, fontWeight:900, letterSpacing:'0.2em', textTransform:'uppercase', color:'rgba(255,255,255,0.5)' }}>REBEL ANTS</span>
+          <span style={{ fontSize:11, fontWeight:900, letterSpacing:'0.2em', textTransform:'uppercase', color:'rgba(255,255,255,0.7)' }} className="rd-home">REBEL ANTS</span>
         </Link>
+        <h1 style={{ margin:0, whiteSpace:'nowrap', fontSize:'clamp(20px,3.2vw,32px)', fontWeight:900, letterSpacing:'0.08em', color:'#7fe3ff', textShadow:'0 0 22px rgba(34,211,238,.55)' }}>THE RAID</h1>
         <div style={{ display:'flex', alignItems:'center', gap:12 }}>
           <div style={{ fontSize:13, fontWeight:900, letterSpacing:'0.1em', color:'#fbbf24', filter:'drop-shadow(0 0 8px rgba(251,191,36,0.5))' }}>
             ⚡ {balance} <span style={{ fontSize:10, color:'rgba(251,191,36,0.6)' }}>REBEL</span>
@@ -978,23 +982,14 @@ export default function Raid() {
       </header>
 
       {/* ── MAIN ── */}
-      <div style={{ position:'relative', zIndex:10, maxWidth:980, margin:'0 auto', padding:'12px 16px 40px', fontFamily: "'Noto Serif JP', 'Hiragino Mincho ProN', serif" }}>
+      <div style={{ position:'relative', zIndex:10, maxWidth:1120, margin:'0 auto', padding:'8px 12px 40px', fontFamily: "'Noto Serif JP', 'Hiragino Mincho ProN', serif" }}>
 
-        {/* Title */}
-        <div style={{ textAlign:'center', marginBottom:20 }}>
-          <div style={{ fontSize:'clamp(26px,5vw,52px)', fontWeight:900, letterSpacing:'0.12em', textTransform:'uppercase',
-            background:'linear-gradient(135deg,#e0f2fe,#38bdf8,#0ea5e9,#22d3ee,#67e8f9)',
-            WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent', backgroundClip:'text',
-            filter:'drop-shadow(0 0 24px rgba(34,211,238,0.5))' }}>⚔️ THE RAID</div>
-          <div style={{ fontSize:12, letterSpacing:'0.25em', color:'rgba(255,255,255,0.35)', textTransform:'uppercase', marginTop:6 }}>
-            🐜 ASSEMBLE YOUR SQUAD · MARCH INTO ENEMY TERRITORY · WIN LOOT OR DIE TRYING
-          </div>
-        </div>
-
+        {/* what is on now is always here: the march, then the fight */}
+        <div ref={stageRef} style={{ scrollMarginTop: 8 }} />
         {/* ── BATTLE SCENE ── */}
         {(phase==='battling'||phase==='revealed') && slots.length>0 && (
           <div style={{ marginBottom:16 }}>
-          <RaidBattle3D key={`${factionId}-${enemyFactionId}-${slots.length}`} slots={slots} captains={captains} crate={crate} faction={faction} enemy={FACTION_DATA[enemyFactionId] ?? FACTION_DATA['ronin']}
+          <RaidBattle3D key={`${factionId}-${enemyFactionId}-${slots.length}`} slots={slots} captains={captains} crate={crate} height={stageH} faction={faction} enemy={FACTION_DATA[enemyFactionId] ?? FACTION_DATA['ronin']}
             onUnitResolved={(i, s) => { setRevealed(v => (v.includes(i) ? v : [...v, i])); if (s) raidSfx.survive(); else raidSfx.die(); }}
             onComplete={() => { battleDoneRef.current?.(); }} />
           <div style={{ height:12 }} />
@@ -1020,105 +1015,30 @@ export default function Raid() {
         )}
 
         
-        {phase === "idle" && <FortPanel level={level} onLevel={setLevel} fort={fort} squad={squad} disabled={isBattling} error={scoutErr} onRetry={() => setScoutTry((n) => n + 1)} currency={cfg?.currency || "REBEL"} />}
-        {/* ── SQUAD BUILDER ── */}
-        <div style={{ marginBottom:16, borderRadius:20, overflow:'hidden',
-          background:'linear-gradient(135deg, rgba(3,10,28,0.9), rgba(5,15,35,0.95))',
-          border:`1px solid ${faction.colors.primary}33`,
-          boxShadow:`0 0 40px ${faction.colors.glow.replace('0.5','0.06')}, inset 0 1px 0 ${faction.colors.primary}22`,
-          transition:'border-color 0.4s, box-shadow 0.4s',
-        }}>
-          {/* Squad builder header + faction dropdown */}
-          <div style={{ padding:'14px 20px 12px', borderBottom:`1px solid ${faction.colors.primary}15`, display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:12 }}>
-            <div style={{ fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", fontSize:12, fontWeight:900, letterSpacing:'0.25em', textTransform:'uppercase', color: faction.colors.text, filter:`drop-shadow(0 0 8px ${faction.colors.glow})` }}>
-              ⚔️ ASSEMBLE YOUR SQUAD
-            </div>
-
-            {/* Faction Dropdown */}
-            <div style={{ position:'relative', display:'flex', alignItems:'center', gap:10 }}>
-              <span style={{ fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", fontSize:9, letterSpacing:'0.2em', textTransform:'uppercase', color:'rgba(255,255,255,0.4)' }}>FACTION</span>
-              <select
-                value={factionId}
-                onChange={e => setFactionId(e.target.value as any)}
-                style={{
-                  fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif",
-                  fontSize:11, fontWeight:900, letterSpacing:'0.12em',
-                  background:'rgba(0,0,0,0.6)',
-                  border:`1px solid ${faction.colors.primary}55`,
-                  borderRadius:10, padding:'7px 32px 7px 12px',
-                  color: faction.colors.text,
-                  cursor:'pointer', outline:'none', appearance:'none',
-                  boxShadow:`0 0 12px ${faction.colors.glow.replace('0.5','0.2')}`,
-                  textTransform:'uppercase',
-                  minWidth:140,
-                }}>
-                {[
-                  {id:'ashigaru',name:'⛩ ASHIGARU',available:true},
-                  {id:'ronin',name:'🗡 RONIN (strongest)',available:true},
-                  {id:'samurai',name:'⚔️ SAMURAI',available:true},
-                  {id:'bushi',name:'🏯 BUSHI',available:true},
-                  {id:'warrior',name:'🛡 WARRIORS',available:true},
-                  {id:'shogun',name:'👑 SHOGUN',available:true},
-                  {id:'buke',name:'🌿 BUKE',available:true},
-                  {id:'kenshi',name:'💧 KENSHI',available:true},
-                  {id:'wokou',name:'🌊 WOKOU',available:true},
-                  {id:'sohei',name:'🔥 SOHEI',available:true},
-                  {id:'yamabushi',name:'🌌 YAMABUSHI',available:true},
-                ].map(f => (
-                  <option key={f.id} value={f.id} disabled={!f.available}
-                    style={{ background:'#0a0f1e', color: f.available ? '#fff' : 'rgba(255,255,255,0.3)' }}>
-                    {f.name}
-                  </option>
-                ))}
-              </select>
-              {/* Dropdown arrow */}
-              <div style={{ position:'absolute', right:10, top:'50%', transform:'translateY(-50%)', pointerEvents:'none', color: faction.colors.text, fontSize:9 }}>▼</div>
-            </div>
-          </div>
-
-          <div style={{ padding:'16px 20px' }}>
-            <SquadBuilder squad={squad} onChange={setSquad} disabled={isBattling} lastSquad={isSquad(lastSquad) ? lastSquad : null} faction={faction} fort={phase === "idle" ? fort : null} auto={DEFAULT_SQUAD}
-              captains={Object.fromEntries(seats(picks, squad).map((i, q) => { const p = picks[q], cast = p.kind === "cast"; return [i, { name: cast ? `${faction.name} champion` : `Rebel #${p.token}`, short: cast ? "Champion" : `#${p.token}`, pic: cast ? `/descent/portraits/${factionId}.png` : p.thumb }]; }))}>
-              <CaptainPicker picks={picks} onChange={setPicks} squad={squad} onSquad={(s) => setSquad(s as AntRole[])} faction={faction} disabled={isBattling} />
-            </SquadBuilder>
-          </div>
-        </div>
+        {phase === "idle" && <FortPanel level={level} onLevel={setLevel} fort={fort} squad={squad} disabled={isBattling} error={scoutErr} onRetry={() => setScoutTry((n) => n + 1)}/>}
+        {/* ── WHO GOES, AND THE LINE ── */}
+        {phase === "idle" && (() => { const box: React.CSSProperties = { marginBottom: 10, borderRadius: 14, padding: "12px 14px", background: "linear-gradient(135deg, rgba(3,10,28,.92), rgba(5,15,35,.96))", border: `1px solid ${faction.colors.primary}55` }, h: React.CSSProperties = { margin: 0, fontSize: 19, fontWeight: 900, color: faction.colors.text };
+          const keep = (p: CaptainPick[]) => { setPicks(p); savePicks(p); };
+          return <>
+            <section aria-label="Who goes" style={box}>
+              <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px 14px" }}><h2 style={h}>2. Who goes</h2>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14.5 }}>20 ants of <select value={factionId} onChange={e => setFactionId(e.target.value as any)} style={{ font: "inherit", fontSize: 16, fontWeight: 800, padding: "7px 10px", borderRadius: 10, background: "#0a1220", color: faction.colors.text, border: `1px solid ${faction.colors.primary}88`, cursor: "pointer" }}>{FACTION_IDS.map(f => <option key={f} value={f} style={{ color: "#fff" }}>{FACTION_DATA[f].name}{f === "ronin" ? " (strongest)" : ""}</option>)}</select></label>
+                <CaptainPicker picks={picks} onChange={setPicks} squad={squad} faction={faction} disabled={isBattling} onShow={(i) => { setSelPlace(i); lineRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }} /></div>
+              {factionId === "ronin" && <div style={{ marginTop: 8, fontSize: 14.5, lineHeight: 1.35 }}><b style={{ color: "#ff9d8c" }}>The strongest of all:</b> {Math.round(RONIN_BONUS * 100)} more of every 100 come home. <b>But no master, so nobody shields his carriers:</b> guards do not help them.</div>}
+            </section>
+            <section ref={lineRef} aria-label="Put them in line" style={{ ...box, scrollMarginTop: 12 }}>
+              <h2 style={{ ...h, marginBottom: 4 }}>3. Put them in line</h2>
+              <SquadBuilder squad={squad} onChange={setSquad} picks={picks} onPicks={keep} disabled={isBattling} lastSquad={isSquad(lastSquad) ? lastSquad : null} faction={faction} fort={fort} auto={DEFAULT_SQUAD} sel={selPlace} onSel={setSelPlace} />
+            </section>
+          </>; })()}
 
         {/* ── ACTION ROW ── */}
-        <div style={{ display:'flex', gap:10, flexWrap:'wrap', alignItems:'center', marginTop:16, marginBottom:12 }}>
-          <button onClick={launchRaid}
-            disabled={busy||squad.length<SQUAD_SIZE||needMore>0||!fort}
-            title={squad.length<SQUAD_SIZE ? `Need ${SQUAD_SIZE} ants` : needMore>0 ? 'Not enough points' : ''}
-            style={{
-              fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", position:'relative', minWidth:240, height:52,
-              display:'inline-flex', alignItems:'center', justifyContent:'center',
-              fontSize:13, fontWeight:900, letterSpacing:'0.2em', textTransform:'uppercase',
-              background: (busy||squad.length<SQUAD_SIZE||needMore>0||!fort) ? 'rgba(6,182,212,0.08)' : 'linear-gradient(135deg,#0369a1,#0ea5e9,#22d3ee)',
-              border: (busy||squad.length<SQUAD_SIZE||needMore>0||!fort) ? '2px solid rgba(6,182,212,0.2)' : '2px solid rgba(34,211,238,0.6)',
-              borderRadius:50, color:'white',
-              cursor: (busy||squad.length<SQUAD_SIZE||needMore>0||!fort) ? 'not-allowed' : 'pointer',
-              opacity: (busy||squad.length<SQUAD_SIZE||needMore>0||!fort) ? 0.45 : 1,
-              boxShadow: (busy||squad.length<SQUAD_SIZE||needMore>0||!fort) ? 'none' : '0 0 20px rgba(6,182,212,0.5), 0 0 40px rgba(6,182,212,0.2)',
-              animation: (!busy&&squad.length>=SQUAD_SIZE&&needMore===0) ? 'btnTealGlow 2.5s ease-in-out infinite' : 'none',
-              transition:'all 0.2s',
-            }}>
-            <span style={{ visibility:'hidden', position:'absolute' }}>LAUNCH RAID (cost: {totalCost} REBEL)</span>
-            <span style={{ position:'absolute', inset:0, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:2 }}>
-              {phase==='launching' ? (
-                <span>🐜 MARCHING…</span>
-              ) : phase==='battling' ? (
-                <span>⚔️ BATTLE IN PROGRESS…</span>
-              ) : squad.length<SQUAD_SIZE ? (
-                <span>{`SQUAD NEEDS ${SQUAD_SIZE-squad.length} MORE`}</span>
-              ) : (
-                <>
-                  <span style={{ fontSize:14, lineHeight:1 }}>⚔️ LAUNCH RAID</span>
-                  <span style={{ fontSize:9, opacity:0.85, fontWeight:700, letterSpacing:'0.15em', lineHeight:1 }}>{`COST: ${totalCost} ${cfg?.currency}`}</span>
-                </>
-              )}
-            </span>
-          </button>
-
+        {phase === "idle" && <div style={{ position: "sticky", bottom: 0, zIndex: 30, display: "flex", alignItems: "center", gap: "6px 14px", flexWrap: "wrap", margin: "0 -4px 14px", padding: "9px 84px calc(9px + env(safe-area-inset-bottom)) 10px", borderRadius: "14px 14px 0 0", background: "rgba(3,9,22,.96)", borderTop: "1px solid rgba(34,211,238,.35)" }}>
+          <button type="button" onClick={launchRaid} disabled={busy || squad.length < SQUAD_SIZE || needMore > 0 || !fort} style={{ font: "inherit", fontSize: 18, fontWeight: 900, minHeight: 48, padding: "0 30px", borderRadius: 12, border: 0, color: "#04121c", background: "linear-gradient(180deg,#8df0ff,#22b8e6)", cursor: "pointer", opacity: busy || squad.length < SQUAD_SIZE || needMore > 0 || !fort ? 0.45 : 1 }}>Launch raid</button>
+          <span style={{ fontSize: 15 }}><b>{totalCost} REBEL</b> <span style={{ opacity: 0.78 }}>({cost} entry, {squadCost} squad)</span></span>
+          {(raidMsg || needMore > 0) && <span role="status" style={{ fontSize: 15, color: "#ffa08f", fontWeight: 700 }}>{raidMsg || `You need ${needMore} more REBEL`}</span>}
+        </div>}
+        <div style={{ display:'flex', gap:10, flexWrap:'wrap', alignItems:'center', marginTop:6, marginBottom:12 }}>
           <button type="button" onClick={()=>setShowBuyPoints(true)}
             style={{ fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", padding:'10px 16px', fontSize:11, fontWeight:900, letterSpacing:'0.15em', textTransform:'uppercase', background:'rgba(251,191,36,0.1)', border:'1px solid rgba(251,191,36,0.3)', borderRadius:50, color:'#fbbf24', cursor:'pointer', whiteSpace:'nowrap' }}>
             💎 BUY POINTS
@@ -1137,9 +1057,7 @@ export default function Raid() {
             </button>
           )}
 
-          {needMore>0 && <span style={{ fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", fontSize:11, color:'#f87171', letterSpacing:'0.1em', textTransform:'uppercase' }}>NEED {needMore} MORE</span>}
         </div>
-        {raidMsg && <div style={{ fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", fontSize:12, color:'#f87171', margin:'-4px 0 12px' }}>{raidMsg}</div>}
 
         
         {/* ── Plays & Daily Cap ── */}
@@ -1244,6 +1162,7 @@ export default function Raid() {
         .btn:hover:not(:disabled) { background:rgba(6,182,212,0.2); }
         .btn:disabled { opacity:0.4; cursor:not-allowed; }
         .ant-card { background:transparent!important; border:none!important; box-shadow:none!important; padding:0!important; }
+        @media(max-width:760px){.rd-home{display:none}}
         @keyframes raidFloat { 0%{transform:translateY(0) scale(1);opacity:inherit} 80%{opacity:inherit} 100%{transform:translateY(-100vh) scale(0.1);opacity:0} }
         @keyframes btnTealGlow { 0%,100%{box-shadow:0 0 20px rgba(6,182,212,0.5),0 0 40px rgba(6,182,212,0.2)} 50%{box-shadow:0 0 30px rgba(6,182,212,0.8),0 0 60px rgba(6,182,212,0.3)} }
         @keyframes raidPulse { 0%,100%{opacity:0.7;transform:scale(1)} 50%{opacity:1;transform:scale(1.02)} }
