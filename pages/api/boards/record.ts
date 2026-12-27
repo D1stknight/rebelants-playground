@@ -42,6 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!out || out.game !== game || !(await firstRecord(`gb-${game}`, out.id))) return res.status(200).json({ ok: true, recorded: false });
     // a race can't be quicker than the run that paid for it
     if (game === "gp" && out.run && Number(stats.timeMs) > 0) stats.timeMs = Math.max(Number(stats.timeMs || 0), Date.now() - out.run.startedAt - 30000);
+    if (game === "descent") stats.level = out.run?.level;   // the level the entry was paid for, never the page's word
     const e = entryFor(game, stats, out.points);
     await recordBoards({ game, playerId: who.playerId, playerName, ...e });
     await boardBadges(game, who.user.userId, who.playerId, stats, out.points).catch(() => undefined);
@@ -59,7 +60,7 @@ async function boardBadges(game: "siege" | "descent" | "bounty" | "gp", userId: 
   const counters: BadgeOp[] = [];
   const n = (v: unknown, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.floor(Number(v) || 0)));
   if (game === "descent") {
-    const floor = n(s.floor, 0, 10);
+    const floor = s.level === "recruit" ? 0 : n(s.floor, 0, 10);
     counters.push({ key: "descent.runs", op: "add" }, { key: "descent.days", op: "dayCount" }, { key: "descent.kills", op: "add", by: n(s.kills, 0, 80) });
     if (floor >= 5) award.push("descent.brood");
     if (floor >= 7) award.push("descent.deep");
