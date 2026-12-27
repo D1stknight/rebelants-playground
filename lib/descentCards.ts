@@ -64,7 +64,7 @@ export const FACTION_CARDS: Record<string, Card> = {
   ronin:     C({ id: "iaido", name: "Iaido", type: "attack", cost: 2, target: "enemy", rarity: "faction", factionId: "ronin", text: "Deal 20 damage. Gain 6 Block. Draw 1.", effect: { dmg: 20, block: 6, draw: 1 } }),
   samurai:   C({ id: "bushido_cut", name: "Bushido Cut", type: "attack", cost: 2, target: "enemy", rarity: "faction", factionId: "samurai", text: "Deal 15 damage. Apply 2 Vulnerable.", effect: { dmg: 15, vulnerable: 2 } }),
   bushi:     C({ id: "fortify", name: "Fortify", type: "skill", cost: 2, target: "self", rarity: "faction", factionId: "bushi", text: "Gain 13 Block. Heal 2.", effect: { block: 13, heal: 2 } }),
-  warrior:   C({ id: "berserk", name: "Berserk", type: "attack", cost: 2, target: "enemy", rarity: "faction", factionId: "warrior", text: "Deal 24 damage. Gain 1 Strength. Lose 2 HP.", effect: { dmg: 24, strength: 1, selfDamage: 2 } }),
+  warrior:   C({ id: "berserk", name: "Berserk", type: "attack", cost: 2, target: "enemy", rarity: "faction", factionId: "warrior", text: "Deal 24 damage. Gain 1 Strength. Lose 2 health.", effect: { dmg: 24, strength: 1, selfDamage: 2 } }),
   shogun:    C({ id: "command", name: "Command", type: "skill", cost: 1, target: "self", rarity: "faction", factionId: "shogun", text: "Gain 2 Strength and 3 Block. Draw 1.", effect: { strength: 2, block: 3, draw: 1 } }),
   buke:      C({ id: "poison_blade", name: "Poison Blade", type: "attack", cost: 1, target: "enemy", rarity: "faction", factionId: "buke", text: "Deal 5 damage. Apply 6 Poison.", effect: { dmg: 5, poison: 6 } }),
   kenshi:    C({ id: "twin_strike", name: "Twin Strike", type: "attack", cost: 1, target: "enemy", rarity: "faction", factionId: "kenshi", text: "Deal 5 damage twice.", effect: { dmg: 5, hits: 2 } }),
@@ -88,7 +88,7 @@ export const CARD_POOL: Card[] = [
   C({ id: "second_wind", name: "Second Wind", type: "skill", cost: 1, target: "self", rarity: "common", text: "Heal 8. Exhaust.", effect: { heal: 8, exhaust: true } }),
   C({ id: "quick_draw", name: "Quick Draw", type: "skill", cost: 1, target: "self", rarity: "common", text: "Draw 3 cards.", effect: { draw: 3 } }),
   C({ id: "adrenaline", name: "Adrenaline", type: "skill", cost: 0, target: "self", rarity: "common", text: "Gain 2 Energy. Exhaust.", effect: { energy: 2, exhaust: true } }),
-  C({ id: "sacrifice", name: "Blood Price", type: "skill", cost: 0, target: "self", rarity: "common", text: "Lose 6 HP. Gain 2 Strength.", effect: { selfDamage: 6, strength: 2 } }),
+  C({ id: "sacrifice", name: "Blood Price", type: "skill", cost: 0, target: "self", rarity: "common", text: "Lose 6 health. Gain 2 Strength.", effect: { selfDamage: 6, strength: 2 } }),
   // rare
   C({ id: "whirlwind", name: "Whirlwind", type: "attack", cost: 0, target: "all", rarity: "rare", text: "Spend all Energy: deal 5 damage to ALL enemies per Energy spent.", effect: { dmg: 5, xCost: true } }),
   C({ id: "execute", name: "Execute", type: "attack", cost: 2, target: "enemy", rarity: "rare", text: "Deal 22 damage. Exhaust.", effect: { dmg: 22, exhaust: true } }),
@@ -122,7 +122,7 @@ export const FACTION_POOL: Record<string, Card[]> = {
   wokou: [F("wokou", "powder_keg", "Powder Keg", "attack", 2, "all", "Deal 11 damage to ALL enemies. Apply 3 Burn. Exhaust.", { dmg: 11, burn: 3, exhaust: true }), F("wokou", "krakens_grip", "Kraken's Grip", "attack", 1, "enemy", "Deal 7 damage. Stun 1 turn. Exhaust.", { dmg: 7, stun: 1, exhaust: true })],
   buke: [F("buke", "piercing_arrow", "Piercing Arrow", "attack", 1, "enemy", "Deal 9 damage. Ignores Block.", { dmg: 9, ignoreBlock: true }), F("buke", "rain_of_a_hundred", "Rain of a Hundred", "attack", 2, "all", "Deal 3 damage to ALL enemies three times.", { dmg: 3, hits: 3 })],
   bushi: [F("bushi", "crescent_moon", "Crescent Moon", "attack", 2, "enemy", "Deal 13 damage. Gain 8 Block.", { dmg: 13, block: 8 }), F("bushi", "code_of_honor", "Code of Honor", "skill", 1, "self", "Gain 8 Block. Draw 1.", { block: 8, draw: 1 })],
-  warrior: [F("warrior", "earthbreaker", "Earthbreaker", "attack", 2, "all", "Deal 12 damage to ALL enemies.", { dmg: 12 }), F("warrior", "battle_rage", "Battle Rage", "skill", 0, "self", "Lose 3 HP. +5 damage on every hit this turn.", { selfDamage: 3, tempStrength: 5 })],
+  warrior: [F("warrior", "earthbreaker", "Earthbreaker", "attack", 2, "all", "Deal 12 damage to ALL enemies.", { dmg: 12 }), F("warrior", "battle_rage", "Battle Rage", "skill", 0, "self", "Lose 3 health. +5 damage on every hit this turn.", { selfDamage: 3, tempStrength: 5 })],
   yamabushi: [F("yamabushi", "tengu_gale", "Tengu Gale", "attack", 1, "all", "Deal 6 damage to ALL enemies.", { dmg: 6 }), F("yamabushi", "mountain_seal", "Mountain Seal", "skill", 1, "self", "Gain 14 Block. Exhaust.", { block: 14, exhaust: true })],
 };
 
