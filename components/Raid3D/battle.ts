@@ -27,11 +27,12 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), cl = (v, a, b) =>
 const cache = new Map(); const load = (u) => { if (!cache.has(u)) { const p = loader.loadAsync(u); p.catch(() => cache.delete(u)); cache.set(u, p); } return cache.get(u); };
 const armyUrl = (f) => (CHAMPS[f] ? `/raid3d/army_${f}.glb` : "/siege-war/m/grunt_near.glb");
 /** a brought Rebel: the light copy the Playground makes; the full one from Universe if that fails. Never holds up the raid. */
-const rebelBody = async (c) => { for (const u of [c.url, c.raw].filter(Boolean)) { try { const g = await Promise.race([load(u), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 9000))]); let ok = false; g.scene.traverse((o) => { if (o.isBone && /^mixamorig_?Hips$/.test(o.name)) ok = true; }); if (ok) return g; } catch (e) { console.warn("raid captain", c.name, e?.message); } } return null; };
+const rebelBody = async (c) => { for (const u of [c.url, c.raw].filter(Boolean)) { try { const g = await Promise.race([load(u), new Promise((_, no) => setTimeout(() => no(new Error("slow")), 16000))]); let ok = false; g.scene.traverse((o) => { if (o.isBone && /^mixamorig_?Hips$/.test(o.name)) ok = true; }); if (ok) return g; } catch (e) { console.warn("raid captain", c.name, e?.message); } } return null; };
 export const captainUrl = (f) => (CHAMPS[f] ? `/siege-war/m/champ_${f}.glb` : null);
 let stones = null; const isLow = () => matchMedia("(pointer:coarse)").matches || innerWidth < 760;
 const stoneTex = () => (stones ||= castleTex(isLow()).catch((e) => { stones = null; throw e; }));
-export const preloadRaid = (f) => Promise.all([stoneTex(), load("/raid3d/army_clips.glb"), load("/siege-war/m/stormbringer_blade_drawn.glb"), load(armyUrl(f))]);
+/** also = the bodies of whoever leads: he must never miss his own raid because his file was still on the way */
+export const preloadRaid = (f, also = []) => Promise.all([...also.map((u) => load(u).catch(() => null)), stoneTex(), load("/raid3d/army_clips.glb"), load("/siege-war/m/stormbringer_blade_drawn.glb"), load(armyUrl(f))]);
 
 const GZ = 2.75, GATE = 8.2 + GZ, // GZ: how much further back the stone castle's gate stands than the first fortress's
   SPEED = { scout: 8.4, soldier: 7, carrier: 7.2, guard: 6.2, bomber: 6.6 }, SIZE = { scout: 0.94, soldier: 1, carrier: 1, guard: 1.09, bomber: 1 };
