@@ -1,8 +1,8 @@
 // pages/api/raid/launch.ts
 // The Raid, fought on the server: it charges the entry (the live raidCost + the squad's role costs), rolls
-// each ant's survival (lib/raidRules.ts), picks the crate's prize (lib/server/prizeTable.ts) and pays its
-// points. The page only shows the battle it is sent. POST { playerId, squad } → { raidId, slots, rarity,
-// prize, credited, balance }. If the prize's credit failed (502 with raidId), POST { playerId, raidId }
+// each ant's survival against the fortress he scouted (lib/raidRules.ts, raid/scout.ts), picks the crate's prize (the level's
+// pay, lib/server/prizeTable.ts) and pays its points. The page only shows the battle it is sent.
+// POST { playerId, squad, level, faction, fort } → { raidId, slots, rarity, prize, credited, balance, fort (all its signs), next }. If the prize's credit failed (502 with raidId), POST { playerId, raidId }
 // pays it (the same idempotency key, so never twice).
 import type { NextApiRequest, NextApiResponse } from "next";
 import { randomBytes } from "crypto";
@@ -15,7 +15,8 @@ import { loadLiveConfig } from "../../../lib/server/gameRuns";
 import { prizeFor } from "../../../lib/server/prizeTable";
 import { saveWonPrize } from "../../../lib/server/prizesWon";
 import { addToEarnedTotal, updateBalanceLeaderboard } from "../../../lib/server/leaderboards";
-import { calcSquadCost, isSquad, raidRarity, simulateBattle } from "../../../lib/raidRules";
+import { calcSquadCost, isRaidLevel, isSquad, raidLevel, raidRarity, RAID_FACTIONS, shownFort, simulateBattle } from "../../../lib/raidRules";
+import { FORT_KEY, fortFor } from "./scout";
 
 const RESULT_KEY = (id: string) => `ra:raid:result:${id}`;
 const LAST_KEY = (userId: string) => `ra:raid:last:${userId}`;
@@ -34,7 +35,7 @@ async function payPrize(result: any): Promise<{ ok: boolean; credited: number; b
 }
 
 const view = (r: any, pay: { credited: number; balance?: number }) => ({
-  ok: true, raidId: r.raidId, slots: r.slots, rarity: r.rarity, prize: r.prize, cost: r.cost, repeat: r.repeat,
+  ok: true, raidId: r.raidId, slots: r.slots, rarity: r.rarity, prize: r.prize, cost: r.cost, repeat: r.repeat, level: r.level, faction: r.faction, fort: r.fort,
   credited: pay.credited, balance: pay.balance,
 });
 
@@ -59,11 +60,19 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
     if (!isSquad(body.squad)) return res.status(400).json({ ok: false, error: "A raid needs a full squad of 20 ants." });
     const squad = body.squad;
+    // a page from before the fortresses sends neither: nothing is charged, it has to be loaded again
+    if (!isRaidLevel(body.level) || !RAID_FACTIONS.includes(body.faction)) return res.status(409).json({ ok: false, code: "reload", error: "The Raid has new rules. Load the page again." });
+    const level = raidLevel(body.level), faction: string = body.faction;
     const cfg = await loadLiveConfig();
     // switched off from the Rebel Console (Apps → Playground → Games)
     if (cfg?.gamesOff?.raid === true) return res.status(423).json({ ok: false, code: "game_off", error: "The Raid is taking a short break. Try another game." });
     const cost = Math.max(0, Math.floor(Number(cfg.raidCost ?? 600))) + calcSquadCost(squad);
     if (Number(who.user.balance) < cost) return res.status(400).json({ ok: false, error: "Not enough REBEL for this raid.", balance: who.user.balance, cost });
+
+    const fort = await fortFor(userId, level.id);
+    if (String(body.fort || "") !== fort.id) return res.status(409).json({ ok: false, code: "fort", error: "This is a different fortress. Look at its signs and send your squad again.", fort: shownFort(fort) });
+    // one raid per fortress, however often the button is pressed
+    const lock = `ra:raid:lock:${fort.id}`; if (!(await redis.set(lock, "1", { nx: true, ex: 120 }))) return res.status(409).json({ ok: false, error: "This raid is already on its way." });
 
     const raidId = `x${Date.now().toString(36)}${randomBytes(9).toString("hex")}`;
     const debit = await economyDebit({
@@ -73,6 +82,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       idempotencyKey: idemKey(["raid", raidId, "entry"]),
       metadata: { playerId: who.playerId, reason: "expedition", raidId },
     });
+    if (!debit.ok) await redis.del(lock);
     if (!debit.ok) return res.status(502).json({ ok: false, error: "Couldn't charge the raid: check your REBEL balance." });
 
     // the same squad as this account's last raid marches a little worse (0.9)
@@ -81,14 +91,16 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const repeat = (typeof last === "string" ? last : last ? JSON.stringify(last) : "") === sq;
     await redis.set(LAST_KEY(userId), sq, { ex: 30 * 24 * 60 * 60 });
 
-    const slots = simulateBattle(squad, cfg, repeat ? 0.9 : 1.0);
-    let rarity: string = raidRarity(slots, cfg);
-    const prize = await prizeFor(rarity as any, cfg, cfg.currency || "REBEL", false);
+    await redis.del(FORT_KEY(userId, level.id));
+    const slots = simulateBattle(squad, fort, faction, repeat);
+    let rarity: string = raidRarity(slots);
+    // the level says what each crate pays; NFTs only from Ultra crates on the two hard levels
+    const prize = await prizeFor(rarity as any, { ...cfg, rewards: { ...cfg.rewards, ...level.pay }, ultraMinReward: 0 }, cfg.currency || "REBEL", rarity === "ultra" && !level.nft);
     if (prize.type === "none") rarity = "none";
     if (prize.type === "nft" || prize.type === "merch") {
       prize.wonId = await saveWonPrize({ playerId: who.playerId, userId, game: "expedition", rarity, prize });
     }
-    const result = { raidId, userId, playerId: who.playerId, cost, repeat, slots, rarity, prize, at: Date.now() };
+    const result = { raidId, userId, playerId: who.playerId, cost, repeat, level: level.id, faction, fort, slots, rarity, prize, at: Date.now() };
     await redis.set(RESULT_KEY(raidId), JSON.stringify(result), { ex: 7 * 24 * 60 * 60 });
 
     const pay = await payPrize(result);
@@ -98,7 +110,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       await addToEarnedTotal(who.playerId, pay.credited).catch(() => {});
       await updateBalanceLeaderboard(who.playerId, Number(pay.balance || 0)).catch(() => {});
     }
-    return res.status(200).json(view(result, { credited: pay.credited, balance: pay.ok && pay.credited > 0 ? pay.balance : debit.balance }));
+    const next = await fortFor(userId, level.id).then(shownFort).catch(() => null);
+    return res.status(200).json({ ...view(result, { credited: pay.credited, balance: pay.ok && pay.credited > 0 ? pay.balance : debit.balance }), next });
   } catch (e) {
     console.error("raid/launch", e);
     return res.status(500).json({ ok: false, error: "Server error" });
