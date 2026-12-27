@@ -4,17 +4,23 @@ import React, { useEffect, useRef, useState } from "react";
 import RaidBattleCanvas from "../RaidBattleCanvas";
 import type { BattleCaptain } from "./CaptainPicker";
 
-type Props = React.ComponentProps<typeof RaidBattleCanvas> & { captains?: BattleCaptain[] };
+type Props = React.ComponentProps<typeof RaidBattleCanvas> & { captains?: BattleCaptain[]; /** the crate they bring home, for the words at the end */ crate?: string };
 type Feed = { id: number; text: string; tone: "good" | "bad" | "boom" };
 const alphaOf = (rgba: string, a: number) => rgba.replace(/[\d.]+\)$/, `${a})`);
 const LOAD_MS = 22000;
 
 // the fight sounds the arena already ships, plus the war horn and drum
-const FIGHT = new Set(["block_1", "block_2", "body_fall_1", "explosion_1", "gold_1", "slash_hit_1", "slash_hit_2", "swing_blade_1", "swing_blade_2", "swing_blade_3"]);
+const FIGHT = new Set(["block_1", "block_2", "body_fall_1", "explosion_1", "gold_1", "slash_hit_1", "slash_hit_2", "swing_blade_1", "swing_blade_2", "swing_blade_3"]), OTHER = ["horn", "horn_boss", "taiko", "thunder_1"];
 class Sounds {
   c: AudioContext | null = null; b: Record<string, AudioBuffer> = {}; last: Record<string, number> = {};
-  constructor() { try { const A = (window as any).AudioContext || (window as any).webkitAudioContext; this.c = new A(); for (const n of [...FIGHT, "horn", "horn_boss", "taiko"]) void fetch(`${FIGHT.has(n) ? "/audio/fight" : "/siege-war/snd"}/${n}.mp3`).then((r) => r.arrayBuffer()).then((a) => this.c!.decodeAudioData(a)).then((x) => { this.b[n] = x; }).catch(() => {}); } catch {} }
-  play(n: string, v = 1, r = 1) { const c = this.c, b = this.b[n]; if (!c || !b || c.state !== "running") return; if (c.currentTime - (this.last[n] ?? -1) < 0.05) return; this.last[n] = c.currentTime; const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = r * (0.94 + Math.random() * 0.12); g.gain.value = v * 0.6; s.connect(g).connect(c.destination); s.start(); }
+  constructor() { try { const A = (window as any).AudioContext || (window as any).webkitAudioContext; this.c = new A(); for (const n of [...FIGHT, ...OTHER, "steps"]) void fetch(`${FIGHT.has(n) ? "/audio/fight" : "/siege-war/snd"}/${n}.mp3`).then((r) => r.arrayBuffer()).then((a) => this.c!.decodeAudioData(a)).then((x) => { this.b[n] = x; }).catch(() => {}); } catch {} }
+  play(n: string, v = 1, r = 1) { const c = this.c, b = this.b[n]; if (!c || !b || c.state !== "running" || this.muted()) return; if (c.currentTime - (this.last[n] ?? -1) < 0.05) return; this.last[n] = c.currentTime; const s = c.createBufferSource(), g = c.createGain(); s.buffer = b; s.playbackRate.value = r * (0.94 + Math.random() * 0.12); g.gain.value = v * 0.6; s.connect(g).connect(c.destination); s.start(); }
+  // rain and snow: a loop that comes and goes · footsteps: six takes for each kind of ground, half a second each (steps.mp3)
+  beds: Record<string, { g: GainNode; v: number }> = {}; at: number[] | null = null; muted = () => { try { return localStorage.getItem("ra:raid:muted") === "1"; } catch { return false; } };
+  bed(n: string, v: number) { const c = this.c; if (!c) return; if (this.muted()) v = 0; let b = this.beds[n]; if (!b) { if (v < 0.01) return; b = this.beds[n] = { g: c.createGain(), v: 0 }; b.g.gain.value = 0; b.g.connect(c.destination); const g = b.g; void fetch(`/siege-war/snd/${n}.mp3`).then((r) => r.arrayBuffer()).then((a) => c.decodeAudioData(a)).then((d) => { const s = c.createBufferSource(); s.buffer = d; s.loop = true; s.loopStart = 0.15; s.loopEnd = 0.15 + Math.round(d.duration - 0.6); s.connect(g); s.start(0, 0.15); }).catch(() => {}); } if (Math.abs(b.v - v) > 0.004) { b.v = v; b.g.gain.setTargetAtTime(v * 0.7, c.currentTime, 0.4); } }
+  step(G: string, v: number, rate: number) { const c = this.c, d = this.b.steps; if (!c || !d || c.state !== "running" || this.muted() || c.currentTime - (this.last.step ?? -1) < 0.03) return; this.last.step = c.currentTime;
+    if (!this.at) { const x = d.getChannelData(0), q = d.sampleRate; this.at = Array.from({ length: 30 }, (_, i) => { const a = (i * 0.5 * q) | 0, e = Math.min(x.length, (a + 0.4 * q) | 0); let m = 0; for (let j = a; j < e; j++) m = Math.max(m, Math.abs(x[j])); let j = a; while (j < e && Math.abs(x[j]) < m * 0.04) j++; return Math.max(0, j / q - 0.002); }); }
+    const i = ((Math.random() * 6) | 0) + (({ dirt: 0, mud: 6, stone: 12, "wet-stone": 18, snow: 24 } as Record<string, number>)[G] ?? 0), s = c.createBufferSource(), g = c.createGain(); s.buffer = d; s.playbackRate.value = rate * (0.94 + Math.random() * 0.12); g.gain.value = v * 0.55; s.connect(g).connect(c.destination); s.start(0, this.at[i], 0.42); }
   close() { void this.c?.close().catch(() => {}); }
 }
 
@@ -23,7 +29,7 @@ export default function RaidBattle3D(props: Props) {
   return flat ? <RaidBattleCanvas {...props} /> : <Battle {...props} onFail={() => setFlat(true)} />;
 }
 
-function Battle({ slots, faction, enemy, stepMs = 1150, onUnitResolved, onComplete, height, captains, onFail }: Props & { onFail: () => void }) {
+function Battle({ slots, faction, enemy, stepMs = 1150, onUnitResolved, onComplete, height, captains, crate, onFail }: Props & { onFail: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null), wrapRef = useRef<HTMLDivElement | null>(null);
   const [feed, setFeed] = useState<Feed[]>([]), [ready, setReady] = useState(false);
   const [hud, setHud] = useState({ allyAlive: slots.length, enemyAlive: slots.length, carriersHome: 0, current: 0, wave: "", done: false, phase: "MARCH" as "MARCH" | "BATTLE" | "FINALE" });
@@ -40,6 +46,8 @@ function Battle({ slots, faction, enemy, stepMs = 1150, onUnitResolved, onComple
     const on = (e: any) => {
       if (dead) return;
       if (e.k === "sfx") snd.play(e.n, e.v, e.r);
+      else if (e.k === "bed") snd.bed(e.n, e.v);
+      else if (e.k === "step") snd.step(e.G, e.v, e.rate);
       else if (e.k === "feed") setFeed((f) => [...f.slice(-4), { id: ++fid, text: e.text, tone: e.tone }]);
       else if (e.k === "title") setCard(e.text ? { text: e.text, sub: e.sub, who: e.who, id: ++fid } : null);
       else if (e.k === "unit") cb.current.onUnitResolved?.(e.i, e.survived);
@@ -59,7 +67,7 @@ function Battle({ slots, faction, enemy, stepMs = 1150, onUnitResolved, onComple
   const FONT = "'Noto Serif JP', 'Hiragino Mincho ProN', serif";
   const survivors = slots.filter(s => s.survived).length;
   const carriers = slots.filter(s => s.role === "carrier" && s.survived).length;
-  const finaleTitle = hud.done ? (survivors >= Math.ceil(slots.length * 0.65) && carriers >= 4 ? "LEGENDARY HAUL" : survivors >= Math.ceil(slots.length * 0.4) && carriers >= 1 ? "RAID SUCCESSFUL" : survivors >= 5 ? "CRATE SECURED" : "ROUTED") : "";
+  const finaleTitle = hud.done && crate ? ({ ultra: "LEGENDARY HAUL", rare: "RAID SUCCESSFUL", common: "CRATE SECURED" } as Record<string, string>)[crate] || "ROUTED" : hud.done ? (survivors >= Math.ceil(slots.length * 0.65) && carriers >= 4 ? "LEGENDARY HAUL" : survivors >= Math.ceil(slots.length * 0.4) && carriers >= 1 ? "RAID SUCCESSFUL" : survivors >= 5 ? "CRATE SECURED" : "ROUTED") : "";
   const finaleColor = finaleTitle === "LEGENDARY HAUL" ? "#fbbf24" : finaleTitle === "RAID SUCCESSFUL" ? "#60a5fa" : finaleTitle === "CRATE SECURED" ? "#34d399" : "#f87171";
 
   return (

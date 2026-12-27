@@ -6,8 +6,10 @@ import { bake } from "../SiegeWar/grunts";
 import { NOISE } from "../SiegeWar/world";
 
 export const FPS = 24;
-export const CLIPS = { run: "sword_run", idle: "sword_idle", walk: "sword_walk", atk: "sword_down_slash", atk2: "sword_combo", block: "sword_block", hit: "sword_hit", die: "knockdown", cheer: "game_cheer", toss: "game_throw", up: "get_up", bow: "do_bow", nod: "nod_yes", no: "shake_no", look: "look_around", rally: "rallying", clap: "clapping", rest: "idle" };
-const LOOP = new Set(["run", "idle", "walk", "rest"]);
+export const CLIPS = { run: "sword_run", idle: "sword_idle", walk: "sword_walk", atk: "sword_down_slash", atk2: "sword_combo", block: "sword_block", hit: "sword_hit", die: "knockdown", cheer: "game_cheer", toss: "game_throw", up: "get_up", bow: "do_bow", nod: "nod_yes", no: "shake_no", look: "look_around", rally: "rallying", clap: "clapping", rest: "idle", ease: "idle" };
+/** done with free hands: the sword hangs on the back (ease = standing at rest after the battle) */
+export const SLUNG = new Set(["bow", "nod", "no", "look", "clap", "cheer", "ease"]);
+const LOOP = new Set(["run", "idle", "walk", "rest", "ease"]);
 const VS = `attribute vec4 aJ,aW,aA;uniform sampler2D tB;varying vec3 vO;varying vec4 vA;
 mat4 bm(float j,int r){int x=int(j+.5)*3;vec4 a=texelFetch(tB,ivec2(x,r),0),b=texelFetch(tB,ivec2(x+1,r),0),c=texelFetch(tB,ivec2(x+2,r),0);return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}
 mat4 sr(int r){return bm(aJ.x,r)*aW.x+bm(aJ.y,r)*aW.y+bm(aJ.z,r)*aW.z+bm(aJ.w,r)*aW.w;}
@@ -26,7 +28,7 @@ function patch(m, tex, tint, side) {
 }
 export class Army {
   constructor(scene, gltf, clips, swordGeo, max, { tint = null, side, shadow }) {
-    this.b = bake(gltf, clips, swordGeo, CLIPS); this.max = max; this.n = 0; const g = this.b.geo;
+    this.b = bake(gltf, clips, swordGeo, CLIPS, SLUNG); this.max = max; this.n = 0; const g = this.b.geo;
     this.aA = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4); this.aA.setUsage(THREE.DynamicDrawUsage); g.setAttribute("aA", this.aA);
     this.m = new THREE.InstancedMesh(g, patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.15 }), this.b.tex, tint, side), max);
     this.m.frustumCulled = false; this.m.castShadow = shadow; this.m.receiveShadow = shadow;
