@@ -13,6 +13,8 @@ import { FACTIONS, FACTION_IDS, TEAM_SIZE, TERRITORY_COUNT, MAX_HP, calcDamage, 
   pickEnemyMove, calcPassiveBonus, calcRarity, type Phase, type Rarity, type FactionId,
   type Move, type Faction, type RoundResult, type TerritoryResult } from "../lib/factionWarsSoloRules";
 import { useSoloCampaign, type SoloView } from "../lib/raap-solo-campaign";
+import { chooseEnemyMove, isLevel, levelOf, levelPrize, playRound, signalFor, versus, whyLost, type Hint, type LevelId, type MoveType } from "../lib/factionWarsLevels";
+import FactionWarsDraft, { EnemySignal, LevelStyles, TYPE_LOOK, TypeRing, clearDraft, type Draft } from "./FactionWarsDraft";
 
 function useFWAudio() {
   const [muted, setMuted] = React.useState<boolean>(() => {
@@ -654,6 +656,28 @@ const showStage = useCallback(() => {
   const [showHowToPlay, setShowHowToPlay] = useState(false);
   const { muted, toggleMute, startTheme, startMusic, startEpic, stopMusic, resetLowHp, sfx } = useFWAudio();
 
+  // ── Difficulty levels (lib/factionWarsLevels.ts). A campaign shared through RAAP is played by the server on the classic rules.
+  const [level, setLevelState] = useState<LevelId>("recruit");
+  useEffect(() => { try { const l = localStorage.getItem("ra:fw:level"); if (isLevel(l)) setLevelState(l); } catch {} }, []);
+  const setLevel = (l: LevelId) => { setLevelState(l); try { localStorage.setItem("ra:fw:level", l); } catch {} };
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [picks, setPicksState] = useState<(FactionId | null)[]>([null, null, null, null, null]);
+  const setPicks = (p: (FactionId | null)[]) => { setPicksState(p); setTeam(p.filter(Boolean) as FactionId[]); };
+  const [playing, setPlaying] = useState<LevelId | null>(null);   // the level of the campaign being fought (null: classic rules)
+  const [hiddenSpots, setHiddenSpots] = useState<number[]>([]);
+  const [plan, setPlan] = useState<{ move: Move; hint: Hint } | null>(null); // the enemy has already chosen
+  const enemyMind = useRef({ used: {} as Record<string, number>, oneTime: [] as string[], history: [] as MoveType[] });
+  const [readFlash, setReadFlash] = useState<{ id: number; good: boolean; text: string } | null>(null);
+  const planNext = (l: LevelId, defender: FactionId, round: number, pHp: number, eHp: number) => {
+    const m = enemyMind.current, lv = levelOf(l);
+    const move = chooseEnemyMove({ defender, round, playerHp: pHp, enemyHp: eHp, used: m.used, oneTimeUsed: m.oneTime, history: m.history }, lv);
+    setPlan({ move, hint: signalFor(move, lv) });
+  };
+  const meetEnemy = (l: LevelId | null, defender: FactionId) => {
+    enemyMind.current = { ...enemyMind.current, used: {}, oneTime: [] }; setReadFlash(null);
+    if (l) planNext(l, defender, 0, MAX_HP, MAX_HP); else setPlan(null);
+  };
+
   const loadLB = useCallback(async () => {
     try { const r=await fetch("/api/faction-wars/leaderboard",{cache:"no-store"}); const j=await r.json(); if(j?.ok)setLb(j.lb); } catch {}
   }, []);
@@ -702,7 +726,7 @@ const showStage = useCallback(() => {
 
   const applySolo = useCallback((session: SoloView) => {
     if (session.held || session.abandoned) return;
-    const g = session.state;
+    const g = session.state; setPlaying(null); setPlan(null); setHiddenSpots([]);
     setTeam(g.team); setDefenders(g.defenders); setResults(g.results); setCurrentT(g.territory);
     setCurrentFI(g.territory); setPlayerHp(g.playerHp); setEnemyHp(g.enemyHp);
     setCurrentRound(g.rounds.length); setCurrentTerritoryRounds(g.rounds); setUsedMoves(g.usedMoves);
@@ -718,6 +742,7 @@ const showStage = useCallback(() => {
       factionWarsHealMax: session.config.healMaximum, factionWarsPlunderBonus: session.config.plunder,
       factionWarsAIDifficulty: session.config.difficulty, rewards: { ...c.rewards, ...session.config.rewards } }));
   }, []);
+  const levelsOn = !(solo.enabled && solo.sharing) && !(solo.session && !solo.session.abandoned);
   const holdSoloApply = useRef(false); // the arena is still playing the knock-out / finishing move
   useEffect(() => { if (solo.session && !holdSoloApply.current) applySolo(solo.session); }, [solo.session, applySolo]);
   const displayedSoloOwner = useRef<string | null>(null);
@@ -730,9 +755,9 @@ const showStage = useCallback(() => {
   }, [effectivePlayerId, solo.session]);
 
   // one rule for the Launch button: what disables it also greys it out and says why
-  const launchOff = team.length < TEAM_SIZE || busy || balance < fwCost || solo.requiresSavedCheck || (solo.sharing && (solo.busy || solo.uncertain));
+  const launchOff = team.length < TEAM_SIZE || (levelsOn && !draft) || busy || balance < fwCost || solo.requiresSavedCheck || (solo.sharing && (solo.busy || solo.uncertain));
   const startCampaign = async () => {
-    if (team.length < TEAM_SIZE || busy) return;
+    if (team.length < TEAM_SIZE || busy || (levelsOn && !draft)) return;
     if (solo.requiresSavedCheck) { setRunMessage("Check the saved campaign before starting another one."); return; }
     if (Number(totalEarnRoom||0) < fwCost) { setRunMessage("No plays left today."); return; }
     const actualCostCheck = team.includes("ashigaru") ? Math.max(0, fwCost - 25) : fwCost;
@@ -748,18 +773,22 @@ const showStage = useCallback(() => {
     }
     try {
       const actualCost = team.includes("ashigaru") ? Math.max(0, fwCost - 25) : fwCost;
-    const spendRes: any = await spend(actualCost, "faction-wars");
+    const spendRes: any = await spend(actualCost, "faction-wars", levelsOn ? level : undefined);
       if (!spendRes?.ok) { setRunMessage(spendRes?.error||"Could not start campaign."); setBusy(false); return; }
     } catch (e: any) { setRunMessage(e?.message||"Could not start."); setBusy(false); return; }
-    const defs: FactionId[] = [];
+    const drawn = levelsOn ? draft : null;
+    const defs: FactionId[] = drawn ? [...drawn.defenders] : [];
     const available = [...FACTION_IDS];
-    for (let i = 0; i < TERRITORY_COUNT; i++) {
+    if (!drawn) for (let i = 0; i < TERRITORY_COUNT; i++) {
       const idx = Math.floor(Math.random() * available.length);
       defs.push(available[idx]); available.splice(idx, 1);
       if (available.length === 0) available.push(...FACTION_IDS.filter(f => !defs.slice(-3).includes(f)));
     }
 fightSeqRef.current += 1;
 fightInFlightRef.current = false;
+setPlaying(drawn ? level : null); setHiddenSpots(drawn ? drawn.hidden : []); enemyMind.current = { used: {}, oneTime: [], history: [] };
+if (drawn) { clearDraft(effectivePlayerId, level); setTeam(picks as FactionId[]); }
+meetEnemy(drawn ? level : null, defs[0]);
 setDefenders(defs); setResults([]); setCurrentT(0); setCurrentFI(0); setSelectedMove(null); setFinalRarity("none"); setRunMessage("");
 setPlayer3DAnim("idle"); setEnemy3DAnim("idle");
 if (typeof window !== "undefined") {
@@ -770,10 +799,10 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
 setPhase("battle"); startMusic(); setBusy(false);
   };
 
- const startTerritory = () => {
+ const startTerritory = (index: number) => {
   fightSeqRef.current += 1;
   fightInFlightRef.current = false;
-  sfx.roundStart();
+  sfx.roundStart(); meetEnemy(playing, defenders[index]);
   setSelectedMove(null); setArmedMove(null);
   setBattleAnim("idle");
   setPlayer3DAnim("idle");
@@ -799,6 +828,7 @@ setPhase("battle"); startMusic(); setBusy(false);
  };
  const fightTerritory = async (pick?: Move) => {
   const selectedMove = pick ?? chosenMove;
+  if (playing && !plan) return;
   if (!selectedMove || busy || fightInFlightRef.current || phase !== "battle" || playerHp <= 0 || enemyHp <= 0) return;
   setArmedMove(null);
   showStage();
@@ -858,6 +888,7 @@ if (fightSeq !== fightSeqRef.current) return;
     const imperialDecreeFlag = selectedMove.id === "imperial_decree" || selectedMove.id === "final_command";
    const enemyMove = imperialDecreeFlag
   ? FACTIONS[defender].moves.reduce((a,b)=>a.power<b.power?a:b)
+  : playing && plan ? plan.move
   : pickEnemyMove(defender, selectedMove, difficulty, enemyHp, playerHp, currentTerritory);
 
 const nextEnemyAnim = getSamuraiAnimForMove(enemyMove);
@@ -944,14 +975,25 @@ if (typeof window !== "undefined") {
     let seaStormPower = seaStormFlag ? (Math.floor(Math.random()*7)+4) : degradedMove.power;
     const moveForDmg: Move = seaStormFlag ? {...degradedMove, power: seaStormPower} : degradedMove;
 
-    const playerDmg = calcDamage(moveForDmg, playerFaction, defender, totalBonus, tWon, tLost, difficulty, true);
+    // on a level: the enemy chose before the player did, and the two types meet (lib/factionWarsLevels.ts)
+    const lv = playing ? levelOf(playing) : null, mind = enemyMind.current;
+    const fought = lv ? playRound({ move: selectedMove, enemy: enemyMove, faction: playerFaction, defender, level: lv, used: timesUsed, enemyUsed: mind.used[enemyMove.id] || 0,
+      playerHp, won: tWon, lost: tLost, bonus, last: lastRound }) : null;
+    if (fought) {
+      mind.used = { ...mind.used, [enemyMove.id]: (mind.used[enemyMove.id] || 0) + 1 }; mind.history = [...mind.history, selectedMove.type];
+      if (enemyMove.oneTime) mind.oneTime = [...mind.oneTime, enemyMove.id];
+      if (fought.read) { const [win, lose] = fought.read > 0 ? [selectedMove.type, enemyMove.type] : [enemyMove.type, selectedMove.type], id = Date.now();
+        setReadFlash({ id, good: fought.read > 0, text: `${TYPE_LOOK[win].name} beats ${TYPE_LOOK[lose].name}` }); setTimeout(() => setReadFlash(f => f?.id === id ? null : f), 1900); }
+    }
+    const playerDmg = fought ? fought.playerDmg : calcDamage(moveForDmg, playerFaction, defender, totalBonus, tWon, tLost, difficulty, true);
     const rawEnemyDmg = calcDamage(enemyMove, defender, playerFaction, 0, 0, 0, difficulty, false);
     const rawEnemyReduced = Math.max(0, rawEnemyDmg - warStompPenalty);
     const block = precisionFlag ? calcBlock(selectedMove) * 0.3 : calcBlock(selectedMove);
-    const enemyDmg = endureFlag ? 0 : Math.round(rawEnemyReduced * (1 - block));
+    const enemyDmg = fought ? fought.enemyDmg : endureFlag ? 0 : Math.round(rawEnemyReduced * (1 - block));
 
-    const newPlayerHp = Math.max(0, playerHp - enemyDmg);
-    const newEnemyHp  = Math.max(0, enemyHp  - playerDmg);
+    const hpNow = fought ? Math.max(1, Math.min(MAX_HP, playerHp + fought.self)) : playerHp; // the price or the cure of the move itself
+    const newPlayerHp = Math.max(0, hpNow - enemyDmg);
+    const newEnemyHp  = Math.max(fought && endureFlag ? 1 : 0, enemyHp  - playerDmg);
     setPlayerHp(newPlayerHp);
     setEnemyHp(newEnemyHp);
 
@@ -994,7 +1036,8 @@ if (typeof window !== "undefined") {
     setRoundLog(prev => [{playerMove:selectedMove.label, enemyMove:enemyMove.label, playerDmg, enemyDmg, effect:effectTag}, ...prev.slice(0,5)]);
 
     // endure: can't lose this territory — but also can't win by using it alone
-const over = endureFlag ? false : (newPlayerHp <= 0 || newEnemyHp <= 0);
+const over = endureFlag && !(fought && newPlayerHp <= 0) ? false : (newPlayerHp <= 0 || newEnemyHp <= 0);
+if (playing && !over) planNext(playing, defender, currentRound + 1, newPlayerHp, newEnemyHp);
 
 if (typeof window !== "undefined") {
   window.setTimeout(() => {
@@ -1073,14 +1116,16 @@ if (over) {
     if (lastResult?.won) sfx.territoryWin(); else sfx.territoryLose();
     resetLowHp();
     if (next >= TERRITORY_COUNT) { void finishCampaign([...results]); }
-    else { setCurrentT(next); setCurrentFI(prev => (prev+1) % TEAM_SIZE); startTerritory(); setPhase("battle"); if (next >= 3) sfx.startEpic(); }
+    else { setCurrentT(next); setCurrentFI(prev => (prev+1) % TEAM_SIZE); startTerritory(next); setPhase("battle"); if (next >= 3) sfx.startEpic(); }
   };
 
   const finishCampaign = async (allResults: TerritoryResult[], verified?: SoloView, share = false) => {
     setBusy(true);
     const territoriesWon = allResults.filter(r=>r.won).length;
     let rarity = calcRarity(territoriesWon);
+    const lvl = !verified && playing ? levelOf(playing) : null;
     let pts = rarity==="ultra" ? Number(cfg?.rewards?.ultra??300) : rarity==="rare" ? Number(cfg?.rewards?.rare??100) : rarity==="common" ? Number(cfg?.rewards?.common??50) : 0;
+    if (lvl) pts = levelPrize(pts, lvl);
     if (team.includes("shogun") && rarity==="ultra") pts = Math.floor(pts*1.15);
     // Strategic Retreat: guarantee at least Common reward if used
     if (strategicRetUsed && rarity==="none") { rarity="common"; pts=Number(cfg?.rewards?.common??50); }
@@ -1101,7 +1146,7 @@ if (over) {
                 const p = rollJ.prize;
                 setPrizeObj(p);
                 setPrizeLabel(p.label || (rarity === "ultra" ? "🏆 ULTRA CRATE" : rarity === "rare" ? "⚔️ RARE CRATE" : "✅ COMMON CRATE"));
-                setPrizeSub(p.type === "nft" ? "You won an NFT!" : p.type === "merch" ? "You won merch!" : `+${p.points || pts} REBEL`);
+                setPrizeSub(p.type === "nft" ? "You won an NFT!" : p.type === "merch" ? "You won merch!" : `+${lvl ? pts : p.points || pts} REBEL`);
                 setPrizeNeedShipping(false);
                 setPrizeShipMsg("");
 
@@ -1159,7 +1204,7 @@ if (over) {
    }
    fightSeqRef.current += 1;
    fightInFlightRef.current = false;
-   stopMusic(); sfx.startTheme(); setPhase("idle"); setTeam([]); setDefenders([]); setResults([]); setCurrentT(0); setCurrentFI(0); setSelectedMove(null); setFinalRarity("none"); setRunMessage(""); setBusy(false); setBattleAnim("idle"); setPlayer3DAnim("idle"); setEnemy3DAnim("idle");
+   stopMusic(); sfx.startTheme(); setPhase("idle"); setPlaying(null); setPlan(null); setPicks([null, null, null, null, null]); setDraft(null); setDefenders([]); setResults([]); setCurrentT(0); setCurrentFI(0); setSelectedMove(null); setFinalRarity("none"); setRunMessage(""); setBusy(false); setBattleAnim("idle"); setPlayer3DAnim("idle"); setEnemy3DAnim("idle");
 if (typeof window !== "undefined") {
   (window as any).__fw3dPlayPlayer?.("idle");
   (window as any).__fw3dPlayEnemy?.("idle");
@@ -1167,6 +1212,17 @@ if (typeof window !== "undefined") {
 setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); setDmgFloats([]); setCurrentTerritoryRounds([]);
   };
 
+  const launchButton = (
+                <button onClick={startCampaign} disabled={launchOff}
+                  style={{ minWidth:280, height:48, padding:'0 28px', fontSize:13, fontWeight:900, letterSpacing:'0.1em', textTransform:'uppercase',
+                    display:'inline-flex', alignItems:'center', justifyContent:'center', borderRadius:24, border:'1px solid rgba(251,191,36,0.4)',
+                    background:launchOff?'rgba(255,255,255,0.05)':'linear-gradient(135deg,rgba(251,191,36,0.25),rgba(248,113,113,0.25))',
+                    color:launchOff?'rgba(255,255,255,0.4)':'#fbbf24',
+                    cursor:launchOff?'not-allowed':'pointer',
+                    filter:launchOff?'none':'drop-shadow(0 0 12px rgba(251,191,36,0.3))' }}>
+                  {levelsOn && !draft ? "Call out the enemy first" : team.length<TEAM_SIZE?`Select ${TEAM_SIZE-team.length} more`:busy?"Assembling…":solo.requiresSavedCheck||solo.sharing&&solo.uncertain?"Check saved campaign first":balance<fwCost?`Not enough ${currency}`:`⚔️ Launch Campaign (${team.includes("ashigaru") ? Math.max(0, fwCost-25) : fwCost} ${currency})`}
+                </button>
+  );
   const currentPlayerFaction = phase==="battle" ? (team[currentFactionIdx]||team[0]) : null;
   const currentPlayerFD = currentPlayerFaction ? FACTIONS[currentPlayerFaction] : null;
   const currentDefenderFD = defenders[currentTerritory] ? FACTIONS[defenders[currentTerritory]] : null;
@@ -1353,6 +1409,11 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
                 </div>
               </div>
 
+              {levelsOn && <FactionWarsDraft player={effectivePlayerId} level={level} onLevel={setLevel} draft={draft} onDraft={setDraft} picks={picks} onPicks={setPicks}
+                prizes={{ common: Number(cfg?.rewards?.common ?? 50), rare: Number(cfg?.rewards?.rare ?? 100), ultra: Number(cfg?.rewards?.ultra ?? 300) }} img={factionImgPath} sfx={sfx}>
+                <div style={{ display:"flex", flexDirection:"column", alignItems:"center", gap:8, marginBottom:14 }}>{draft && launchButton}{runMessage && <div role="alert" style={{ color:"#f87171", fontSize:14 }}>{runMessage}</div>}</div>
+              </FactionWarsDraft>}
+
               {/* Primary action row */}
               <div style={{ display:'flex', gap:10, flexWrap:'wrap', alignItems:'center', justifyContent:'center', marginBottom:14 }}>
                 {solo.enabled && <div style={{ flexBasis: "100%", maxWidth: 600, padding: 16, border: "1px solid rgba(52,211,153,0.35)", background: "rgba(0,0,0,0.5)", borderRadius: 12, marginBottom: 4, textAlign: "left" }}>
@@ -1364,15 +1425,7 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
                   <p role="status" style={{ fontSize: 12, color: "#cbd5e1", margin: "8px 0", lineHeight: 1.5 }}>{campaignBalanceMessage || solo.message}</p>
                   <button type="button" style={{ padding: "7px 12px", border: "1px solid #64748b", borderRadius: 8, fontSize: 12 }} disabled={solo.busy || busy || checkingSavedCampaign} onClick={() => void checkSavedCampaign()}>{checkingSavedCampaign ? "Checking saved campaign…" : "Check saved campaign"}</button>
                 </div>}
-                <button onClick={startCampaign} disabled={launchOff}
-                  style={{ minWidth:280, height:48, padding:'0 28px', fontSize:13, fontWeight:900, letterSpacing:'0.1em', textTransform:'uppercase',
-                    display:'inline-flex', alignItems:'center', justifyContent:'center', borderRadius:24, border:'1px solid rgba(251,191,36,0.4)',
-                    background:launchOff?'rgba(255,255,255,0.05)':'linear-gradient(135deg,rgba(251,191,36,0.25),rgba(248,113,113,0.25))',
-                    color:launchOff?'rgba(255,255,255,0.4)':'#fbbf24',
-                    cursor:launchOff?'not-allowed':'pointer',
-                    filter:launchOff?'none':'drop-shadow(0 0 12px rgba(251,191,36,0.3))' }}>
-                  {team.length<TEAM_SIZE?`Select ${TEAM_SIZE-team.length} more`:busy?"Assembling…":solo.requiresSavedCheck||solo.sharing&&solo.uncertain?"Check saved campaign first":balance<fwCost?`Not enough ${currency}`:`⚔️ Launch Campaign (${team.includes("ashigaru") ? Math.max(0, fwCost-25) : fwCost} ${currency})`}
-                </button>
+                {!levelsOn && launchButton}
                 <button onClick={()=>setShowBuyPoints(true)}
                   style={{ padding:'10px 16px', fontSize:11, fontWeight:900, letterSpacing:'0.1em', textTransform:'uppercase', borderRadius:20, border:'1px solid rgba(255,255,255,0.15)', background:'rgba(0,0,0,0.4)', color:'rgba(255,255,255,0.8)', cursor:'pointer' }}>
                   💎 Buy Points
@@ -1396,9 +1449,9 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
               {/* Stats row (Shuffle-style) */}
               <div style={{ display:'flex', gap:14, flexWrap:'wrap', justifyContent:'center', alignItems:'center', padding:'10px 14px', borderRadius:14, border:'1px solid rgba(255,255,255,0.06)', background:'rgba(255,255,255,0.02)', fontSize:11, fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", letterSpacing:'0.05em', marginBottom:12 }}>
                 <span style={{ color:'rgba(255,255,255,0.5)', textTransform:'uppercase' }}>Cost: <b style={{color:'#fbbf24'}}>{fwCost}</b> {currency}</span>
-                <span style={{ color:'rgba(255,255,255,0.4)', textTransform:'uppercase' }}>Common <b style={{color:'#86efac'}}>+{cfg?.rewards?.common}</b></span>
-                <span style={{ color:'rgba(255,255,255,0.4)', textTransform:'uppercase' }}>Rare <b style={{color:'#93c5fd'}}>+{cfg?.rewards?.rare}</b></span>
-                <span style={{ color:'rgba(255,255,255,0.4)', textTransform:'uppercase' }}>Ultra <b style={{color:'#fbbf24'}}>+{cfg?.rewards?.ultra}</b></span>
+                <span style={{ color:'rgba(255,255,255,0.4)', textTransform:'uppercase' }}>Common <b style={{color:'#86efac'}}>+{levelsOn ? levelPrize(Number(cfg?.rewards?.common ?? 0), levelOf(level)) : cfg?.rewards?.common}</b></span>
+                <span style={{ color:'rgba(255,255,255,0.4)', textTransform:'uppercase' }}>Rare <b style={{color:'#93c5fd'}}>+{levelsOn ? levelPrize(Number(cfg?.rewards?.rare ?? 0), levelOf(level)) : cfg?.rewards?.rare}</b></span>
+                <span style={{ color:'rgba(255,255,255,0.4)', textTransform:'uppercase' }}>Ultra <b style={{color:'#fbbf24'}}>+{levelsOn ? levelPrize(Number(cfg?.rewards?.ultra ?? 0), levelOf(level)) : cfg?.rewards?.ultra}</b></span>
                 <span style={{ color:'rgba(255,255,255,0.3)', textTransform:'uppercase', borderLeft:'1px solid rgba(255,255,255,0.1)', paddingLeft:14 }}>Daily Cap <b style={{color:'rgba(255,255,255,0.6)'}}>{cfg?.dailyEarnCap}</b></span>
                 <button onClick={claimDailyNow} disabled={claimBusy||dailyClaimed}
                   style={{ padding:'5px 12px', fontSize:10, fontWeight:900, letterSpacing:'0.1em', textTransform:'uppercase', borderRadius:14, border:'1px solid rgba(251,191,36,0.3)', background:dailyClaimed?'rgba(255,255,255,0.04)':'rgba(251,191,36,0.12)', color:dailyClaimed?'rgba(255,255,255,0.4)':'#fbbf24', cursor:claimBusy||dailyClaimed?'not-allowed':'pointer' }}>
@@ -1430,10 +1483,10 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
                 </div>
               </details>
 
-              {runMessage && <div style={{ color:"#f87171", fontSize:13, marginTop:10 }}>{runMessage}</div>}
+              {!levelsOn && runMessage && <div style={{ color:"#f87171", fontSize:13, marginTop:10 }}>{runMessage}</div>}
 
-              {/* Team builder */}
-              <div style={{ marginTop:20, paddingTop:16, borderTop:"1px solid rgba(255,255,255,0.08)" }}>
+              {/* Team builder (classic rules; on a level the team is built against the enemy's picks, above) */}
+              {!levelsOn && <div style={{ marginTop:20, paddingTop:16, borderTop:"1px solid rgba(255,255,255,0.08)" }}>
                 <div style={{ fontSize:14, fontWeight:800, marginBottom:12, color:"#fbbf24" }}>⚔️ Assemble Your Team ({team.length}/{TEAM_SIZE})</div>
                 <div style={{ display:"flex", gap:8, marginBottom:16, flexWrap:"wrap", alignItems:"center" }}>
                   {Array.from({length:TEAM_SIZE},(_,i)=>{const fid=team[i];const f=fid?FACTIONS[fid]:null;return(
@@ -1465,7 +1518,7 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
                     );})}
                   </div>
                 )}
-              </div>
+              </div>}
         <div style={{ marginBottom:8 }}>
           <button onClick={()=>setShowRules(true)} style={{ fontSize:12, textDecoration:"underline", opacity:0.55, background:"none", border:"none", color:"inherit", cursor:"pointer", padding:0 }}>Official Rules</button>
         </div>
@@ -1478,7 +1531,7 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
             {/* Territory progress bar */}
             <div style={{ background:"rgba(0,0,0,0.5)", border:"1px solid rgba(255,255,255,0.08)", borderRadius:14, padding:"12px 16px", marginBottom:14 }}>
               <div style={{ display:"flex", justifyContent:"space-between", alignItems:"center", marginBottom:10 }}>
-                <div style={{ fontSize:13, fontWeight:900, color:"#fbbf24", letterSpacing:"0.05em" }}>⚔️ TERRITORY {currentTerritory+1} / {TERRITORY_COUNT}</div>
+                <div style={{ fontSize:13, fontWeight:900, color:"#fbbf24", letterSpacing:"0.05em" }}>⚔️ TERRITORY {currentTerritory+1} / {TERRITORY_COUNT}{playing && <span style={{ color: levelOf(playing).color, marginLeft: 10 }}>{levelOf(playing).name}</span>}</div>
                 <div style={{ display:"flex", gap:12, fontSize:11, alignItems:"center" }}>
                   <span style={{ color:"#34d399", fontWeight:700 }}>✅ {territoriesWon} won</span>
                   <span style={{ color:"#f87171", fontWeight:700 }}>💀 {results.length-territoriesWon} lost</span>
@@ -1486,7 +1539,7 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
                 </div>
               </div>
               <div style={{ display:"flex", gap:8, justifyContent:"center" }}>
-                {defenders.map((def,i)=>(<TerritoryBadge key={i} index={i} result={results[i]} isCurrent={i===currentTerritory} defender={def} />))}
+                {defenders.map((def,i)=>(<TerritoryBadge key={i} index={i} result={results[i]} isCurrent={i===currentTerritory} defender={hiddenSpots.includes(i) && i > currentTerritory ? undefined : def} />))}
               </div>
             </div>
 
@@ -1506,7 +1559,7 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
                     </div>
                     <div style={{ background:"rgba(255,255,255,0.04)", borderRadius:8, padding:"8px 10px" }}>
                       <div style={{ fontWeight:900, color:"#60a5fa", marginBottom:4 }}>🎯 Moves</div>
-                      <div style={{ opacity:0.75, lineHeight:1.5 }}>Pick one of your warrior's 5 moves. Each move has a <b>Power value</b> (1–11). Higher power = better chance to win that territory. The enemy AI picks its best counter automatically.</div>
+                      <div style={{ opacity:0.75, lineHeight:1.5 }}>Pick one of your warrior's 5 moves. Each move has a <b>Power value</b> (1–11). Higher power = more damage. {playing ? "Every repeat of a move makes it weaker. The enemy has already chosen when you pick: read it, and answer with the type that beats it." : "The enemy AI picks its best counter automatically."}</div>
                     </div>
                     <div style={{ background:"rgba(255,255,255,0.04)", borderRadius:8, padding:"8px 10px" }}>
                       <div style={{ fontWeight:900, color:"#34d399", marginBottom:4 }}>📊 Power Bars</div>
@@ -1537,6 +1590,9 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
                   💰 +{f.dmg} {currency} PLUNDER!
                 </div>
               ))}
+              {readFlash && <div key={readFlash.id} style={{ position:"absolute", top:"9%", left:0, right:0, textAlign:"center", zIndex:98, pointerEvents:"none" }}>
+                <span style={{ display:"inline-block", padding:"7px 18px", borderRadius:22, background:"rgba(0,0,0,0.78)", border:`2px solid ${readFlash.good ? "#34d399" : "#f87171"}`, color:readFlash.good ? "#34d399" : "#f87171", fontWeight:900, fontSize:18 }}>{readFlash.good ? "Good read! " : "Out-read! "}<span style={{ color:"#fff" }}>{readFlash.text}</span></span>
+              </div>}
               {/* Animated arena background */}
               <div style={{ position:"absolute", inset:0, background:`radial-gradient(ellipse at 25% 50%, ${currentPlayerFD.color}22 0%, transparent 60%), radial-gradient(ellipse at 75% 50%, ${currentDefenderFD.color}22 0%, transparent 60%), linear-gradient(180deg, rgba(0,0,0,0.7) 0%, rgba(0,0,0,0.9) 100%)`, transition:"background 0.5s ease" }} />
               {/* Flash overlay on clash */}
@@ -1605,6 +1661,7 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
 
                 {/* Move selector */}
                 <div style={{ borderTop:"1px solid rgba(255,255,255,0.08)", paddingTop:10, marginBottom:12 }}>
+                  {playing && <><LevelStyles /><EnemySignal hint={plan?.hint ?? null} defender={currentDefenderFD.id} level={levelOf(playing)} /><div className="fwl" style={{ marginBottom: 8 }}><TypeRing /></div></>}
                   <div style={{ fontSize:11, fontWeight:800, marginBottom:7, opacity:0.7, letterSpacing:"0.04em" }}>
                     ⚔️ CHOOSE {currentPlayerFD.name.toUpperCase()}'S MOVE
                   </div>
@@ -1631,6 +1688,8 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
                         </div>
                         <div style={{ display:"flex", alignItems:"center", gap:5, minWidth:0 }}>
                           <span style={{ fontSize:8, background:tc[m.type], color:"#000", borderRadius:3, padding:"1px 4px", fontWeight:900, flexShrink:0 }}>{m.type.toUpperCase()}</span>
+                          {(() => { const h = plan?.hint; if (!playing || !h || busy || isExhausted || (h.kind !== "exact" && h.kind !== "likely")) return null; const v = versus(m.type, h.types[0]);
+                            return v ? <span style={{ fontSize:10.5, fontWeight:900, color: v > 0 ? "#34d399" : "#f87171", whiteSpace:"nowrap" }}>{v > 0 ? "▲ Beats" : "▼ Loses"}</span> : null; })()}
                           <span style={{ flex:1 }} />
                           <div style={{ display:"flex", flexDirection:"column", alignItems:"flex-end", gap:2, flexShrink:0 }}>
                             <span style={{ fontSize:11, fontWeight:900, color: isExhausted?"#666": isSel ? currentPlayerFD.color : "rgba(255,255,255,0.7)", lineHeight:1 }}>
@@ -1655,9 +1714,9 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
                   })}
                   </div>
 
-                  <div style={{ display:"flex", gap:8, marginTop:8, alignItems:"center" }}>
+                  <div style={{ display:"flex", gap:8, marginTop:8, alignItems:"center", flexWrap:"wrap" }}>
                   {(() => { const shown = (armedMove ? currentPlayerFD.moves.find(x => x.id === armedMove) : null) || movePeek.peek;
-                    return <div style={{ flex:"1 1 auto", minWidth:0, fontSize:11, lineHeight:1.35, opacity: shown ? 0.85 : 0.55 }}>
+                    return <div style={{ flex:"1 1 240px", minWidth:0, fontSize:12, lineHeight:1.35, opacity: shown ? 0.85 : 0.55 }}>
                       {busy ? <b>⚔️ Fighting…</b> : shown ? <><b>{shown.emoji} {shown.label}:</b> {shown.id === "plunder" ? `+${fwPlunderBonus} REBEL if win` : shown.desc}{armedMove === shown.id ? <b style={{ color:"#fbbf24" }}> · tap again to use</b> : null}</>
                         : "Tap a move to strike. Hover it (or press and hold on a phone) to read what it does."}
                     </div>; })()}
@@ -1683,7 +1742,7 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
                         disabled={healBusy||busy||!!solo.session&&(solo.busy||solo.uncertain)||playerHp>=MAX_HP||balance<Number(cfg?.factionWarsHealCost??25)||healUsed>=Number(cfg?.factionWarsHealMax??2)}
                         title={`Spend ${healCost} REBEL to restore ${healAmt} HP`}
                         style={{ display:"flex", alignItems:"center", gap:6, padding:"6px 12px", height:"100%", borderRadius:12, border:"1px solid rgba(52,211,153,0.3)", background:"rgba(52,211,153,0.1)", color:"#34d399", fontSize:11, fontWeight:800, cursor:healBusy||busy||playerHp>=MAX_HP||balance<Number(cfg?.factionWarsHealCost??25)?"not-allowed":"pointer", opacity:healBusy||busy||playerHp>=MAX_HP||balance<Number(cfg?.factionWarsHealCost??25)?0.4:1 }}>
-                        🧪 Heal +{healAmt} HP
+                        🧪 <span style={{ whiteSpace:"nowrap" }}>Heal +{healAmt} HP</span>
                         <span style={{opacity:0.6,fontSize:10}}>(-{healCost} {currency})</span>
                         <span style={{opacity:0.5,fontSize:9,marginLeft:4}}>({Math.max(0,Number(cfg?.factionWarsHealMax??2)-healUsed)} left)</span>
                       </button>
@@ -1773,6 +1832,10 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
                   <div style={{ fontSize:16, fontWeight:900, color: last.enemyHpFinal>0?"#34d399":"#f87171" }}>{last.enemyHpFinal} HP</div>
                 </div>
               </div>
+              {playing && !last.won && <div style={{ textAlign:"left", maxWidth:520, margin:"0 auto 14px", background:"rgba(248,113,113,0.1)", border:"1px solid rgba(248,113,113,0.35)", borderRadius:12, padding:"10px 14px" }}>
+                <div style={{ fontWeight:900, fontSize:14, marginBottom:4 }}>Why you lost</div>
+                {whyLost({ faction: last.playerFaction, defender: last.defender, rounds: last.rounds, healsLeft: Math.max(0, Number(cfg?.factionWarsHealMax ?? 2) - healUsed), level: levelOf(playing) }).map((t, i) => <div key={i} style={{ fontSize:14, lineHeight:1.45, opacity:0.9 }}>{t}</div>)}
+              </div>}
               {/* Round recap - last 3 rounds */}
               {last.rounds && last.rounds.length > 0 && (
                 <div style={{ background:"rgba(0,0,0,0.3)", borderRadius:10, padding:"8px 12px", marginBottom:14, maxHeight:90, overflowY:"auto" }}>
@@ -1788,7 +1851,7 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
                 </div>
               )}
               <div style={{ display:"flex", gap:10, justifyContent:"center", marginBottom:20 }}>
-                {defenders.map((def,i)=>(<TerritoryBadge key={i} index={i} result={results[i]} isCurrent={false} defender={def} />))}
+                {defenders.map((def,i)=>(<TerritoryBadge key={i} index={i} result={results[i]} isCurrent={false} defender={hiddenSpots.includes(i) && !results[i] ? undefined : def} />))}
               </div>
               <button onClick={nextTerritory} disabled={busy || !!solo.session && (solo.busy || solo.uncertain)}
                 style={{ padding:"12px 28px", borderRadius:12, border:"none", cursor:"pointer", background:currentTerritory+1<TERRITORY_COUNT?"linear-gradient(135deg,#fbbf24,#f59e0b)":"linear-gradient(135deg,#34d399,#059669)", color:"#000", fontWeight:900, fontSize:15 }}>
@@ -1803,7 +1866,7 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
             <div style={{ background:"rgba(0,0,0,0.6)", border:`2px solid ${rc[finalRarity]}`, borderRadius:16, padding:28, marginBottom:18, textAlign:"center", boxShadow:`0 0 40px ${rc[finalRarity]}33` }}>
               <div style={{ fontSize:52, marginBottom:12 }}>{finalRarity==="ultra"?"🏆":finalRarity==="rare"?"⚔️":finalRarity==="common"?"✅":"💀"}</div>
               <div style={{ fontSize:22, fontWeight:900, color:rc[finalRarity], marginBottom:8 }}>{rl[finalRarity]}</div>
-              <div style={{ fontSize:15, opacity:0.8, marginBottom:16 }}>{territoriesWon}/{TERRITORY_COUNT} territories conquered</div>
+              <div style={{ fontSize:15, opacity:0.8, marginBottom:16 }}>{territoriesWon}/{TERRITORY_COUNT} territories conquered{playing ? ` on ${levelOf(playing).name}` : ""}</div>
               <div style={{ display:"flex", gap:6, justifyContent:"center", marginBottom:16, flexWrap:"wrap" }}>
                 {team.map((fid,i)=>{const f=FACTIONS[fid];return(
                   <div key={i} style={{ width:46, height:46, borderRadius:8, overflow:"hidden", opacity:results[i]?.won===false?0.25:1, border:`2px solid ${f.borderColor}`, boxShadow:results[i]?.won?`0 0 10px ${f.color}44`:undefined }}>

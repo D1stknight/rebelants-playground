@@ -10,7 +10,7 @@
 // `window.__fwArenaFinish()` resolves once the finishing move is over, so the game can wait for it before moving on.
 import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { uniKit, hasChampion, championUrl, championSword } from "./fight/mocap";
+import { uniKit, hasChampion, championUrl } from "./fight/mocap";
 import { useGLTF, PerformanceMonitor } from "@react-three/drei";
 import { EffectComposer, Bloom, ChromaticAberration, SMAA, ToneMapping, Vignette } from "@react-three/postprocessing";
 import { BlendFunction, ToneMappingMode, type ChromaticAberrationEffect } from "postprocessing";
@@ -71,8 +71,7 @@ const SIDE_X: Record<Side, number> = { player: -0.78, enemy: 0.78 };
 const SUPPORTED = ["ashigaru", "buke", "bushi", "kenshi", "ronin", "samurai", "shogun", "sohei", "warrior", "wokou", "yamabushi"];
 const modelPath = (f: string) => hasChampion(f) ? championUrl(f) : `/faction-wars/characters/${SUPPORTED.includes(f) ? f : "samurai"}/${SUPPORTED.includes(f) ? f : "samurai"}.glb`;
 // a faction whose Universe fighter is not forged yet has no sword of its own; any small file keeps the hook order
-const swordPath = (f: string) => championSword(hasChampion(f) ? f : "ronin");
-export function preloadFaction(f: string) { useGLTF.preload(modelPath(f)); useGLTF.preload(swordPath(f)); }
+export function preloadFaction(f: string) { useGLTF.preload(modelPath(f)); }
 
 // ── palette from a faction colour ─────────────────────────────────────────────
 function mix(a: string, b: string, t: number) { return "#" + new Color(a).lerp(new Color(b), t).getHexString(); }
@@ -231,15 +230,15 @@ function ArenaPost({ dir, stage, on }: { dir: React.MutableRefObject<Director>; 
 
 /** loads both fighters' models into the fight engine and ticks it */
 function Fighters({ stage, player, enemy }: { stage: FightStage; player: ArenaFighter; enemy: ArenaFighter }) {
-  const gp = useGLTF(modelPath(player.id)) as any, sp = useGLTF(swordPath(player.id)) as any;
-  const ge = useGLTF(modelPath(enemy.id)) as any, se = useGLTF(swordPath(enemy.id)) as any;
-  const enter = (side: Side, f: ArenaFighter, g: any, s: any) => {
-    if (hasChampion(f.id)) { const { model, kit } = uniKit(g, s, cloneSkinned); stage.setFighter(side, model, f.id, f.color, 0.78, kit); }
+  const gp = useGLTF(modelPath(player.id)) as any;
+  const ge = useGLTF(modelPath(enemy.id)) as any;
+  const enter = (side: Side, f: ArenaFighter, g: any) => {
+    if (hasChampion(f.id)) { const { model, kit } = uniKit(g, f.id, cloneSkinned); stage.setFighter(side, model, f.id, f.color, 0.78, kit); }
     else { const m = cloneSkinned(g.scene); m.scale.setScalar(0.011); stage.setFighter(side, m, f.id, f.color); }
   };
-  useEffect(() => { enter("player", player, gp, sp); // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { enter("player", player, gp); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [gp.scene, player.id, stage]);
-  useEffect(() => { enter("enemy", enemy, ge, se); // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { enter("enemy", enemy, ge); // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ge.scene, enemy.id, stage]);
   useFrame((_, dt) => stage.update(dt));
   return <primitive object={stage.group} />;
