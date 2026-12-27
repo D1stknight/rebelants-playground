@@ -54,7 +54,9 @@ function useRaidAudio() {
   return { muted, toggleMute, startMarch, stopMarch, sfx };
 }
 import { addWin } from "../lib/winsStore";
-import { ROLE_COST, SQUAD_SIZE, DEFAULT_ULTRA_CARRIERS, DEFAULT_ULTRA_RATIO, DEFAULT_RARE_CARRIERS, DEFAULT_RARE_RATIO, DEFAULT_COMMON_SURVIVORS, calcSquadCost, type AntRole, type AntSlot, type Rarity } from "../lib/raidRules";
+import { calcSquadCost, CRATES, isRaidLevel, isSquad, raidLevel, SIGNS, SQUAD_SIZE, type AntRole, type AntSlot, type Fort, type RaidLevelId, type Rarity, type SignId } from "../lib/raidRules";
+import FortPanel, { SignMark } from "./Raid3D/FortPanel";
+import SquadBuilder from "./Raid3D/SquadBuilder";
 import BuyPointsModal from "./BuyPointsModal";
 import RaidBattle3D from "./Raid3D/RaidBattle3D";
 import CaptainPicker, { captainsFor, loadPicks, seats, type BattleCaptain, type CaptainPick } from "./Raid3D/CaptainPicker";
@@ -107,165 +109,10 @@ function pickEnemyFaction(mine: string): string {
   return pool[Math.floor(Math.random() * pool.length)] || 'ronin';
 }
 
-// ── Role Picker ───────────────────────────────────────────────────────────────
-
-function RolePicker({ squad, onChange, disabled, carrierPct, lastSquad, onLastSquad, faction, captains }: {
-  captains?: Record<number, string>;
-  squad: AntRole[]; onChange: (n: AntRole[]) => void; disabled: boolean; carrierPct: number;
-  lastSquad?: AntRole[] | null; onLastSquad?: (s: AntRole[]) => void;
-  faction: import('../lib/factionConfig').FactionDef;
-}) {
-  const roles = Object.keys(ROLE_META) as AntRole[];
-  const fc = faction.colors;
-  const FONT = "'Noto Serif JP', 'Hiragino Mincho ProN', serif";
-
-  return (
-    <div>
-      {/* Role selection cards */}
-      <div style={{ display:'grid', gridTemplateColumns:'repeat(5,1fr)', gap:8, marginBottom:14 }}>
-        {roles.map(role => {
-          const m = ROLE_META[role];
-          const count = squad.filter(r => r === role).length;
-          const canAdd = squad.length < SQUAD_SIZE && !disabled;
-          const imgSrc = faction.roles[role as AntRole]?.img;
-          return (
-            <button key={role} disabled={!canAdd} title={m.desc}
-              onClick={() => canAdd && onChange([...squad, role])}
-              style={{
-                position:'relative', padding:0, borderRadius:16, overflow:'hidden',
-                border: count > 0 ? `2px solid ${fc.primary}` : '2px solid rgba(255,255,255,0.08)',
-                background: count > 0 ? fc.bg : 'rgba(255,255,255,0.03)',
-                cursor: canAdd ? 'pointer' : 'not-allowed',
-                opacity: disabled ? 0.45 : 1,
-                boxShadow: count > 0 ? `0 0 20px ${fc.glow}, inset 0 0 20px ${fc.bg}` : 'none',
-                transition:'all 0.2s ease',
-                transform: count > 0 ? 'scale(1.03)' : 'scale(1)',
-                minHeight: 120,
-                display:'flex', flexDirection:'column', alignItems:'center',
-              }}>
-              {/* Character image */}
-              <div style={{ width:'100%', aspectRatio:'1', overflow:'hidden', borderRadius:'12px 12px 0 0',
-                background: count > 0 ? fc.gradient : 'rgba(0,0,0,0.3)',
-                display:'flex', alignItems:'center', justifyContent:'center', position:'relative' }}>
-                <img key={imgSrc} src={imgSrc} alt={m.label}
-                  style={{ width:'90%', height:'90%', objectFit:'contain',
-                    filter: count > 0 ? `drop-shadow(0 0 8px ${fc.glow})` : 'brightness(0.7) saturate(0.6)',
-                    transition:'all 0.3s ease' }}
-                  onError={e => { (e.target as HTMLImageElement).style.display='none'; }} />
-                {/* Faction glow overlay when selected */}
-                {count > 0 && <div style={{ position:'absolute', inset:0,
-                  background: `radial-gradient(ellipse at 50% 80%, ${fc.glow} 0%, transparent 65%)`,
-                  pointerEvents:'none' }} />}
-                {/* Count badge */}
-                {count > 0 && (
-                  <div style={{ position:'absolute', top:4, right:4,
-                    width:20, height:20, borderRadius:'50%',
-                    background: fc.primary, color:'#000',
-                    fontSize:11, fontWeight:900, display:'flex', alignItems:'center', justifyContent:'center',
-                    boxShadow: `0 0 8px ${fc.glow}`,
-                    fontFamily: FONT,
-                  }}>{count}</div>
-                )}
-              </div>
-              {/* Label + stats */}
-              <div style={{ padding:'6px 4px 8px', width:'100%', textAlign:'center' }}>
-                <div style={{ fontFamily:FONT, fontSize:10, fontWeight:900, letterSpacing:'0.12em',
-                  textTransform:'uppercase', color: count > 0 ? fc.text : 'rgba(255,255,255,0.6)',
-                  marginBottom:2 }}>{faction.roles[role as AntRole]?.label || m.label}</div>
-                <div style={{ fontFamily:FONT, fontSize:8, opacity:0.55, letterSpacing:'0.08em' }}>
-                  survive: {role === 'carrier' ? carrierPct : m.survivalDisplay}%
-                </div>
-                <div style={{ fontFamily:FONT, fontSize:9, fontWeight:900,
-                  color: count > 0 ? fc.primary : 'rgba(255,255,255,0.3)', marginTop:1 }}>
-                  {ROLE_COST[role as AntRole]} REBEL
-                </div>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Marching order */}
-      <div style={{ fontFamily:FONT, fontSize:9, letterSpacing:'0.2em', textTransform:'uppercase',
-        color:'rgba(255,255,255,0.4)', marginBottom:6 }}>
-        ⚔️ MARCHING ORDER — {squad.length}/{SQUAD_SIZE} · SQUAD COST: {calcSquadCost(squad)} REBEL
-      </div>
-      <div style={{ display:'flex', gap:4, flexWrap:'wrap', padding:'10px 12px', borderRadius:14,
-        background:'rgba(0,0,0,0.4)', border:`1px solid ${fc.primary}22`, minHeight:60 }}>
-        {squad.map((role, i) => {
-          const m = ROLE_META[role];
-          const imgSrc = faction.roles[role as AntRole]?.img;
-          return (
-            <button key={i} disabled={disabled}
-              title={`#${i+1} ${m.label}${captains?.[i] ? `, ${captains[i]}` : ""} — click to remove`}
-              onClick={() => { if (!disabled) { const n=[...squad]; n.splice(i,1); onChange(n); }}}
-              style={{ width:40, height:52, borderRadius:10, padding:'4px 2px 3px', overflow:'hidden',
-                border: `1px solid ${fc.primary}66`,
-                background: fc.bg,
-                cursor: disabled ? 'default' : 'pointer', position:'relative',
-                boxShadow: `0 0 8px ${fc.glow}`,
-                transition:'transform 0.15s, box-shadow 0.15s',
-                display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:2,
-              }}>
-              <img key={imgSrc} src={imgSrc} alt={m.label}
-                style={{ width:'85%', height:26, objectFit:'contain' }}
-                onError={e => { (e.target as HTMLImageElement).style.display='none'; }} />
-              <div style={{ fontFamily:FONT, fontSize:6, fontWeight:900, letterSpacing:'0.05em',
-                color: fc.text, textTransform:'uppercase', lineHeight:1, marginTop:0 }}>
-                {(faction.roles[role as AntRole]?.label || m.label).slice(0,4)}
-              </div>
-              {captains?.[i] && <div title={captains[i]} style={{ position:'absolute', top:1, left:2, fontSize:11, lineHeight:1 }}>⭐</div>}
-              <div style={{ position:'absolute', top:2, right:2, width:12, height:12, borderRadius:'50%',
-                background:'rgba(0,0,0,0.7)', color:'rgba(255,255,255,0.5)',
-                fontSize:7, display:'flex', alignItems:'center', justifyContent:'center' }}>
-                ✕
-              </div>
-            </button>
-          );
-        })}
-        {Array.from({ length: Math.max(0, SQUAD_SIZE - squad.length) }, (_,i) => (
-          <div key={`e${i}`} style={{ width:40, height:48, borderRadius:10,
-            border: `1px dashed ${fc.primary}22`, display:'flex', alignItems:'center',
-            justifyContent:'center', fontSize:14, opacity:0.15 }}>🐜</div>
-        ))}
-      </div>
-
-      {/* Action buttons */}
-      <div style={{ display:'flex', gap:8, marginTop:10, flexWrap:'wrap' }}>
-        <button disabled={disabled} onClick={() => onChange([...DEFAULT_SQUAD])}
-          style={{ fontFamily:FONT, fontSize:10, padding:'7px 14px', borderRadius:50,
-            border: `1px solid ${fc.primary}44`, background: fc.bg,
-            color: fc.text, cursor: disabled ? 'not-allowed' : 'pointer',
-            letterSpacing:'0.12em', textTransform:'uppercase', fontWeight:900 }}>
-          ⚡ AUTO-FILL
-        </button>
-        <button disabled={disabled} onClick={() => onChange([])}
-          style={{ fontFamily:FONT, fontSize:10, padding:'7px 14px', borderRadius:50,
-            border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.04)',
-            color:'rgba(255,255,255,0.5)', cursor: disabled ? 'not-allowed' : 'pointer',
-            letterSpacing:'0.12em', textTransform:'uppercase', fontWeight:900 }}>
-          ✕ CLEAR
-        </button>
-        {lastSquad && lastSquad.length === SQUAD_SIZE && onLastSquad && (
-          <button disabled={disabled} onClick={() => onLastSquad([...lastSquad])}
-            style={{ fontFamily:FONT, fontSize:10, padding:'7px 14px', borderRadius:50,
-              border:'1px solid rgba(251,191,36,0.3)', background:'rgba(251,191,36,0.08)',
-              color:'#fbbf24', cursor: disabled ? 'not-allowed' : 'pointer',
-              letterSpacing:'0.12em', textTransform:'uppercase', fontWeight:900 }}
-            title="Reuse last squad — −10% survival">
-            🔁 LAST SQUAD <span style={{fontSize:8,opacity:0.65}}>(−10%)</span>
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
 // ── Battle Scene ──────────────────────────────────────────────────────────────
 
-function BattleScene({ slots, revealed, phase, ultraCarriers, ultraRatio, faction }: {
+function BattleScene({ slots, revealed, phase, faction }: {
   slots: AntSlot[]; revealed: number[]; phase: Phase;
-  ultraCarriers: number; ultraRatio: number;
   faction?: any;
 }) {
   // the battle goes in waves, so the report fills in by ant, not left to right
@@ -335,13 +182,9 @@ function BattleScene({ slots, revealed, phase, ultraCarriers, ultraRatio, factio
       </div>
 
       {phase === "battling" && revealedCount > 0 && (
-        <div style={{ marginTop: 12, padding: "8px 12px", borderRadius: 10, background: "rgba(0,0,0,.4)", border: "1px solid rgba(255,255,255,.07)", fontSize: 11, display: "flex", gap: 12, flexWrap: "wrap" }}>
-          <span style={{ color: "#fbbf24", fontWeight: 800 }}>
-            🎒 Ultra needs {ultraCarriers} carriers {carriers >= ultraCarriers ? "✅" : `(${carriers}/${ultraCarriers})`}
-          </span>
-          <span style={{ color: "#60a5fa", fontWeight: 800 }}>
-            👥 Ultra needs {Math.ceil(ultraRatio * SQUAD_SIZE)} survivors {survivors >= Math.ceil(ultraRatio * SQUAD_SIZE) ? "✅" : `(${survivors}/${Math.ceil(ultraRatio * SQUAD_SIZE)})`}
-          </span>
+        <div style={{ marginTop: 12, padding: "8px 12px", borderRadius: 10, background: "rgba(0,0,0,.4)", border: "1px solid rgba(255,255,255,.07)", fontSize: 14, display: "flex", gap: 16, flexWrap: "wrap" }}>
+          {(["common", "rare", "ultra"] as const).map((k) => { const g = CRATES[k], ok = survivors >= g.home && carriers >= g.carriers; return (
+            <span key={k} style={{ color: { common: "#34d399", rare: "#60a5fa", ultra: "#fbbf24" }[k], fontWeight: 800, opacity: ok ? 1 : 0.75 }}>{ok ? "✓ " : ""}{{ common: "Common", rare: "Rare", ultra: "Ultra" }[k]}: {Math.min(survivors, g.home)}/{g.home} home{g.carriers ? `, ${Math.min(carriers, g.carriers)}/${g.carriers} carriers` : ""}</span>); })}
         </div>
       )}
     </div>
@@ -377,13 +220,26 @@ function LaunchAnimation() {
 
 // ── Result Modal ──────────────────────────────────────────────────────────────
 
-function RaidResultModal({ slots, rarity, prize, onClose, ultraCarriers, ultraRatio, rareCarriers, rareRatio, commonSurvivors,
+/** why they fell: every lost ant has a reason you can answer next time */
+function Lessons({ slots, fort }: { slots: AntSlot[]; fort: Fort | null }) {
+  const by = new Map<SignId, number>(); let fight = 0; for (const x of slots) if (!x.survived && x.role !== "bomber") { if (x.why) by.set(x.why, (by.get(x.why) || 0) + 1); else fight++; }
+  const rows = [...by].sort((a, b) => b[1] - a[1]), lv = fort ? raidLevel(fort.level) : null;
+  return (
+    <div style={{ marginBottom: 16, padding: "13px 15px", borderRadius: 12, background: "rgba(0,0,0,.4)", border: "1px solid rgba(255,255,255,.12)", fontSize: 14.5, lineHeight: 1.45 }}>
+      <b style={{ fontSize: 16 }}>{rows.length ? "What cost you most" : "Your squad had an answer for everything"}</b>
+      {rows.map(([id, n]) => <div key={id} style={{ display: "flex", gap: 10, marginTop: 9 }}><SignMark id={id} size={26} color="#ffc27a" /><span><b>{n} {n === 1 ? "ant was" : "ants were"} {SIGNS[id].fell}.</b> {SIGNS[id].answer}.</span></div>)}
+      {fight > 0 && <div style={{ marginTop: 9 }}>{fight} {fight === 1 ? "ant" : "ants"} fell in the fight itself.</div>}
+      {fort?.secret && <div style={{ marginTop: 9 }}>The hidden sign was: <b>{SIGNS[fort.secret].name}</b>.</div>}
+      <div style={{ marginTop: 11, paddingTop: 10, borderTop: "1px solid rgba(255,255,255,.12)", color: "rgba(255,255,255,.78)" }}>{lv ? `${lv.name}. ` : ""}Ultra: {CRATES.ultra.home} home with {CRATES.ultra.carriers} carriers. Rare: {CRATES.rare.home} home with {CRATES.rare.carriers} carriers. Common: {CRATES.common.home} home.</div>
+    </div>
+  );
+}
+
+function RaidResultModal({ slots, rarity, prize, onClose, fort,
   prizeObj, prizeNeedShipping, prizeShipMsg, prizeShipBusy, prizeClaimId, prizeShipForm, setPrizeShipForm, setPrizeShipMsg, setPrizeShipBusy, setPrizeClaimId, setPrizeNeedShipping, effectivePlayerId: eid
 }: {
   slots: AntSlot[]; rarity: Rarity; prize: Prize | null; onClose: () => void;
-  ultraCarriers: number; ultraRatio: number;
-  rareCarriers: number; rareRatio: number;
-  commonSurvivors: number;
+  /** the fortress with all its signs */ fort: Fort | null;
   prizeObj: any; prizeNeedShipping: boolean; prizeShipMsg: string; prizeShipBusy: boolean;
   prizeClaimId: string|undefined; prizeShipForm: any;
   setPrizeShipForm: (v:any)=>void; setPrizeShipMsg: (v:string)=>void;
@@ -485,13 +341,7 @@ function RaidResultModal({ slots, rarity, prize, onClose, ultraCarriers, ultraRa
           </div>
         )}
 
-        <div style={{ marginBottom: 16, padding: "10px 14px", borderRadius: 12, background: "rgba(0,0,0,.4)", border: "1px solid rgba(255,255,255,.07)", fontSize: 11, opacity: 0.8 }}>
-          <div style={{ fontWeight: 800, marginBottom: 4, opacity: 0.9 }}>🎯 How to win crates</div>
-          <div>🏆 Ultra: {ultraCarriers}+ carriers home AND {Math.round(ultraRatio*100)}%+ of squad survives</div>
-          <div>⚔️ Rare: {rareCarriers}+ carrier home AND {Math.round(rareRatio*100)}%+ of squad survives</div>
-          <div>✅ Common: {commonSurvivors}+ ants survive (any role)</div>
-          <div style={{ marginTop: 4, opacity: 0.7 }}>💡 Guards placed next to Carriers give +25% survival to that Carrier</div>
-        </div>
+        <Lessons slots={slots} fort={fort} />
 
         {/* ── NFT: wallet input (Shuffle pattern) ── */}
           {isWin && prizeObj?.type === "nft" && !loadProfile()?.walletAddress && (
@@ -891,6 +741,14 @@ export default function Raid() {
   useEffect(() => { setPicks(loadPicks()); }, []);
   const [rarity, setRarity]               = useState<Rarity>("none");
   const [crate, setCrate] = useState("");
+  // the fortress in front of you, one for each level (dealt and kept by the server: pages/api/raid/scout.ts)
+  const [level, setLevelState] = useState<RaidLevelId>("recruit"), [forts, setForts] = useState<Partial<Record<RaidLevelId, Fort>>>({}), [scoutErr, setScoutErr] = useState(""), [raided, setRaided] = useState<Fort | null>(null), [scoutTry, setScoutTry] = useState(0), fort = forts[level] || null;
+  useEffect(() => { try { const l = localStorage.getItem("ra:raid:level"); if (isRaidLevel(l)) setLevelState(l); } catch { /* ok */ } }, []);
+  const setLevel = (l: RaidLevelId) => { setLevelState(l); try { localStorage.setItem("ra:raid:level", l); } catch { /* ok */ } };
+  useEffect(() => { setForts({}); }, [effectivePlayerId]);
+  useEffect(() => { if (fort || !effectivePlayerId) return; let off = false; setScoutErr("");
+    void fetch(`/api/raid/scout?playerId=${encodeURIComponent(effectivePlayerId)}&level=${level}`, { cache: "no-store" }).then((r) => r.json()).then((j) => { if (off) return; if (j?.ok && j.fort) setForts((f) => ({ ...f, [level]: j.fort })); else setScoutErr(j?.error || "Your scouts are not back yet."); }).catch(() => { if (!off) setScoutErr("Your scouts are not back yet."); });
+    return () => { off = true; }; }, [fort, level, effectivePlayerId, scoutTry]);
   const [prize, setPrize]                 = useState<Prize|null>(null);
   const [showResult, setShowResult]       = useState(false);
   const [showBuyPoints, setShowBuyPoints] = useState(false);
@@ -906,11 +764,6 @@ export default function Raid() {
   const squadCost  = calcSquadCost(squad);
   const totalCost  = cost + squadCost;
   const needMore   = Math.max(0, totalCost - balance);
-  const ultraCarriersThreshold = Number(cfg?.raidUltraCarriers ?? DEFAULT_ULTRA_CARRIERS);
-  const ultraRatioThreshold    = Number(cfg?.raidUltraRatio    ?? DEFAULT_ULTRA_RATIO);
-  const rareCarriersThreshold  = Number(cfg?.raidRareCarriers  ?? DEFAULT_RARE_CARRIERS);
-  const rareRatioThreshold     = Number(cfg?.raidRareRatio     ?? DEFAULT_RARE_RATIO);
-  const commonSurvivorsThreshold = Number(cfg?.raidCommonSurvivors ?? DEFAULT_COMMON_SURVIVORS);
 
   // Leaderboards
   const [lb, setLb] = useState<RaidLeaderboards>({ topCommanders:[], brutalRaids:[], ultraHaul:[], recentRaids:[] });
@@ -958,7 +811,7 @@ export default function Raid() {
       const j = r ? await r.json().catch(() => null) : null;
       return { status: r?.status || 0, j };
     };
-    let out = await post({ squad });
+    let out = await post({ squad, level, faction: factionId, fort: fort?.id });
     // the crate's REBEL could not be paid yet: the raid is saved, ask again
     for (let k = 0; k < 3 && out.status === 502 && out.j?.raidId; k++) {
       await new Promise(r => setTimeout(r, 1500));
@@ -968,7 +821,7 @@ export default function Raid() {
   }
 
   async function launchRaid() {
-    if (busy||squad.length<SQUAD_SIZE||balance<cost) return;
+    if (busy||squad.length<SQUAD_SIZE||balance<cost||!fort) return;
     setBusy(true); setPhase("launching"); startMarch(); setRaidMsg("");
     setSlots([]); setRevealed([]); setShowResult(false);
 
@@ -980,14 +833,14 @@ export default function Raid() {
     const out = await raidOnServer(pid);
     if (!out?.ok) {
       stopMarch(); setPhase("idle"); setBusy(false);
-      setRaidMsg(out?.error || "The raid could not launch. Try again.");
+      setRaidMsg(out?.error || "The raid could not launch. Try again."); if (out?.fort) setForts((f) => ({ ...f, [level]: out.fort }));
       await refresh().catch(() => {});
       return;
     }
     await new Promise(r=>setTimeout(r,900));
 
     const battleSlots: AntSlot[] = out.slots;
-    setCaptains(captainsFor(picks, squad, factionId, faction.name)); setSlots(battleSlots); setCrate(String(out.rarity || "")); setPhase("battling");
+    setCaptains(captainsFor(picks, squad, factionId, faction.name)); setSlots(battleSlots); setCrate(String(out.rarity || "")); setRaided(out.fort || fort); const fought = level; setForts((f) => ({ ...f, [fought]: out.next || undefined })); setPhase("battling");
 
     // ── Live battle: RaidBattleCanvas drives the reveal (onUnitResolved) and resolves this promise when the war is over
   setEnemyFactionId(pickEnemyFaction(factionId));
@@ -1042,7 +895,7 @@ export default function Raid() {
     setRarity("none"); setPrize(null);
   setPrizeObj(null); setPrizeNeedShipping(false); setPrizeShipMsg(""); setPrizeShipBusy(false); setPrizeClaimId(undefined);
   setPrizeShipForm({ name:"",email:"",phone:"",address1:"",address2:"",city:"",state:"",zip:"",country:"" });
-    setSquad([...DEFAULT_SQUAD]);
+    setSquad([...squad]); // the last squad stays: change it for the next fortress
     if(typeof window!=="undefined"){try{const v=localStorage.getItem(LAST_SQUAD_KEY);setLastSquad(v?JSON.parse(v):null);}catch{}}
     if (typeof window !== "undefined") { try { const v = localStorage.getItem("ra:raid:lastSquad"); setLastSquad(v ? JSON.parse(v) : null); } catch {} }
   }
@@ -1138,14 +991,6 @@ export default function Raid() {
           </div>
         </div>
 
-        {/* Mission briefing */}
-        <div style={{ marginBottom:16, padding:'12px 18px', borderRadius:14, background:'rgba(239,68,68,0.08)', border:'1px solid rgba(239,68,68,0.25)', display:'flex', alignItems:'center', gap:10 }}>
-          <span style={{ fontSize:18 }}>⚠️</span>
-          <div style={{ fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", fontSize:11, letterSpacing:'0.1em', textTransform:'uppercase', color:'rgba(255,180,180,0.85)' }}>
-            BRUTAL DIFFICULTY — Carriers only have {Math.round(Number(cfg?.raidCarrierSurvival ?? 0.20) * (Number(cfg?.raidCarrierSurvival ?? 0.20) <= 1 ? 100 : 1))}% survival chance. Send warriors to protect them.
-          </div>
-        </div>
-
         {/* ── BATTLE SCENE ── */}
         {(phase==='battling'||phase==='revealed') && slots.length>0 && (
           <div style={{ marginBottom:16 }}>
@@ -1161,8 +1006,7 @@ export default function Raid() {
             <div style={{ fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", fontSize:11, fontWeight:900, letterSpacing:'0.25em', textTransform:'uppercase', color: faction.colors.text, marginBottom:14, filter:`drop-shadow(0 0 8px ${faction.colors.glow})` }}>
               ⚔️ BATTLE REPORT
             </div>
-            <BattleScene slots={slots} revealed={revealed} phase={phase}
-              ultraCarriers={ultraCarriersThreshold} ultraRatio={ultraRatioThreshold} faction={faction} />
+            <BattleScene slots={slots} revealed={revealed} phase={phase} faction={faction} />
           </div>
           </div>
         )}
@@ -1176,6 +1020,7 @@ export default function Raid() {
         )}
 
         
+        {phase === "idle" && <FortPanel level={level} onLevel={setLevel} fort={fort} squad={squad} disabled={isBattling} error={scoutErr} onRetry={() => setScoutTry((n) => n + 1)} currency={cfg?.currency || "REBEL"} />}
         {/* ── SQUAD BUILDER ── */}
         <div style={{ marginBottom:16, borderRadius:20, overflow:'hidden',
           background:'linear-gradient(135deg, rgba(3,10,28,0.9), rgba(5,15,35,0.95))',
@@ -1209,7 +1054,7 @@ export default function Raid() {
                 }}>
                 {[
                   {id:'ashigaru',name:'⛩ ASHIGARU',available:true},
-                  {id:'ronin',name:'🗡 RONIN',available:true},
+                  {id:'ronin',name:'🗡 RONIN (strongest)',available:true},
                   {id:'samurai',name:'⚔️ SAMURAI',available:true},
                   {id:'bushi',name:'🏯 BUSHI',available:true},
                   {id:'warrior',name:'🛡 WARRIORS',available:true},
@@ -1232,14 +1077,8 @@ export default function Raid() {
           </div>
 
           <div style={{ padding:'16px 20px' }}>
-            <RolePicker
-              lastSquad={lastSquad} onLastSquad={(s) => setSquad(s)}
-              squad={squad} onChange={setSquad}
-              disabled={isBattling}
-              carrierPct={Math.round(Number(cfg?.raidCarrierSurvival ?? 0.20) * (Number(cfg?.raidCarrierSurvival ?? 0.20) <= 1 ? 100 : 1))}
-              faction={faction}
-              captains={Object.fromEntries(seats(picks, squad).map((i, q) => [i, `${picks[q].kind === "cast" ? `${faction.name} champion` : `Rebel #${picks[q].token}`}${q === 0 ? " (captain)" : ""}`]))}
-            />
+            <SquadBuilder squad={squad} onChange={setSquad} disabled={isBattling} lastSquad={isSquad(lastSquad) ? lastSquad : null} faction={faction} fort={phase === "idle" ? fort : null} auto={DEFAULT_SQUAD}
+              captains={Object.fromEntries(seats(picks, squad).map((i, q) => [i, `${picks[q].kind === "cast" ? `${faction.name} champion` : `Rebel #${picks[q].token}`}${q === 0 ? " (captain)" : ""}`]))} />
             <div style={{ height: 14 }} />
             <CaptainPicker picks={picks} onChange={setPicks} squad={squad} faction={faction} disabled={isBattling} />
           </div>
@@ -1248,18 +1087,18 @@ export default function Raid() {
         {/* ── ACTION ROW ── */}
         <div style={{ display:'flex', gap:10, flexWrap:'wrap', alignItems:'center', marginTop:16, marginBottom:12 }}>
           <button onClick={launchRaid}
-            disabled={busy||squad.length<SQUAD_SIZE||needMore>0}
+            disabled={busy||squad.length<SQUAD_SIZE||needMore>0||!fort}
             title={squad.length<SQUAD_SIZE ? `Need ${SQUAD_SIZE} ants` : needMore>0 ? 'Not enough points' : ''}
             style={{
               fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", position:'relative', minWidth:240, height:52,
               display:'inline-flex', alignItems:'center', justifyContent:'center',
               fontSize:13, fontWeight:900, letterSpacing:'0.2em', textTransform:'uppercase',
-              background: (busy||squad.length<SQUAD_SIZE||needMore>0) ? 'rgba(6,182,212,0.08)' : 'linear-gradient(135deg,#0369a1,#0ea5e9,#22d3ee)',
-              border: (busy||squad.length<SQUAD_SIZE||needMore>0) ? '2px solid rgba(6,182,212,0.2)' : '2px solid rgba(34,211,238,0.6)',
+              background: (busy||squad.length<SQUAD_SIZE||needMore>0||!fort) ? 'rgba(6,182,212,0.08)' : 'linear-gradient(135deg,#0369a1,#0ea5e9,#22d3ee)',
+              border: (busy||squad.length<SQUAD_SIZE||needMore>0||!fort) ? '2px solid rgba(6,182,212,0.2)' : '2px solid rgba(34,211,238,0.6)',
               borderRadius:50, color:'white',
-              cursor: (busy||squad.length<SQUAD_SIZE||needMore>0) ? 'not-allowed' : 'pointer',
-              opacity: (busy||squad.length<SQUAD_SIZE||needMore>0) ? 0.45 : 1,
-              boxShadow: (busy||squad.length<SQUAD_SIZE||needMore>0) ? 'none' : '0 0 20px rgba(6,182,212,0.5), 0 0 40px rgba(6,182,212,0.2)',
+              cursor: (busy||squad.length<SQUAD_SIZE||needMore>0||!fort) ? 'not-allowed' : 'pointer',
+              opacity: (busy||squad.length<SQUAD_SIZE||needMore>0||!fort) ? 0.45 : 1,
+              boxShadow: (busy||squad.length<SQUAD_SIZE||needMore>0||!fort) ? 'none' : '0 0 20px rgba(6,182,212,0.5), 0 0 40px rgba(6,182,212,0.2)',
               animation: (!busy&&squad.length>=SQUAD_SIZE&&needMore===0) ? 'btnTealGlow 2.5s ease-in-out infinite' : 'none',
               transition:'all 0.2s',
             }}>
@@ -1329,9 +1168,9 @@ export default function Raid() {
         <div style={{ display:'flex', gap:14, flexWrap:'wrap', alignItems:'center', marginBottom:12, padding:'12px 16px', borderRadius:14, background:'rgba(255,255,255,0.03)', border:'1px solid rgba(34,211,238,0.1)' }}>
           <div style={{ display:'flex', gap:10, flexWrap:'wrap' }}>
             {[
-              {label:'ULTRA',val:`+${cfg?.rewards?.ultra}`,col:'#fbbf24'},
-              {label:'RARE',val:`+${cfg?.rewards?.rare}`,col:'#22d3ee'},
-              {label:'COMMON',val:`+${cfg?.rewards?.common}`,col:'#34d399'},
+              {label:'ULTRA',val:`+${raidLevel(level).pay.ultra}`,col:'#fbbf24'},
+              {label:'RARE',val:`+${raidLevel(level).pay.rare}`,col:'#22d3ee'},
+              {label:'COMMON',val:`+${raidLevel(level).pay.common}`,col:'#34d399'},
               {label:'LAUNCH',val:String(cost),col:'#f87171'},
               {label:'SQUAD',val:String(squadCost),col:'#f87171'},
             ].map(item => (
@@ -1366,9 +1205,7 @@ export default function Raid() {
       {/* ── MODALS ── */}
       {showResult && slots.length>0 && (
         <RaidResultModal slots={slots} rarity={rarity} prize={prize} onClose={resetRaid}
-          ultraCarriers={ultraCarriersThreshold} ultraRatio={ultraRatioThreshold}
-          rareCarriers={rareCarriersThreshold} rareRatio={rareRatioThreshold}
-          commonSurvivors={commonSurvivorsThreshold}
+          fort={raided}
           prizeObj={prizeObj} prizeNeedShipping={prizeNeedShipping}
           prizeShipMsg={prizeShipMsg} prizeShipBusy={prizeShipBusy}
           prizeClaimId={prizeClaimId} prizeShipForm={prizeShipForm}
