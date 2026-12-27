@@ -4,7 +4,7 @@
 // (finishing moves stay code-driven, because two bodies have to meet in them).
 import { makeCloth, type Cloth } from "../SiegeWar/cloth";
 import * as THREE from "three";
-import { learnGrip, holdSword, learnLeft, LeftGrip } from "../SiegeWar/rig";
+import { learnGrip, holdSword, learnLeft, LeftGrip, normSword, slim } from "../SiegeWar/rig";
 import { makeArm } from "../SiegeWar/arms";
 import { CHAMPS } from "../SiegeWar/kits";
 import type { Rig } from "./rig";
@@ -18,12 +18,16 @@ const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 const grips = new WeakMap<object, any>();
 export interface UniKit { clips: THREE.AnimationClip[]; grip: any; left: any; blade: THREE.Object3D; twin: THREE.Object3D; mirrorSafe?: boolean }
+/** the sword a Rebel was given in the Forge */
+export const forgeSword = (id: string) => `${M}${id}_drawn.glb`;
+const forged = new WeakMap<object, THREE.Mesh>();
+function forgeBlade(g: any) { let b = forged.get(g); if (!b) { b = slim(normSword(g, 1.12, undefined)) as THREE.Mesh; const m = (b.material as any).clone(); Object.assign(m, { metalness: 0.75, roughness: 0.26, envMapIntensity: 1.5 }); b.material = m; b.userData = { len: 1.12, base: 0.2 }; forged.set(g, b); } const c = b.clone(); c.userData = { ...b.userData }; return c; }
 /** what setFighter needs besides the model: the clips, the way this rig holds a sword, and the sword */
-export function uniKit(gltf: any, faction: string, clone: (o: any) => any): { model: THREE.Object3D; kit: UniKit } {
+export function uniKit(gltf: any, faction: string, clone: (o: any) => any, forged?: any): { model: THREE.Object3D; kit: UniKit } {
   const by = Object.fromEntries(gltf.animations.map((a: any) => [a.name, a]));
   let g = grips.get(gltf); if (!g) { g = learnGrip(clone(gltf.scene), [by.sword_idle, by.sword_combo, by.sword_power_slash].filter(Boolean)); let left = null; try { left = learnLeft(gltf.scene, g); } catch { /* one hand holds it */ } grips.set(gltf, (g = { g, left })); }
   // the weapon from his picture (SiegeWar/arms.ts); its materials are his own, so an effect on one fighter leaves the other alone
-  const b = makeArm((CHAMPS as any)[faction].s) as THREE.Object3D; b.traverse((o: any) => { if (o.isMesh) o.material = o.material.clone(); });
+  const b = (forged ? forgeBlade(forged) : makeArm((CHAMPS as any)[faction].s)) as THREE.Object3D; b.traverse((o: any) => { if (o.isMesh) o.material = o.material.clone(); });
   const model = clone(gltf.scene) as THREE.Object3D, twin = clone(gltf.scene) as THREE.Object3D;
   // one scale for all: the rigger makes every body 1.8 m. (Scaling by the head joint made the Bushi, whose helmet sits low, 5 % too tall)
   const k = RIG_SCALE; model.scale.multiplyScalar(k); twin.scale.multiplyScalar(k);
@@ -58,7 +62,7 @@ export class Mocap {
     for (const p of this.pairs) { const m = /(Left|Right)Hand(Index|Middle|Ring|Pinky|Thumb)[123]$/.exec(p.to.name); if (m) this.fingers.push({ b: p.to, rest: p.to.quaternion.clone(), grip: p.from.quaternion.clone(), side: m[1] === "Left" ? "L" : "R" }); }
     this.cur = null;
   }
-  private pose(n: string, t: number) { this.mixer.stopAllAction(); const a = this.acts[n]; a.reset().play(); a.setEffectiveWeight(1); a.paused = false; this.mixer.setTime(0); a.time = t; this.mixer.update(0); this.twin.updateMatrixWorld(true); }
+  private pose(n: string, t: number) { this.mixer.stopAllAction(); const a = this.acts[n] || this.acts.sword_idle; if (!a) return; a.reset().play(); a.setEffectiveWeight(1); a.paused = false; this.mixer.setTime(0); a.time = t; this.mixer.update(0); this.twin.updateMatrixWorld(true); }
   /** a second body's clips for ghosts and statues made from this fighter */
   clip(n: string) { return this.kit.clips.find((c) => c.name === n) || null; }
   /** how far in front of the fighter the blade (or a hand / foot) gets around second t of a clip */
