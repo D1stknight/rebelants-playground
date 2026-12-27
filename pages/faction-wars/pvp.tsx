@@ -33,7 +33,8 @@ function statusPill(status: PvpStatus, isMyTurn: boolean): { label: string; colo
 function MatchCard({ match, mePlayerId, onForfeit }: { match: PvpMatch; mePlayerId: string; onForfeit?: (match: PvpMatch) => void }) {
   const isChallenger = match.challengerPlayerId === mePlayerId;
   const opponentName = isChallenger ? match.opponentDisplayName : match.challengerDisplayName;
-  const isMyTurn = match.currentTurnPlayerId === mePlayerId;
+  const side = match.challengerPlayerId === mePlayerId ? "challenger" as const : "opponent" as const;
+  const isMyTurn = match.rules === 2 ? match.status === "active" && (match.duel?.startedAt ? !match.live?.picked[side] : !match.duel?.ready[side]) : match.currentTurnPlayerId === mePlayerId;
   const pill = statusPill(match.status, isMyTurn);
 
   // For pending challenges I created where opponent hasn't joined yet
