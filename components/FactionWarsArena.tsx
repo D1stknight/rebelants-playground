@@ -67,6 +67,8 @@ export type FactionWarsArenaProps = {
   finisherRemote?: boolean; finisherId?: string | null;
   /** fighting-game bars over the picture (names, health); `center` goes between them */
   hud?: { center: string };
+  /** another place than the faction arenas (Hive Descent films its finishers in the cave), with its own colours */
+  place?: { node: (mood: FightStage["mood"]) => React.ReactNode; fog: string; ambient: string; key: string; motes: string };
   /** both fighters are loaded and drawn */
   onReady?: () => void;
   /** optional game sound hooks (useFWAudio().sfx) for the finishing moves */
@@ -314,7 +316,7 @@ type Float = { id: number; side: Side; text: string; color: string; big: boolean
 const CHOOSE_MS = 8000;   // time to choose a finisher before one is chosen for you
 type Choice = { side: Side; options: Finisher[]; until: number };
 
-export default function FactionWarsArena({ player, enemy, battleAnim, registerGlobals = true, height = "clamp(250px, 44vw, 380px)", preload, title, finisherChoice = false, onFinisher, finisherRemote = false, finisherId = null, sfx, arenaSeed = "", arenaShared = false, arena, hud, onReady }: FactionWarsArenaProps) {
+export default function FactionWarsArena({ player, enemy, battleAnim, registerGlobals = true, height = "clamp(250px, 44vw, 380px)", preload, title, finisherChoice = false, onFinisher, finisherRemote = false, finisherId = null, sfx, arenaSeed = "", arenaShared = false, arena, hud, onReady, place: own }: FactionWarsArenaProps) {
   const p = useAnimChannel(player.anim);
   const e = useAnimChannel(enemy.anim);
   const dir = useRef<Director>(newDirector());
@@ -490,7 +492,7 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
   useEffect(() => { if (!choice) return; const t = setInterval(() => force((x) => x + 1), 100); return () => clearInterval(t); }, [choice]);
 
   const place = arena && THEMES[arena] ? arena : arenaFor(enemy.id, player.id, arenaSeed, arenaShared);
-  const pal = useMemo(() => { const p0 = palette(enemy.color, player.color); const th = THEMES[place]; return { ...p0, skyTop: th.fog, skyBottom: "#05070c", fog: th.fog, ambient: th.ambient, key: th.key, motes: th.wc }; }, [enemy.color, player.color, place]);
+  const pal = useMemo(() => { const p0 = palette(enemy.color, player.color); if (own) return { ...p0, skyTop: own.fog, skyBottom: "#000", fog: own.fog, ambient: own.ambient, key: own.key, motes: own.motes }; const th = THEMES[place]; return { ...p0, skyTop: th.fog, skyBottom: "#05070c", fog: th.fog, ambient: th.ambient, key: th.key, motes: th.wc }; }, [enemy.color, player.color, place, own?.fog, own?.key]);
   const low = useMemo(() => typeof window !== "undefined" && (window.matchMedia?.("(pointer: coarse)").matches || (navigator.hardwareConcurrency || 8) <= 4), []);
   const [bars, setBars] = useState(false);
   useEffect(() => stage.on((ev) => { if (ev.type === "finisherStart") setBars(true); if (ev.type === "finisherEnd") setBars(false); }), [stage]);
@@ -527,8 +529,7 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
       <Canvas dpr={dpr} shadows gl={{ alpha: false, antialias: true, powerPreference: "high-performance" }} camera={{ position: [0, CAM_BASE.y, CAM_BASE.z], fov: CAM_BASE.fov, near: 0.1, far: 60 }} style={{ position: "absolute", inset: 0 }}>
         <PerformanceMonitor onDecline={() => setStep((n) => { if (n >= 2) setFxOn(false); return Math.min(3, n + 1); })} />
         <Borrowed />
-        <ArenaPlace stage={stage} low={low} home={place} />
-        <Suspense fallback={null}><Guardians home={place} low={low} /></Suspense>
+        {own ? own.node(stage.mood) : <><ArenaPlace stage={stage} low={low} home={place} /><Suspense fallback={null}><Guardians home={place} low={low} /></Suspense></>}
         <Atmosphere fog={pal.fog} dir={dir} deep />
         <CameraRig dir={dir} stage={stage} />
         <Lights pal={pal} playerColor={player.color} enemyColor={enemy.color} dir={dir} stage={stage} />
