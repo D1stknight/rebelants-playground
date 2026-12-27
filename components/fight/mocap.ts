@@ -4,7 +4,7 @@
 // (finishing moves stay code-driven, because two bodies have to meet in them).
 import { makeCloth, type Cloth } from "../SiegeWar/cloth";
 import * as THREE from "three";
-import { learnGrip, holdSword, learnLeft, LeftGrip, normSword, slim } from "../SiegeWar/rig";
+import { learnGrip, holdSword, learnLeft, LeftGrip, EdgeRoll, normSword, slim } from "../SiegeWar/rig";
 import { makeArm } from "../SiegeWar/arms";
 import { CHAMPS } from "../SiegeWar/kits";
 import type { Rig } from "./rig";
@@ -17,7 +17,7 @@ const RIG_SCALE = 1.14, BLADE = 1.02;
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
 
 const grips = new WeakMap<object, any>();
-export interface UniKit { clips: THREE.AnimationClip[]; grip: any; left: any; blade: THREE.Object3D; twin: THREE.Object3D; mirrorSafe?: boolean }
+export interface UniKit { clips: THREE.AnimationClip[]; grip: any; left: any; blade: THREE.Object3D; twin: THREE.Object3D; /** the untouched model the clips belong to */ src?: THREE.Object3D; mirrorSafe?: boolean }
 /** the sword a Rebel was given in the Forge */
 export const forgeSword = (id: string) => `${M}${id}_drawn.glb`;
 const forged = new WeakMap<object, THREE.Mesh>();
@@ -31,7 +31,7 @@ export function uniKit(gltf: any, faction: string, clone: (o: any) => any, forge
   const model = clone(gltf.scene) as THREE.Object3D, twin = clone(gltf.scene) as THREE.Object3D;
   // one scale for all: the rigger makes every body 1.8 m. (Scaling by the head joint made the Bushi, whose helmet sits low, 5 % too tall)
   const k = RIG_SCALE; model.scale.multiplyScalar(k); twin.scale.multiplyScalar(k);
-  return { model, kit: { clips: gltf.animations, grip: g.g, left: g.left, blade: b, twin } };
+  return { model, kit: { clips: gltf.animations, grip: g.g, left: g.left, blade: b, twin, src: gltf.scene } };
 }
 
 export interface ClipRef { n: string; from: number; sp: number; loop?: boolean; sword?: boolean; fade?: number }
@@ -43,7 +43,7 @@ export class Mocap {
   private fingers: { b: THREE.Object3D; rest: THREE.Quaternion; grip: THREE.Quaternion; side: "L" | "R" }[] = [];
   /** a cape or other loose cloth, if this fighter wears one */
   cloth: Cloth | null = null;
-  private hands: any = null; private span = [0, 0]; private clipName = ""; private dt = 0;
+  private hands: any = null; private edge: any = null; private span = [0, 0]; private clipName = ""; private dt = 0;
   private tTip = new THREE.Object3D(); private reachCache: Record<string, number> = {};
   constructor(private rig: Rig, private kit: UniKit) {
     const twin = (this.twin = kit.twin); const byName: Record<string, THREE.Object3D> = {}; twin.traverse((o: any) => { if (o.isBone) byName[o.name] = o; });
@@ -52,7 +52,7 @@ export class Mocap {
     this.cloth = makeCloth(rig.model);
     this.grounded = rig.model.position.y; twin.position.set(0, this.grounded, 0);
     const tp = holdSword(twin, this.tTip, kit.grip); this.tTip.position.set(0, BLADE * 0.86, 0); void tp;
-    this.sword = kit.blade; const held = holdSword(rig.model, this.sword, kit.grip); this.sword.add(this.tipO, this.midO);
+    if (kit.src) { this.edge = new EdgeRoll(kit.src, kit.grip, kit.blade); this.sword = this.edge.o; } else this.sword = kit.blade; const held = holdSword(rig.model, this.sword, kit.grip); this.sword.add(this.tipO, this.midO);
     const { len = BLADE, base = 0.2 } = this.sword.userData as any, long = base > 0.5; this.tipO.position.y = len * 0.92; this.midO.position.y = Math.max(base, len * 0.4);
     // both hands closed round it, finger by finger (the same as in The Siege)
     this.span = long ? [-0.34, -0.2] : [-0.142, -0.092]; if (kit.left) this.hands = new LeftGrip(rig.model, kit.left, this.sword, held, this.span[0], this.span[1]);
@@ -80,7 +80,7 @@ export class Mocap {
     if (old && !same && this.w > 0.05) a.crossFadeFrom(old, c.fade ?? 0.09, false); else if (old && !same) old.stop();
     this.clipName = c.n; this.cur = a; this.want = 1; this.showSword = c.sword !== false;
   }
-  step(dt: number) { this.hands?.undo(); this.dt = dt; this.mixer.update(dt); const d = dt / 0.11; this.w = this.want > this.w ? Math.min(this.want, this.w + d) : Math.max(this.want, this.w - d); const sv = this.w > 0.4 && this.showSword; if (sv !== this.sword.visible) { this.sword.visible = sv; this.onSword?.(sv); } }
+  step(dt: number) { this.hands?.undo(); this.dt = dt; this.mixer.update(dt); this.edge?.step(this.w > 0.5 ? this.cur?.getClip() : null, this.cur?.time || 0, dt); const d = dt / 0.11; this.w = this.want > this.w ? Math.min(this.want, this.w + d) : Math.max(this.want, this.w - d); const sv = this.w > 0.4 && this.showSword; if (sv !== this.sword.visible) { this.sword.visible = sv; this.onSword?.(sv); } }
   onSword: ((out: boolean) => void) | null = null;
   /** copy the recorded joints over the pose the engine just made */
   layer() {
