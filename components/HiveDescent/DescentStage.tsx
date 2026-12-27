@@ -4,13 +4,16 @@
 import React, { Suspense, useEffect, useMemo, useRef } from "react";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html, useTexture } from "@react-three/drei";
-import { AdditiveBlending, BackSide, HalfFloatType, Color, CylinderGeometry, DoubleSide, Fog, RepeatWrapping, SRGBColorSpace, type Group, type Mesh, type PerspectiveCamera, type Texture } from "three";
+import { AdditiveBlending, BackSide, HalfFloatType, Color, CylinderGeometry, DoubleSide, Fog, RepeatWrapping, ShaderMaterial, SRGBColorSpace, type Group, type Mesh, type PerspectiveCamera, type Texture } from "three";
 import ArenaCharacter, { type ArenaAnim } from "../arena/ArenaCharacter";
 import QueenBoss from "./QueenBoss";
 import UniverseCharacter, { hasChampion, StandIn } from "../arena/UniverseCharacter";
 import { Bloom, EffectComposer, ToneMapping, Vignette } from "@react-three/postprocessing";
-import { ToneMappingMode } from "postprocessing";
+import { ShaderPass, ToneMappingMode } from "postprocessing";
 import type { Biome } from "./biomes";
+
+// one bad pixel would be blown up into a flash of the whole screen by the glow: whatever is not a plain colour becomes black
+const makeSafe = () => new ShaderPass(new ShaderMaterial({ depthTest: false, depthWrite: false, toneMapped: false, uniforms: { inputBuffer: { value: null } }, vertexShader: "varying vec2 u;void main(){u=position.xy*.5+.5;gl_Position=vec4(position.xy,1.,1.);}", fragmentShader: "varying vec2 u;uniform sampler2D inputBuffer;void main(){vec4 c=texture2D(inputBuffer,u);bvec3 ok=greaterThanEqual(c.rgb,vec3(0.));gl_FragColor=vec4(ok.r?min(c.r,7.):0.,ok.g?min(c.g,7.):0.,ok.b?min(c.b,7.):0.,c.a>=0.?min(c.a,1.):1.);}" }), "inputBuffer");
 
 export type StageActor = { id: number; factionId: string; anim: ArenaAnim; animKey: number; dead: boolean; scale: number; flashKey: number; pos: [number, number, number]; dissolveAt?: number | null; boss?: boolean; queen?: boolean; stage?: number; look?: number };
 export type StageFx = { id: number; kind: "sparks" | "slash" | "glyph" | "dome" | "poison" | "dust" | "dissolve"; x: number; z: number; color: string; t0: number; life: number };
@@ -223,6 +226,7 @@ function TargetRing({ pos, color }: { pos: [number, number, number]; color: stri
 
 export default function DescentStage({ biome, own = null, player, enemies, targetId, impact, onPickTarget, shake, speedRef, fx, renderEnemyLabel, renderEnemyFloats }: Props) {
   const pImp = { attack: impact["player:attack"], magic: impact["player:magic"], trick: impact["player:trick"] }, eImp = { attack: impact["enemy:attack"], magic: impact["enemy:magic"], trick: impact["enemy:trick"] };
+  const safe = useMemo(makeSafe, []);
   const shakeRef = useRef(0); useEffect(() => { if (shake > 0) shakeRef.current = Math.max(shakeRef.current, shake); }, [shake]);
   const focus = useRef<[number, number, number] | null>(null);
   const target = enemies.find((e) => e.id === targetId) || null; focus.current = target ? target.pos : null;
@@ -266,6 +270,7 @@ export default function DescentStage({ biome, own = null, player, enemies, targe
         </Suspense>
         {fx.map((f) => <FxNode key={f.id} fx={f} />)}
         <EffectComposer multisampling={4} frameBufferType={HalfFloatType}>
+          <primitive object={safe} />
           <Bloom mipmapBlur intensity={0.7} luminanceThreshold={1.35} luminanceSmoothing={0.25} radius={0.7} />
           <Vignette offset={0.3} darkness={0.6} />
           <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
