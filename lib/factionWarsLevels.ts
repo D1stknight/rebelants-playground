@@ -18,13 +18,13 @@ export interface Level {
   prize: number;
 }
 export const LEVELS: Level[] = [
-  { id: "recruit", name: "Recruit", tag: "Easy", color: "#34d399", signal: "exact", habit: 0.8, reads: 0, saves: 0, hidden: 0, might: 1.9, prize: 0.6,
+  { id: "recruit", name: "Recruit", tag: "Easy", color: "#34d399", signal: "exact", habit: 0.8, reads: 0, saves: 0, hidden: 0, might: 1.92, prize: 0.6,
     about: "The enemy shows its next move. Learn what beats what." },
   { id: "veteran", name: "Veteran", tag: "Normal", color: "#60a5fa", signal: "likely", habit: 0.65, reads: 0.15, saves: 0.4, hidden: 0, might: 2.25, prize: 1,
     about: "Its signal is right 3 times out of 4." },
   { id: "warlord", name: "Warlord", tag: "Hard", color: "#fbbf24", signal: "two", habit: 0.45, reads: 0.45, saves: 0.8, hidden: 1, might: 2.85, prize: 2,
     about: "Shows two possible moves, learns what you repeat, hides 1 fighter." },
-  { id: "legend", name: "Legend", tag: "Super hard", color: "#f87171", signal: "none", habit: 0.3, reads: 0.6, saves: 1, hidden: 2, might: 2.7, prize: 3.5,
+  { id: "legend", name: "Legend", tag: "Super hard", color: "#f87171", signal: "none", habit: 0.3, reads: 0.6, saves: 1, hidden: 2, might: 2.72, prize: 3.5,
     about: "Shows nothing, reads you, hides 2 fighters." },
 ];
 export const levelOf = (id: unknown): Level => LEVELS.find(l => l.id === id) || LEVELS[1];
@@ -53,9 +53,14 @@ export const HABITS: Record<FactionId, { opens: MoveType; usual: MoveType; ahead
 };
 /** evens the factions out, with Ronin a clear step above the rest: [as the player's, as the computer's] */
 export const STRENGTH: Record<FactionId, [number, number]> = {
-  samurai: [0.97, 0.97], ronin: [1.05, 1.32], warrior: [0.95, 0.71], ashigaru: [0.95, 1.33], shogun: [0.98, 0.97], buke: [1.27, 1.21],
-  kenshi: [0.93, 0.83], wokou: [1.06, 1.23], sohei: [0.74, 1.02], yamabushi: [1.07, 0.8], bushi: [1.12, 0.87],
+  samurai: [0.96, 0.99], ronin: [1.28, 1.28], warrior: [0.93, 0.71], ashigaru: [0.92, 1.35], shogun: [0.98, 0.97], buke: [1.26, 1.22],
+  kenshi: [0.93, 0.81], wokou: [1.02, 1.25], sohei: [0.72, 1.02], yamabushi: [1.05, 0.78], bushi: [1.08, 0.86],
 };
+
+/** The Ronin is the strongest fighter in every game. His price: he has no master, so nobody can heal him */
+export const canHeal = (f: FactionId) => f !== "ronin";
+export const RONIN_CATCH = "Strongest of all. No master: he cannot be healed.";
+const hitCap = (f: FactionId) => f === "ronin" ? 55 : HIT_CAP;
 
 /** the computer's five, and which of them stay hidden until their fight */
 export function draftEnemy(level: Level, random: () => number = Math.random): { defenders: FactionId[]; hidden: number[] } {
@@ -131,8 +136,8 @@ export function playRound(i: RoundInput, random: () => number = Math.random): { 
   // a full block works once in a fight; after that it is an ordinary guard
   const full = m.id === "endure" || m.id === "rally", block = full ? (i.used ? 0.4 : 1) : calcBlock(m) * (m.id === "precision_slash" ? 0.3 : 1);
   const raw = calcDamage({ ...e, power: Math.max(1, e.power - i.enemyUsed) }, i.defender, i.faction, 0, 0, 0, 0.75, false, random) * level.might * STRENGTH[i.defender][1] * theirs;
-  const enemyDmg = Math.max(0, Math.min(HIT_CAP, raw) - (m.id === "war_stomp" ? 3 : 0)) * (1 - block);
-  return { playerDmg: Math.round(Math.min(HIT_CAP, playerDmg)), enemyDmg: Math.round(enemyDmg), self: m.id === "blood_price" ? -20 : m.id === "iron_meditation" ? Math.max(0, 15 - 5 * i.used) : 0, read };
+  const enemyDmg = Math.max(0, Math.min(hitCap(i.defender), raw) - (m.id === "war_stomp" ? 3 : 0)) * (1 - block);
+  return { playerDmg: Math.round(Math.min(hitCap(i.faction), playerDmg)), enemyDmg: Math.round(enemyDmg), self: m.id === "blood_price" ? -20 : m.id === "iron_meditation" ? Math.max(0, 15 - 5 * i.used) : 0, read };
 }
 
 /** after a lost fight: the one or two things that decided it, in plain words */
