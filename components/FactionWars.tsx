@@ -15,6 +15,8 @@ import { FACTIONS, FACTION_IDS, TEAM_SIZE, TERRITORY_COUNT, MAX_HP, calcDamage, 
 import { useSoloCampaign, type SoloView } from "../lib/raap-solo-campaign";
 import { RONIN_CATCH, canHeal, matchup, chooseEnemyMove, isLevel, levelOf, levelPrize, playRound, signalFor, versus, whyLost, type Hint, type LevelId, type MoveType } from "../lib/factionWarsLevels";
 import MyRebels from "./arena/MyRebels";
+import { BATTLE_CSS } from "./fwLook";
+import { useOwnRebels } from "./useOwnRebels";
 import FactionWarsDraft, { EnemySignal, HowToPlay, LevelStyles, TYPE_LOOK, clearDraft, type Draft, type OwnRebels } from "./FactionWarsDraft";
 
 function useFWAudio() {
@@ -93,31 +95,6 @@ function useFWAudio() {
 }
 
 
-const BATTLE_CSS = `
-.fwb{--stage:max(250px,calc(100vh - 318px));color:#fff}@supports(height:100dvh){.fwb{--stage:max(250px,calc(100dvh - 318px))}}
-.fwb-top{display:flex;align-items:center;gap:8px 16px;padding:0 2px 8px;font-size:14px;min-height:46px}.fwb-top>b{font-size:17px}
-.fwb-chips{display:flex;gap:6px;flex:1;justify-content:center}.fwb-chip{position:relative;width:38px;height:38px;border-radius:9px;background:#efe9dc;border:2px solid transparent;opacity:.5;overflow:hidden;display:grid;place-items:center}
-.fwb-chip img{width:100%;height:100%;object-fit:contain;padding:2px;display:block}.fwb-chip q{quotes:none;color:#5b5348;font-weight:900;font-size:20px}.fwb-chip.now{opacity:1;border-color:#fbbf24;box-shadow:0 0 14px rgba(251,191,36,.6)}
-.fwb-chip.won,.fwb-chip.lost{opacity:1}.fwb-chip u{position:absolute;inset:0;display:grid;place-items:center;text-decoration:none;font-weight:900;font-size:22px;color:#fff;background:rgba(5,120,80,.78)}.fwb-chip.lost u{background:rgba(160,25,25,.78)}
-.fwb-score{white-space:nowrap;color:rgba(255,255,255,.75)}.fwb-score b{color:#fff}.fwb-top button{border:1px solid rgba(255,255,255,.28);background:rgba(0,0,0,.4);color:#fff;font:inherit;font-weight:700;border-radius:18px;padding:7px 14px;cursor:pointer;white-space:nowrap}
-.fwb-stage{position:relative;scroll-margin-top:8px}.fwb-stage>div:last-child{margin-bottom:8px!important}
-.fwb-loot,.fwb-read{position:absolute;top:22%;left:0;right:0;text-align:center;z-index:98;pointer-events:none}.fwb-loot{font-size:28px;font-weight:900;color:#fbbf24;text-shadow:0 0 24px rgba(251,191,36,.9)}
-.fwb-read{top:auto;bottom:11%}.fwb-read span{display:inline-block;padding:8px 18px;border-radius:22px;background:rgba(0,0,0,.8);border:2px solid var(--r);font-weight:800;font-size:18px}.fwb-read b{color:var(--r)}
-.fwb .fw-move-grid{display:grid;grid-template-columns:repeat(var(--n),minmax(0,1fr));gap:7px}
-.fwb-move{position:relative;display:flex;flex-direction:column;gap:6px;justify-content:space-between;text-align:left;padding:9px 11px;border-radius:11px;border:2px solid rgba(255,255,255,.14);background:rgba(8,9,16,.82);color:#fff;font:inherit;cursor:pointer;min-width:0;transition:border-color .15s,background .15s}
-.fwb-move:hover:not(:disabled){border-color:var(--t);background:color-mix(in srgb,var(--t) 13%,rgba(8,9,16,.9))}.fwb-move:disabled{opacity:.42;cursor:default}.fwb-move.sel{border-color:var(--t)}.fwb-move.armed{border-color:#fbbf24;box-shadow:0 0 18px rgba(251,191,36,.5)}
-.fwb-move strong{font-size:15px;line-height:1.15;display:flex;gap:6px;align-items:center}.fwb-move strong i{font-style:normal;font-size:17px}.fwb-move>span{display:flex;align-items:center;gap:8px;font-size:13px}.fwb-move em{font-style:normal;font-weight:800;color:var(--t)}
-.fwb-move u{text-decoration:none;font-weight:900;white-space:nowrap}.fwb-move u.up{color:#34d399}.fwb-move u.down{color:#f87171}.fwb-move>span b{margin-left:auto;font-size:17px;font-weight:900}.fwb-move>span b small{font-size:11px;opacity:.6}.fwb-move>small{font-size:11.5px;color:#fbd27a}
-.fwb-move>div{position:absolute;inset:0;display:grid;place-items:center;border-radius:9px;background:rgba(0,0,0,.7);color:#fbbf24;font-weight:900;font-size:16px}
-.fwb-foot{display:flex;align-items:center;gap:8px 12px;margin-top:8px;min-height:40px}.fwb-foot p{margin:0;flex:1;min-width:0;font-size:14px;line-height:1.35;color:rgba(255,255,255,.8)}.fwb-foot>span{font-size:13px;font-weight:800;color:#7ff0bd;background:rgba(52,211,153,.13);border-radius:14px;padding:4px 10px;white-space:nowrap}
-.fwb-heal{order:-1;border:1px solid rgba(52,211,153,.55);background:rgba(52,211,153,.14);color:#7ff0bd;font:inherit;font-weight:800;font-size:15px;border-radius:20px;padding:9px 16px;cursor:pointer;white-space:nowrap}.fwb-heal small{font-weight:500;font-size:12.5px;opacity:.85}.fwb-heal:disabled{opacity:.45;cursor:default}
-.fwb-log{margin-top:6px;font-size:13px;color:rgba(255,255,255,.82);line-height:1.5}.fwb-log span{color:#fbd27a}
-.fwb-result{display:flex;align-items:center;justify-content:space-between;gap:16px 28px;flex-wrap:wrap;padding:16px 20px;border-radius:14px;background:rgba(40,8,10,.82);border:2px solid #f87171}.fwb-result.won{background:rgba(4,36,26,.82);border-color:#34d399}.fwb-result>div{flex:1 1 320px}
-.fwb-result h2{margin:0;font-size:24px;color:#ff9a90}.fwb-result.won h2{color:#5eeab0}.fwb-result p{margin:3px 0 0;font-size:14px;color:rgba(255,255,255,.75)}.fwb-why{margin-top:10px;font-size:15px;line-height:1.45}.fwb-why b{display:block}
-@media(max-width:1000px){.fwb{--stage:max(250px,calc(100vh - 400px))}@supports(height:100dvh){.fwb{--stage:max(250px,calc(100dvh - 400px))}}.fwb .fw-move-grid{grid-template-columns:repeat(3,minmax(0,1fr))}}
-@media(max-width:760px){.fwb{--stage:max(230px,calc(100vh - 520px))}@supports(height:100dvh){.fwb{--stage:max(230px,calc(100dvh - 520px))}}
-.fwb-top{gap:6px 10px;flex-wrap:wrap;justify-content:space-between}.fwb-chips{order:5;flex-basis:100%}.fwb-chip{width:32px;height:32px}.fwb .fw-move-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.fwb-move{padding:8px;gap:4px}.fwb-move strong{font-size:12.5px;gap:4px}.fwb-move strong i{font-size:14px}.fwb-move>span{font-size:11.5px;gap:5px;flex-wrap:wrap}.fwb-move>small{font-size:10.5px}.fwb-foot{flex-wrap:wrap}.fwb-foot p{flex-basis:100%;font-size:13px}.fwb-read{bottom:8%}.fwb-read span{font-size:14px;padding:6px 12px}}
-`;
 
 type SamuraiAnimState = "idle" | "attack" | "magic" | "trick" | "defend" | "hit" | "win" | "lose";
 
@@ -693,18 +670,7 @@ const showStage = useCallback(() => {
   const [playing, setPlaying] = useState<LevelId | null>(null);   // the level of the campaign being fought (null: classic rules)
   // Rebels the player forged in Universe (one per faction). Kept by number; the gate is asked again each visit, so on the live
   // site a Rebel that left the wallet cannot be brought.
-  const [own, setOwn] = useState<OwnRebels>({}), [pickOwn, setPickOwn] = useState(false);
-  const keepOwn = (o: OwnRebels) => { setOwn(o); try { localStorage.setItem("ra:fw:own", JSON.stringify(Object.values(o).map(x => x!.token))); } catch {} };
-  const [arrived, setArrived] = useState<{ f: FactionId; n: number } | null>(null);
-  const ownRef = useRef(own); ownRef.current = own;
-  const bringOwn = useCallback(async (token: string): Promise<string> => {
-    const j = await fetch(`/api/siege/rebel?token=${token}`, { cache: "no-store" }).then(r => r.json()).catch(() => null);
-    if (!j?.ok || !FACTIONS[j.faction as FactionId] || !j.light) return j?.error || "That Rebel could not be loaded. Try again.";
-    const o = { token: String(token), faction: j.faction as FactionId, body: String(j.light), sword: String(j.weapon || "eclipse_edge"), thumb: j.thumb || null };
-    const all = { ...ownRef.current, [o.faction]: o }; ownRef.current = all; keepOwn(all); try { preloadOwn(o); } catch {} return "";
-  }, []);
-  useEffect(() => { let l: string[] = []; try { l = JSON.parse(localStorage.getItem("ra:fw:own") || "[]"); } catch {} void (async () => { for (const t of (Array.isArray(l) ? l : []).slice(0, 11)) if (/^[0-9]{1,5}$/.test(String(t))) await bringOwn(String(t)); })(); }, [bringOwn]);
-  const chooseOwn = useCallback(async (token: string) => { const e = await bringOwn(token); if (!e) { const f = Object.values(ownRef.current).find(o => o!.token === String(token))?.faction; if (f) setArrived(a => ({ f, n: (a?.n || 0) + 1 })); } return e; }, [bringOwn]);
+  const { own, keepOwn, arrived, chooseOwn } = useOwnRebels(), [pickOwn, setPickOwn] = useState(false);
   const closeOwn = useCallback(() => setPickOwn(false), []);
   const [hiddenSpots, setHiddenSpots] = useState<number[]>([]);
   const [plan, setPlan] = useState<{ move: Move; hint: Hint } | null>(null); // the enemy has already chosen

@@ -58,6 +58,10 @@ export type FactionWarsArenaProps = {
   arena?: string;
   /** Let the player pick the finishing move when they win (solo). Otherwise it's picked automatically. */
   finisherChoice?: boolean;
+  /** PvP: tells the game which finisher was picked here (also when the time ran out) */
+  onFinisher?: (id: string) => void;
+  /** PvP: somebody else chooses. The winner's pick arrives in finisherId; until then this screen waits */
+  finisherRemote?: boolean; finisherId?: string | null;
   /** fighting-game bars over the picture (names, health); `center` goes between them */
   hud?: { center: string };
   /** optional game sound hooks (useFWAudio().sfx) for the finishing moves */
@@ -293,7 +297,7 @@ type Float = { id: number; side: Side; text: string; color: string; big: boolean
 const CHOOSE_MS = 8000;   // time to choose a finisher before one is chosen for you
 type Choice = { side: Side; options: Finisher[]; until: number };
 
-export default function FactionWarsArena({ player, enemy, battleAnim, registerGlobals = true, height = "clamp(250px, 44vw, 380px)", preload, title, finisherChoice = false, sfx, arenaSeed = "", arenaShared = false, arena, hud }: FactionWarsArenaProps) {
+export default function FactionWarsArena({ player, enemy, battleAnim, registerGlobals = true, height = "clamp(250px, 44vw, 380px)", preload, title, finisherChoice = false, onFinisher, finisherRemote = false, finisherId = null, sfx, arenaSeed = "", arenaShared = false, arena, hud }: FactionWarsArenaProps) {
   const p = useAnimChannel(player.anim);
   const e = useAnimChannel(enemy.anim);
   const dir = useRef<Director>(newDirector());
@@ -319,6 +323,8 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
   const lastImpact = useRef<Record<Side, number>>({ player: 0, enemy: 0 });
   const colors = useRef({ player: player.color, enemy: enemy.color }); colors.current = { player: player.color, enemy: enemy.color };
   const choiceRef = useRef(finisherChoice); choiceRef.current = finisherChoice;
+  const remote = useRef({ on: false, id: null as string | null, tell: onFinisher }); remote.current = { on: finisherRemote, id: finisherId, tell: onFinisher };
+  const [awaiting, setAwaiting] = useState(false);
   useEffect(() => () => { timers.current.forEach(clearTimeout); finState.current.waiters.splice(0).forEach((r) => r()); }, []);
   useEffect(() => { fightAudio.preload(); }, []);
 
@@ -339,7 +345,7 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
 
   // a new match-up drops the previous knock-out's choice and lets anyone waiting on its finisher move on
   useEffect(() => {
-    setChoice(null); const fs = finState.current;
+    setChoice(null); setAwaiting(false); const fs = finState.current;
     if (fs.active && !stage.fin) { fs.active = false; fs.running = false; fs.waiters.splice(0).forEach((r) => r()); }
   }, [player.id, enemy.id, stage]);
 
@@ -366,6 +372,7 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
     const Wf = stage.f[winner]; if (!stage.koSide || !Wf || !finishersFor(Wf.faction).includes(f)) return;   // stale choice from an earlier match-up
     if (finState.current.picked) return;   // one finisher per knock-out (the auto-pick timer must not start a second one)
     finState.current.running = true; finState.current.picked = true;
+    if (winner === "player" && choiceRef.current) remote.current.tell?.(f.id);
     stage.runFinisher(winner, f).then(finishDone);
   }, [stage, finishDone]);
 
@@ -383,6 +390,13 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
       const same = () => stage.f[winner] === W && stage.koSide === loser;
       later(1100, () => { if (same()) setChoice({ side: winner, options, until: performance.now() + CHOOSE_MS }); });
       later(1100 + CHOOSE_MS, () => { if (same() && finState.current.active && !finState.current.running && !stage.fin) runFinisher(winner, autoFinisher(W.faction)); });
+    } else if (remote.current.on) {
+      const same = () => stage.f[winner] === W && stage.koSide === loser, until = performance.now() + 1100 + CHOOSE_MS + 4000;
+      later(1100, () => { if (same() && !remote.current.id) setAwaiting(true); });
+      const look = () => { if (!same() || finState.current.running) return setAwaiting(false);
+        const f = options.find((o) => o.id === remote.current.id);
+        if (f || performance.now() > until) { setAwaiting(false); runFinisher(winner, f || autoFinisher(W.faction)); } else later(200, look); };
+      later(1300, look);
     } else {
       later(1900, () => { if (stage.f[winner] === W && stage.koSide === loser) runFinisher(winner, autoFinisher(W.faction)); });
     }
@@ -540,6 +554,7 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
           <span style={{ fontWeight: 900, fontStyle: "italic", fontSize: "clamp(26px, 6.5vw, 58px)", letterSpacing: "0.04em", color: "#ffe1d0", WebkitTextStroke: "2px #5a0000", textShadow: `0 0 24px ${callout.color}, 0 4px 0 #2a0000` }}>{callout.text}</span>
         </div>
       )}
+      {awaiting && <div style={{ position: "absolute", left: 0, right: 0, bottom: "14%", textAlign: "center", pointerEvents: "none", zIndex: 4 }}><span style={{ display: "inline-block", padding: "8px 18px", borderRadius: 22, background: "rgba(0,0,0,.8)", color: "#fff", fontSize: 16, fontWeight: 800 }}>The winner is choosing the finisher…</span></div>}
       {/* on the screen itself, not in the picture: a low window or a scrolled page must never hide it */}
       {choice && createPortal(
         <div className="fwa-pick" role="dialog" aria-label="Choose your finisher" style={{ ["--c" as any]: player.color }}>

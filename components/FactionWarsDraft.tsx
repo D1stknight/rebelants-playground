@@ -1,6 +1,7 @@
 // components/FactionWarsDraft.tsx
 // Before a Faction Wars campaign against the computer: choose the level, watch the enemy pick its five, then answer
 // each of them with a fighter of your own. Rules and numbers: lib/factionWarsLevels.ts.
+import { createPortal } from "react-dom";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { FACTIONS, FACTION_IDS, TERRITORY_COUNT, type FactionId } from "../lib/factionWarsSoloRules";
 import { BEATS, HABITS, LEVELS, RONIN_CATCH, TYPES, draftEnemy, levelOf, levelPrize, matchup, type Hint, type Level, type LevelId, type MoveType } from "../lib/factionWarsLevels";
@@ -197,7 +198,6 @@ export function EnemySignal({ hint, defender, level }: { hint: Hint | null; defe
 
 /** the rules, as they are played on a level */
 export function HowToPlay({ level, prizes, heals, onClose }: { level: Level | null; prizes: { common: number; rare: number; ultra: number }; heals: { max: number; amount: number; cost: number }; onClose: () => void }) {
-  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
   const p = (c: "common" | "rare" | "ultra") => level ? levelPrize(prizes[c], level, c) : prizes[c];
   const rows: [string, React.ReactNode][] = level ? [
     ["The goal", <>Five territories, one fight for each. Win 1 or 2 for the Common crate ({p("common")} REBEL), 3 or 4 for Rare ({p("rare")}), all five for Ultra ({p("ultra")}).</>],
@@ -213,13 +213,18 @@ export function HowToPlay({ level, prizes, heals, onClose }: { level: Level | nu
     ["Moves", <>Pick a move each round. More power is more damage, and every repeat makes a move weaker.</>],
     ["Shared campaign", <>A campaign shared with your connected Rebel is played on the classic rules, without levels.</>],
   ];
-  return (
+  return <RulesWindow rows={rows} onClose={onClose} />;
+}
+/** the window both How to play lists use (campaign and PvP) */
+export function RulesWindow({ rows, onClose }: { rows: [string, React.ReactNode][]; onClose: () => void }) {
+  useEffect(() => { const k = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); }; window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k); }, [onClose]);
+  return createPortal(
     <div className="fwl" role="dialog" aria-modal="true" aria-label="How to play" onClick={onClose} style={{ position: "fixed", inset: 0, zIndex: 3000, background: "rgba(0,0,0,.8)", display: "flex", alignItems: "center", justifyContent: "center", padding: 14 }}>
       <LevelStyles />
       <div onClick={e => e.stopPropagation()} style={{ background: "#0d101b", border: "1px solid rgba(255,255,255,.16)", borderRadius: 16, padding: "18px 20px", width: "100%", maxWidth: 680, maxHeight: "88vh", overflowY: "auto", color: "#fff" }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 6 }}><b style={{ fontSize: 22 }}>How to play</b><button type="button" className="fwl-link" onClick={onClose}>Close</button></div>
         {rows.map(([t, d]) => <div key={t} style={{ padding: "10px 0", borderTop: "1px solid rgba(255,255,255,.09)" }}><div style={{ fontWeight: 800, color: "#fbbf24", fontSize: 15, marginBottom: 3 }}>{t}</div><div style={{ fontSize: 15, lineHeight: 1.5, opacity: 0.92 }}>{d}</div></div>)}
       </div>
-    </div>
-  );
+    </div>,
+    document.body);
 }
