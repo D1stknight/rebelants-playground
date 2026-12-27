@@ -54,13 +54,13 @@ function Battle({ slots, faction, enemy, stepMs = 1150, onUnitResolved, onComple
       else if (e.k === "done") cb.current.onComplete?.();
       else if (e.k === "hud") setHud((h) => ({ ...h, allyAlive: e.ally, enemyAlive: e.enemy, carriersHome: e.home, ...(e.current != null ? { current: e.current } : {}), ...(e.phase ? { phase: e.phase } : {}), ...(e.wave ? { wave: e.wave } : {}), ...(e.done ? { done: true } : {}) }));
     };
-    const size = () => B?.size(wrap.clientWidth || 900, H); window.addEventListener("resize", size);
+    const size = () => B?.size(canvas.clientWidth || 900, canvas.clientHeight || H); const watch = typeof ResizeObserver === "function" ? new ResizeObserver(size) : null; watch?.observe(canvas); window.addEventListener("resize", size); // the picture always has the shape of its box
     import("./battle").then((m: any) => m.createBattle(canvas, { slots, faction, enemy, captains, on })).then((b: any) => {
       if (dead) { b.dispose(); return; }
       clearTimeout(timer); started = true; B = b; battle.current = b; size(); setReady(true); let last = performance.now();
       const loop = (now: number) => { if (dead) return; raf = requestAnimationFrame(loop); const ms = Math.min(50, now - last); last = now; b.update(ms); b.draw(); }; raf = requestAnimationFrame(loop);
     }).catch((err: any) => { console.warn("raid 3d", err); fail(); });
-    return () => { dead = true; clearTimeout(timer); cancelAnimationFrame(raf); window.removeEventListener("resize", size); B?.dispose(); snd.close(); };
+    return () => { dead = true; clearTimeout(timer); cancelAnimationFrame(raf); window.removeEventListener("resize", size); watch?.disconnect(); B?.dispose(); snd.close(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
