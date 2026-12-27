@@ -6,6 +6,12 @@ import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js'
 export const loader=new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
 export const bone=(root,n)=>root.getObjectByName('mixamorig_'+n);
+// A few recorded moves hold one or two broken frames: a limb leaps away and is back a thirtieth of a second later (the forearm in
+// sword_sheathe by 140 degrees, a hand in backflip, a shin in front_flip). Those frames are bridged, for the whole limb.
+const mended=new WeakSet(), LIMB=/(Left|Right)(Shoulder|Arm|ForeArm|ForeArmCuff|Hand|UpLeg|Leg|Foot|ToeBase)\.quaternion$/;
+export function mend(clips){ const A=new THREE.Quaternion(),B=A.clone(),C=A.clone(); for(const cl of clips){ if(mended.has(cl))continue; mended.add(cl); const q=(o,t,i)=>o.fromArray(t.values,i*4).normalize(), bad=[];
+  for(const t of cl.tracks){ const m=LIMB.exec(t.name); if(!m||t.values.length!==t.times.length*4)continue; const n=t.times.length; for(let i=0;i<n-2;i++)for(let l=1;l<=2&&i+l+1<n;l++){ if(t.times[i+l+1]-t.times[i]>.14)break; q(A,t,i);q(B,t,i+l+1); let least=9; for(let k=1;k<=l;k++){q(C,t,i+k);least=Math.min(least,A.angleTo(C),B.angleTo(C))} if(least>.6&&least>2.5*A.angleTo(B)){bad.push([m[1],/Leg|Foot|Toe/.test(m[2]),t.times[i],t.times[i+l+1]]);break} } }
+  for(const [side,leg,a,b] of bad)for(const t of cl.tracks){ const m=LIMB.exec(t.name); if(!m||m[1]!==side||/Leg|Foot|Toe/.test(m[2])!==leg||t.values.length!==t.times.length*4)continue; const T=t.times; let i=0; while(i+1<T.length&&T[i+1]<=a+1e-4)i++; let j=i; while(j+1<T.length&&T[j]<b-1e-4)j++; q(A,t,i);q(B,t,j); for(let k=i+1;k<j;k++)C.slerpQuaternions(A,B,(T[k]-T[i])/(T[j]-T[i])).toArray(t.values,k*4) } } return clips }
 // how the rig holds a sword, learnt from its own mocap: the line from the right fist to the left fist
 export function learnGrip(root,clips){
   const mixer=new THREE.AnimationMixer(root), R=bone(root,'RightHand'), L=bone(root,'LeftHand');
@@ -31,6 +37,8 @@ export function normSword(gltf,length,mat){
   const guard=((gb+.5)/bins-.5)*s.x, sign=hiltLow?1:-1; const grip=guard-sign*.055*s.x/length*1.6;
   const mid=hiltLow?bins*.6|0:bins*.4|0, tipb=hiltLow?bins-2:1, hb=hiltLow?Math.max(0,gb-2):Math.min(bins-1,gb+2);
   const at=(a,b)=>a[b]/Math.max(1,cn[b]); const f=(mid-hb)/(tipb-hb); const oy=at(my,mid)-(at(my,hb)*(1-f)+at(my,tipb)*f), oz=at(mz,mid)-(at(mz,hb)*(1-f)+at(mz,tipb)*f); const e=new THREE.Vector3(0,oy,oz); if(e.length()<1e-5)e.set(0,1,0); e.normalize();
+  // the point of such a blade is always on its back, whatever the bend of a nearly straight one seems to say (the Soulrender's says the opposite)
+  { const at2=(lo,hi)=>{let n=0,q=0;for(let i=0;i<src.count;i++){const x=((p[i*3]-c.x)/s.x+.5),h=hiltLow?x:1-x;if(h>=lo&&h<=hi){n++;q+=(p[i*3+1]-c.y)*e.y+(p[i*3+2]-c.z)*e.z}}return n?q/n:null}, tp=at2(.992,1), bd=at2(.86,.93); if(tp!=null&&bd!=null&&tp-bd>.004*s.x)e.negate() }
   const X=new THREE.Vector3(sign,0,0), Z=V().crossVectors(e,X); const M=new THREE.Matrix4().makeBasis(e,X,Z).transpose();
   M.multiply(new THREE.Matrix4().makeTranslation(-grip,-(c.y+at(my,hb)),-(c.z+at(mz,hb)))); const k=length/s.x; M.premultiply(new THREE.Matrix4().makeScale(k,k,k));
   const nn=g.attributes.normal; if(nn){const q=new Float32Array(nn.count*3); for(let i=0;i<nn.count;i++){v.fromBufferAttribute(nn,i).transformDirection(mesh.matrixWorld).transformDirection(M).toArray(q,i*3)} g.setAttribute('normal',new THREE.BufferAttribute(q,3))}
@@ -100,7 +108,10 @@ function edgeTrack(scene,gr,clip){ let c=trk.get(scene); if(!c)trk.set(scene,c={
   for(let i=0;i<n;i++){ let x=Math.cos(EC)*.3,z=Math.sin(EC)*.3; if(show){ const d=V().crossVectors(Yb[i],V(0,0,1)); let ex=d.dot(X[i]),ez=d.dot(Z[i]); const q=i?Math.atan2(pz[i-1],px[i-1]):EC; if(Math.cos(Math.atan2(ez,ex)-q)<0){ex=-ex;ez=-ez} x=x*.3+ex*1.5; z=z*.3+ez*1.5; }
     const rx=rest.dot(X[i]),rz=rest.dot(Z[i]); if(!show&&ok(Math.atan2(rz,rx))){x+=rx*.8;z+=rz*.8}
     const j=Math.max(1,Math.min(n-1,i)), v=T[j].clone().sub(T[j-1]).divideScalar(dt), s=Math.hypot(v.dot(X[i]),v.dot(Z[i])); if(s>5&&!show){ const f=Math.atan2(v.dot(Z[i]),v.dot(X[i])); if(ok(f,EV)){const w=Math.min(9,((s-5)/6)**2*3); x+=Math.cos(f)*w; z+=Math.sin(f)*w} } px.push(x);pz.push(z) }
-  const out=new Float32Array(n); for(let i=0;i<n;i++){ let x=0,z=0; for(let k=-5;k<=5;k++){const j=i+k;if(j<0||j>=n)continue;const w=Math.exp(-k*k/3);x+=px[j]*w;z+=pz[j]*w} out[i]=EC+Math.max(-EV,Math.min(EV,wrapA(Math.atan2(z,x)-EC))) } c.m.set(clip.name,out); return out }
+  const out=new Float32Array(n); for(let i=0;i<n;i++){ let x=0,z=0; for(let k=-5;k<=5;k++){const j=i+k;if(j<0||j>=n)continue;const w=Math.exp(-k*k/3);x+=px[j]*w;z+=pz[j]*w} out[i]=EC+Math.max(-EV,Math.min(EV,wrapA(Math.atan2(z,x)-EC))) }
+  // a raised weapon turns slowly, and never the long way round
+  if(show){ const w=out.slice(); for(let i=1;i<n;i++)w[i]=w[i-1]+wrapA(w[i]-w[i-1]); for(let i=0;i<n;i++){let a=0,b=0;for(let k=-14;k<=14;k++){const j=Math.max(0,Math.min(n-1,i+k)),e=Math.exp(-k*k/70);a+=w[j]*e;b+=e} out[i]=a/b} const mx=.16; for(let i=1;i<n;i++)out[i]=out[i-1]+Math.max(-mx,Math.min(mx,out[i]-out[i-1])) } c.m.set(clip.name,out); return out }
 /** put the weapon in `o` where the weapon itself would go; call step after the mixer */
 export class EdgeRoll{ constructor(scene,gr,sw){ this.scene=scene;this.gr=gr; this.in=new THREE.Group(); this.in.add(sw); this.in.rotation.y=-EC; this.o=new THREE.Group(); this.o.add(this.in); this.o.userData={...sw.userData}; this.a=EC }
-  step(clip,t,dt){ let f=EC; if(clip){ const k=edgeTrack(this.scene,this.gr,clip),q=Math.max(0,Math.min(k.length-1.001,t*30)),i=q|0; f=k[i]+wrapA(k[i+1]-k[i])*(q-i) } this.a+=(f-this.a)*Math.min(1,dt*22); this.in.rotation.y=-this.a } }
+  /** the turn itself, for soldiers whose moves are baked */ static at(scene,gr,clip,t){ const k=edgeTrack(scene,gr,clip); return -k[Math.max(0,Math.min(k.length-1,Math.round(t*30)))] }
+  step(clip,t,dt,rate=clip&&/^sword_(?!sheathe|idle)/.test(clip.name)?22:9){ let f=EC; if(clip){ const k=edgeTrack(this.scene,this.gr,clip),q=Math.max(0,Math.min(k.length-1.001,t*30)),i=q|0; f=k[i]+wrapA(k[i+1]-k[i])*(q-i) } this.a+=wrapA(f-this.a)*Math.min(1,dt*rate); this.in.rotation.y=-this.a } }
