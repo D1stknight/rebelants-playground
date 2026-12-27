@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { FxSystem } from "./fx";
+import { Glow } from "./lights";
 import type { Fighter } from "./stage";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
@@ -57,7 +58,7 @@ export function chargeBlade(fx: FxSystem, F: Fighter, color = "#7cc8ff") {
   const m = new THREE.ShaderMaterial({ transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending, uniforms: { c: { value: new THREE.Color(color) }, k: { value: 0 }, t: { value: 0 }, h: { value: fx.hdr } },
     vertexShader: "varying vec2 u; void main(){ u=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }",
     fragmentShader: `uniform vec3 c; uniform float k,t,h; varying vec2 u; ${GLSL_NOISE} void main(){ float n=fb3(vec3(u.x*5.,u.y*9.-t*7.,t*3.)); float d=abs(u.x-.5)*2.+(n-.5)*.55; float e=smoothstep(0.,.12,u.y)*smoothstep(1.,.86,u.y); float a=pow(max(0.,1.-d),2.4)*e; float z=smoothstep(.05,.0,abs(n-.52))*max(0.,1.-abs(u.x-.5)*2.4)*e; gl_FragColor=vec4((c*a*.5+mix(c,vec3(1.),.6)*(pow(max(a,0.),4.)*h*.55+z*.8*h))*k,1.); }` });
-  const a = new THREE.Mesh(g, m), b = new THREE.Mesh(g2, m); a.frustumCulled = b.frustumCulled = false; a.renderOrder = b.renderOrder = 7; const ud = sword.userData as any; a.position.y = b.position.y = ud.base > 0.5 ? Math.max(ud.base, ud.len - 0.95) : 0; sword.add(a, b); const li = new THREE.PointLight(color, 0, 4.5, 1.6); li.position.y = 0.6; sword.add(li);
+  const a = new THREE.Mesh(g, m), b = new THREE.Mesh(g2, m); a.frustumCulled = b.frustumCulled = false; a.renderOrder = b.renderOrder = 7; const ud = sword.userData as any; a.position.y = b.position.y = ud.base > 0.5 ? Math.max(ud.base, ud.len - 0.95) : 0; sword.add(a, b); const li = new Glow(color, 0, 4.5, 1.6); li.position.y = 0.6; sword.add(li);
   let on = true, acc = 0;
   fx.add({ update: (dt) => { const u = m.uniforms; u.t.value += dt; u.k.value += ((on ? 1 : 0) - u.k.value) * Math.min(1, dt * 9); li.intensity = u.k.value * (2 + Math.random() * 2.2); acc += dt * 22;
     while (acc > 1) { acc--; const s = F.blade(); if (!s || !on) continue; const p = () => s[0].clone().lerp(s[1], rnd(-0.2, 1.05)); const q = p(), r = p().add(V(rnd(-0.16, 0.16), rnd(-0.16, 0.16), rnd(-0.1, 0.16))); bolt(fx, () => q, () => r, { color, width: 0.009, life: 0.07, forks: 1, rough: 0.22, depth: 3 }); }
@@ -150,7 +151,7 @@ function headGeo() {
   return { head: M(parts), jaw: M(jaw), glow: M(glow) };
 }
 let HEAD: ReturnType<typeof headGeo> | null = null;
-export interface Dragon { head: THREE.Vector3; light: THREE.PointLight; set: (k: number) => void }
+export interface Dragon { head: THREE.Vector3; light: Glow; set: (k: number) => void }
 /** a serpent dragon whose head runs along `path`; progress(t) = metres travelled. Its body follows exactly where the head went. */
 export function stormDragon(fx: FxSystem, path: THREE.Vector3[], progress: (t: number, len: number) => number, life: number, o: { color?: string; length?: number; radius?: number; head?: number; roar?: (t: number) => number; quiet?: boolean } = {}): Dragon {
   const color = o.color || "#6fc0ff", LEN = o.length ?? 11, R = o.radius ?? 0.36, HS = o.head ?? 1.25; HEAD ||= headGeo();
@@ -167,7 +168,7 @@ export function stormDragon(fx: FxSystem, path: THREE.Vector3[], progress: (t: n
   const fin = new THREE.Mesh(fg, fm); fin.frustumCulled = false; grp.add(fin);
   // head, jaw, burning eyes and throat
   const head = new THREE.Group(), jaw = new THREE.Mesh(HEAD.jaw, mh); const mg = new THREE.MeshBasicMaterial({ color: new THREE.Color("#dff3ff").multiplyScalar(1 + fx.hdr) }); head.add(new THREE.Mesh(HEAD.head, mh), jaw, new THREE.Mesh(HEAD.glow, mg)); jaw.position.set(0, -0.1, 0.06); head.traverse((x) => { x.frustumCulled = false; }); grp.add(head);
-  const light = new THREE.PointLight(color, 0, 11, 1.4); grp.add(light);
+  const light = new Glow(color, 0, 11, 1.4); grp.add(light);
   // four clawed legs
   const lg = (() => { const l: THREE.BufferGeometry[] = []; const cyl = (a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number) => { const h = a.distanceTo(b), q = new THREE.CylinderGeometry(r1, r0, h, 7); q.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(V(0, 1, 0), b.clone().sub(a).normalize())); q.translate((a.x + b.x) / 2, (a.y + b.y) / 2, (a.z + b.z) / 2); l.push(q.toNonIndexed()); };
     const A = V(0, 0, 0), B = V(0.34, -0.20, -0.20), C = V(0.42, -0.52, 0.06); cyl(A, B, 0.15, 0.09); cyl(B, C, 0.09, 0.055); for (const [x, z] of [[-0.12, 0.2], [0.02, 0.25], [0.15, 0.18], [0.04, -0.16]]) { const D = C.clone().add(V(x, -0.07, z)); cyl(C, D, 0.045, 0.03); cyl(D, D.clone().add(V(x * 0.25, -0.13, z * 0.35)), 0.032, 0.002); } return mergeGeometries(l, false)!; })();
