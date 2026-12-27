@@ -113,8 +113,10 @@ export function buildCastle(c: Ctx, trebX: number, opts: { low?: boolean; gate?:
 
   // curtain wall
   mk(new THREE.BoxGeometry(L, WT, WTH), stone, 0, WT / 2, WZ);
-  mk(new THREE.BoxGeometry(L, 1.8, WTH + 1.4), stone2, 0, 0.9, WZ - 0.7);                                   // battered plinth
-  mk(new THREE.BoxGeometry(L, 0.32, 0.3), stone2, 0, 3.4, FZ - 0.15); mk(new THREE.BoxGeometry(L, 0.32, 0.3), stone2, 0, WT - 1.1, FZ - 0.15);   // string courses
+  // with a gate that opens, nothing of the wall may stand in the archway
+  const run = (h: number, d: number, y: number, z: number) => { if (!opts.gate) { mk(new THREE.BoxGeometry(L, h, d), stone2, 0, y, z); return; } const w = L / 2 - 2.9; for (const s of [-1, 1]) mk(new THREE.BoxGeometry(w, h, d), stone2, s * (2.9 + w / 2), y, z); };
+  run(1.8, WTH + 1.4, 0.9, WZ - 0.7);                                   // battered plinth
+  run(0.32, 0.3, 3.4, FZ - 0.15); mk(new THREE.BoxGeometry(L, 0.32, 0.3), stone2, 0, WT - 1.1, FZ - 0.15);   // string courses
   const corb: [number, number, number][] = []; for (let x = -L / 2 + 1; x < L / 2; x += 1.9) if (!skip(x)) corb.push([x, WT - 0.35, FZ - 0.18]);
   inst(new THREE.BoxGeometry(0.42, 0.55, 0.5), stone2, corb);
   const ph = opts.low ? 0.72 : 1, mh = opts.low ? 0.62 : 1.25; mk(new THREE.BoxGeometry(L, ph, 0.8), stone, 0, WT + ph / 2, FZ + 0.12);                                     // parapet, overhanging the corbels
