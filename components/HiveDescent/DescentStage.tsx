@@ -7,7 +7,7 @@ import { Html, useTexture } from "@react-three/drei";
 import { AdditiveBlending, BackSide, HalfFloatType, Color, CylinderGeometry, DoubleSide, Fog, RepeatWrapping, SRGBColorSpace, type Group, type Mesh, type PerspectiveCamera, type Texture } from "three";
 import ArenaCharacter, { type ArenaAnim } from "../arena/ArenaCharacter";
 import QueenBoss from "./QueenBoss";
-import UniverseCharacter, { hasChampion } from "../arena/UniverseCharacter";
+import UniverseCharacter, { hasChampion, StandIn } from "../arena/UniverseCharacter";
 import { Bloom, EffectComposer, ToneMapping, Vignette } from "@react-three/postprocessing";
 import { ToneMappingMode } from "postprocessing";
 import type { Biome } from "./biomes";
@@ -17,6 +17,7 @@ export type StageFx = { id: number; kind: "sparks" | "slash" | "glyph" | "dome" 
 
 type Props = {
   biome: Biome;
+  own?: { body: string; sword: string } | null;
   player: StageActor;
   enemies: StageActor[];
   targetId: number | null;
@@ -170,8 +171,10 @@ function CameraRig({ shakeRef, focus }: { shakeRef: React.MutableRefObject<numbe
     const tl = f ? [CAM_LOOK[0] + f[0] * 0.45, CAM_LOOK[1], CAM_LOOK[2] + (f[2] - CAM_LOOK[2]) * 0.4] : CAM_LOOK;
     const c = cur.current; const a = Math.min(1, dt * 4);
     c.lx += (tl[0] - c.lx) * a; c.ly += (tl[1] - c.ly) * a; c.lz += (tl[2] - c.lz) * a;
-    camera.position.set(CAM_POS[0] + Math.sin(t * 0.3) * 0.05 + (Math.random() - 0.5) * s * 0.08, CAM_POS[1] + Math.sin(t * 0.45) * 0.03 + (Math.random() - 0.5) * s * 0.05, CAM_POS[2]);
-    camera.lookAt(c.lx, c.ly, c.lz);
+    // a tall phone screen: a little to the side, so your own fighter stays in the picture
+    const tall = Math.max(0, Math.min(1, (1 - size.width / Math.max(1, size.height)) / 0.5));
+    camera.position.set(CAM_POS[0] + tall * 0.55 + Math.sin(t * 0.3) * 0.05 + (Math.random() - 0.5) * s * 0.08, CAM_POS[1] + Math.sin(t * 0.45) * 0.03 + (Math.random() - 0.5) * s * 0.05, CAM_POS[2]);
+    camera.lookAt(c.lx + tall * 0.22, c.ly - tall * 0.35, c.lz);
   });
   return null;
 }
@@ -218,7 +221,7 @@ function TargetRing({ pos, color }: { pos: [number, number, number]; color: stri
   );
 }
 
-export default function DescentStage({ biome, player, enemies, targetId, impact, onPickTarget, shake, speedRef, fx, renderEnemyLabel, renderEnemyFloats }: Props) {
+export default function DescentStage({ biome, own = null, player, enemies, targetId, impact, onPickTarget, shake, speedRef, fx, renderEnemyLabel, renderEnemyFloats }: Props) {
   const pImp = { attack: impact["player:attack"], magic: impact["player:magic"], trick: impact["player:trick"] }, eImp = { attack: impact["enemy:attack"], magic: impact["enemy:magic"], trick: impact["enemy:trick"] };
   const shakeRef = useRef(0); useEffect(() => { if (shake > 0) shakeRef.current = Math.max(shakeRef.current, shake); }, [shake]);
   const focus = useRef<[number, number, number] | null>(null);
@@ -239,7 +242,7 @@ export default function DescentStage({ biome, player, enemies, targetId, impact,
         {target && !target.dead && <TargetRing pos={target.pos} color="#ffd166" />}
         <Suspense fallback={<Html center zIndexRange={[5, 0]} style={{ pointerEvents: "none" }}><div style={{ fontFamily: "'Noto Serif JP', serif", letterSpacing: "0.4em", fontSize: 12, color: biome.particleColor, whiteSpace: "nowrap", textShadow: "0 0 20px #000", animation: "hdPulse 1.2s ease-in-out infinite" }}>◆ THE HIVE STIRS ◆</div><style>{`@keyframes hdPulse{0%,100%{opacity:.35}50%{opacity:1}}`}</style></Html>}>
           {hasChampion(player.factionId)
-            ? <UniverseCharacter factionId={player.factionId} anim={player.anim} animKey={player.animKey} position={PLAYER_POS} rotationY={Math.PI - 0.15} speedRef={speedRef} flashKey={player.flashKey} impactMs={pImp} lungeTo={player.anim === "attack" && target ? target.pos : null} />
+            ? <StandIn key={own?.body || "champion"} instead={<UniverseCharacter factionId={player.factionId} anim={player.anim} animKey={player.animKey} position={PLAYER_POS} rotationY={Math.PI - 0.15} speedRef={speedRef} flashKey={player.flashKey} impactMs={pImp} lungeTo={player.anim === "attack" && target ? target.pos : null} />}><UniverseCharacter own={own} factionId={player.factionId} anim={player.anim} animKey={player.animKey} position={PLAYER_POS} rotationY={Math.PI - 0.15} speedRef={speedRef} flashKey={player.flashKey} impactMs={pImp} lungeTo={player.anim === "attack" && target ? target.pos : null} /></StandIn>
             : <ArenaCharacter scale={0.86} factionId={player.factionId} anim={player.anim} animKey={player.animKey} position={PLAYER_POS} rotationY={Math.PI - 0.15} dead={player.dead} speedRef={speedRef} flashKey={player.flashKey} holdOn={["lose"]} actionSpeed={1.25} clipOffsets={CLIP_OFFSETS} />}
           {enemies.map((e) => (
             <group key={e.id}>

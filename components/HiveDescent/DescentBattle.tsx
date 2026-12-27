@@ -6,15 +6,17 @@ import dynamic from "next/dynamic";
 import type { ArenaAnim } from "../arena/ArenaCharacter";
 import type { StageActor, StageFx } from "./DescentStage";
 import { enemySlots, PLAYER_POS, FX_LIFE } from "./DescentStage";
-import { biomeOf, beginBattle, playCard, endTurn, chooseReward, choosePath, roomAct, pickCardFor, cancelPick, leaveRoom, actBlocked, isBossFloor, TUNNELS, canPlay, cardCost, aliveEnemies, HEAL_REWARD, type Run, type Ev, type RewardOffer, type TunnelKind, type Enemy, type Who } from "./descentEngine";
+import { biomeOf, beginBattle, playCard, endTurn, chooseReward, choosePath, roomAct, pickCardFor, cancelPick, leaveRoom, actBlocked, isBossFloor, TUNNELS, canPlay, cardCost, aliveEnemies, RONIN_BLOOD, type Run, type Ev, type RewardOffer, type TunnelKind, type Enemy, type Who } from "./descentEngine";
 import { getRarityColor } from "./relics";
-import { rarityColor, upgradeCard, POWERS, type Card } from "../../lib/descentCards";
+import { upgradeCard, POWERS, type Card } from "../../lib/descentCards";
 import { DESCENT_TOTAL_FLOORS } from "../../lib/descentConfig";
 import { useDescentAudio } from "../../lib/useDescentAudio";
+import CardFace, { CARD_CSS, RARE, TEXT, TITLE } from "./CardFace";
+import type { DescentOwn } from "./FactionPicker";
 
 const DescentStage = dynamic(() => import("./DescentStage"), { ssr: false });
 
-const FONT = "'Noto Serif JP', 'Hiragino Mincho ProN', serif";
+const FONT = TEXT;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 // swing → contact, from the measured contact frames minus CLIP_OFFSETS, over the actor's clip speed (player 1.25×, enemy 1.15×)
 const IMPACT: Record<string, number> = { "player:attack": 440, "player:magic": 480, "player:trick": 300, "enemy:attack": 480, "enemy:magic": 520, "enemy:trick": 320 };
@@ -23,12 +25,11 @@ type Float = { id: number; who: "player" | number; text: string; color: string; 
 type Log = { id: number; text: string; tone: string };
 type AnimState = { anim: ArenaAnim; key: number };
 
-type Props = { run: Run; onRun: (r: Run) => void; onAbandon: () => void };
+type Props = { run: Run; own?: DescentOwn | null; onRun: (r: Run) => void; onAbandon: () => void };
 
-const TYPE_COLOR: Record<Card["type"], string> = { attack: "#f87171", skill: "#67e8f9", power: "#c084fc" };
 const TUT_KEY = "ra:hd:tut:v1";
 
-export default function DescentBattle({ run, onRun, onAbandon }: Props) {
+export default function DescentBattle({ run, own = null, onRun, onAbandon }: Props) {
   const biome = biomeOf(run);
   const alive = aliveEnemies(run);
   const [busy, setBusy] = useState(false);
@@ -58,7 +59,8 @@ export default function DescentBattle({ run, onRun, onAbandon }: Props) {
   const timers = useRef<number[]>([]);
   const later = useCallback((ms: number, fn: () => void) => { timers.current.push(window.setTimeout(fn, ms)); }, []);
   useEffect(() => () => { timers.current.forEach(clearTimeout); }, []);
-  const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
+  const [isMobile, setMobile] = useState(false), [leaving, setLeaving] = useState(false);
+  useEffect(() => { const f = () => setMobile(window.innerWidth < 700); f(); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
 
   // displayed HP/block follow the run when not animating
   useEffect(() => {
@@ -201,9 +203,9 @@ export default function DescentBattle({ run, onRun, onAbandon }: Props) {
     if (busy) return;
     const card = run.hand[idx];
     if (!canPlay(run, idx)) return;
-    if (card.target === "enemy" && alive.length > 1 && selected !== idx) { setSelected(idx); return; }  // pick a target next
+    if (selected !== idx && (isMobile || card.target === "enemy" && alive.length > 1)) { setSelected(idx); return; }  // a phone reads the card first; with several enemies, pick a target next
     doPlay(idx);
-  }, [busy, run, alive.length, selected, doPlay]);
+  }, [busy, run, alive.length, selected, doPlay, isMobile]);
 
   const onPickTarget = useCallback((id: number) => {
     setTargetId(id);
@@ -224,23 +226,15 @@ export default function DescentBattle({ run, onRun, onAbandon }: Props) {
 
   const renderEnemyLabel = useCallback((id: number) => {
     const e = enemyById[id]; if (!e || !e.alive) return null;
-    const hp = dispHp[String(id)] ?? e.hp; if (hp <= 0) return null; const bl = dispBlock[String(id)] ?? e.block; const pct = Math.max(0, Math.min(1, hp / e.maxHp));
-    const isT = id === targetId;
-    const statuses = [e.poison > 0 && `☠${e.poison}`, e.burn > 0 && `🔥${e.burn}`, e.stun > 0 && `💫${e.stun}`, e.vulnerable > 0 && `▼${e.vulnerable}`, e.weak > 0 && `≈${e.weak}`, e.strength > 0 && `↑${e.strength}`].filter(Boolean) as string[];
+    const hp = dispHp[String(id)] ?? e.hp; if (hp <= 0) return null; const bl = dispBlock[String(id)] ?? e.block, isT = id === targetId, k = e.intent.kind;
+    const marks: [number, string, string, string][] = [[e.poison, "Poison", "#a3e635", "loses this much health each turn"], [e.burn, "Burn", "#ff9a4a", "loses 3 health for this many turns"], [e.vulnerable, "Vulnerable", "#ff7a8a", "takes half as much again"], [e.weak, "Weak", "#9fc4ff", "hits a quarter less"], [e.strength, "Strength", "#ffd166", "added to every hit"]];
+    const hit = Math.round(Math.max(0, e.intent.dmg) * (e.weak > 0 ? 0.75 : 1)), what = e.stun > 0 ? "Stunned" : k === "guard" ? `Guards ${e.intent.hint.replace(/\D/g, "")}` : k === "buff" ? "Gets stronger" : `${k === "heavy" ? "Heavy hit" : k === "special" ? "Unleashes" : "Hits"} ${hit}${e.intent.hits > 1 ? ` × ${e.intent.hits}` : ""}`;
     return (
-      <div style={{ width: e.kind === "the_queen" ? 230 : 168, fontFamily: FONT, textAlign: "center", transform: "translateY(-6px)", filter: isT ? "drop-shadow(0 0 10px #ffd166aa)" : "none" }}>
-        <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.14em", color: isT ? "#ffd166" : "#fff", textShadow: "0 1px 6px #000" }}>{e.isBoss ? "☠ " : ""}{e.name.toUpperCase()}{(e.stage || 1) > 1 ? (e.stage === 3 ? " · FURY" : " · WINGED") : ""}</div>
-        <div style={{ margin: "4px auto 0", height: 6, width: 120, background: "rgba(0,0,0,0.6)", borderRadius: 4, overflow: "hidden", border: "1px solid rgba(255,255,255,0.15)" }}>
-          <div style={{ height: "100%", width: `${pct * 100}%`, background: `linear-gradient(90deg, ${biome.particleColor}, #ff3366)`, transition: "width .3s" }} />
-        </div>
-        <div style={{ fontSize: 9, opacity: 0.8, marginTop: 2, textShadow: "0 1px 4px #000" }}>{hp}/{e.maxHp}{bl > 0 ? <span style={{ color: "#67e8f9" }}> 🛡{bl}</span> : null} {statuses.length ? <span style={{ color: "#c084fc" }}> {statuses.join(" ")}</span> : null}</div>
-        {e.stun > 0 ? (
-          <div style={{ marginTop: 4, display: "inline-block", padding: "3px 8px", borderRadius: 8, background: "rgba(0,0,0,0.7)", border: "1px solid #c084fc66", fontSize: 9, color: "#c084fc" }}>💫 STUNNED</div>
-        ) : (
-          <div style={{ marginTop: 4, display: "inline-block", padding: "3px 8px", borderRadius: 8, background: "rgba(0,0,0,0.7)", border: `1px solid ${e.intent.kind === "guard" || e.intent.kind === "buff" ? "#67e8f966" : e.intent.kind === "special" || e.intent.kind === "heavy" ? "#f8717166" : "rgba(255,255,255,0.2)"}`, fontSize: 10, fontWeight: 800, color: e.intent.kind === "guard" || e.intent.kind === "buff" ? "#67e8f9" : e.intent.kind === "special" || e.intent.kind === "heavy" ? "#f87171" : "#fff" }}>
-            {e.intent.label} <span style={{ opacity: 0.8, fontWeight: 400 }}>{e.intent.hint}</span>
-          </div>
-        )}
+      <div className={`hb-en${isT ? " t" : ""}`} style={{ ["--b" as any]: biome.particleColor }}>
+        <div className={`hb-in ${e.stun > 0 ? "off" : k === "guard" || k === "buff" ? "calm" : k === "heavy" || k === "special" ? "big" : ""}`}>{what}</div>
+        <b>{e.name}{(e.stage || 1) > 1 ? (e.stage === 3 ? ", in fury" : ", winged") : ""}</b>
+        <div className="hb-eh"><i style={{ width: `${Math.max(0, Math.min(1, hp / e.maxHp)) * 100}%` }} /><span>{hp}</span>{bl > 0 && <em title="Block">{bl}</em>}</div>
+        {marks.some(m => m[0] > 0) && <div className="hb-mk">{marks.filter(m => m[0] > 0).map(m => <span key={m[1]} title={`${m[1]}: ${m[3]}`} style={{ color: m[2] }}>{m[1]} {m[0]}</span>)}</div>}
       </div>
     );
   }, [enemyById, dispHp, dispBlock, targetId, biome.particleColor]);
@@ -248,7 +242,7 @@ export default function DescentBattle({ run, onRun, onAbandon }: Props) {
   const renderEnemyFloats = useCallback((id: number) => (
     <div style={{ position: "relative", width: 160, height: 60, fontFamily: FONT }}>
       {floats.filter((f) => f.who === id).map((f) => (
-        <div key={f.id} style={{ position: "absolute", left: "50%", bottom: 0, transform: "translateX(-50%)", fontWeight: 900, fontSize: f.big ? 30 : 20, color: f.color, whiteSpace: "nowrap", textShadow: `0 0 16px ${f.color}aa, 0 2px 4px #000`, animation: "hdFloat 1s cubic-bezier(0.2,0.9,0.3,1) both" }}>{f.text}</div>
+        <div key={f.id} style={{ position: "absolute", left: "50%", bottom: 0, transform: "translateX(-50%)", fontWeight: 900, fontSize: f.big ? 40 : 27, color: f.color, whiteSpace: "nowrap", textShadow: `0 0 16px ${f.color}aa, 0 2px 4px #000`, animation: "hdFloat 1s cubic-bezier(0.2,0.9,0.3,1) both" }}>{f.text}</div>
       ))}
     </div>
   ), [floats]);
@@ -262,230 +256,134 @@ export default function DescentBattle({ run, onRun, onAbandon }: Props) {
   const canEnd = run.phase === "battle" && !busy;
   const powers = Object.entries(p.powers).filter(([, n]) => n > 0);
 
+  // what one hit of a card does now, so the number on the card is the number on the enemy
+  const hitNow = (c: Card) => c.effect.dmg == null ? undefined : Math.max(0, Math.round((c.effect.dmg + p.strength + p.tempStrength) * p.dmgMult * (p.weak > 0 ? 0.75 : 1)));
+  const n = run.hand.length, selCard = selected != null ? run.hand[selected] : null, shownHp = dispHp.player ?? p.hp;
+  // the cards always fit: the more there are, the more they overlap
+  const cw = isMobile ? 92 : 138, room = (typeof window === "undefined" ? 1200 : window.innerWidth) - (isMobile ? 34 : 380), lap = n > 1 ? Math.min(10, (room - cw) / (n - 1) - cw) : 0;
+
   return (
-    <div style={{ position: "fixed", inset: 0, background: "#000", color: "#fff", overflow: "hidden", fontFamily: FONT }}>
-      <DescentStage biome={biome} player={playerActor} enemies={enemyActors} impact={IMPACT} targetId={targetId} onPickTarget={onPickTarget} shake={shake} speedRef={speedRef} fx={fx} renderEnemyLabel={renderEnemyLabel} renderEnemyFloats={renderEnemyFloats} />
+    <div className="hb" style={{ ["--b" as any]: biome.particleColor }}>
+      <style dangerouslySetInnerHTML={{ __html: CARD_CSS + BATTLE_CSS }} />
+      <DescentStage biome={biome} own={own} player={playerActor} enemies={enemyActors} impact={IMPACT} targetId={targetId} onPickTarget={onPickTarget} shake={shake} speedRef={speedRef} fx={fx} renderEnemyLabel={renderEnemyLabel} renderEnemyFloats={renderEnemyFloats} />
       {flash && <div style={{ position: "absolute", inset: 0, background: flash, pointerEvents: "none", animation: "hdFlash .35s ease-out both" }} />}
 
-      {/* top bar */}
-      <div style={{ position: "absolute", top: 0, left: 0, right: 0, padding: "10px 14px", display: "flex", justifyContent: "space-between", alignItems: "flex-start", pointerEvents: "none" }}>
-        <div>
-          <div style={{ fontSize: 10, letterSpacing: "0.3em", color: biome.particleColor, fontWeight: 800 }}>FLOOR {run.floor} / {DESCENT_TOTAL_FLOORS} · {biome.name.toUpperCase()}</div>
-          <div style={{ fontSize: 12, fontWeight: 900, marginTop: 2 }}>{run.faction.name.toUpperCase()} <span style={{ opacity: 0.5, fontWeight: 400, fontSize: 10 }}>· turn {run.turnNo}</span></div>
-          <div style={{ display: "flex", gap: 6, marginTop: 6, flexWrap: "wrap" }}>
-            {run.relics.map((r) => (<span key={r.id} title={r.flavor} style={{ fontSize: 9, padding: "2px 7px", borderRadius: 999, border: `1px solid ${getRarityColor(r.rarity)}66`, color: getRarityColor(r.rarity), background: "rgba(0,0,0,0.55)" }}>{r.name}</span>))}
-            {powers.map(([k, n]) => (<span key={k} title={POWERS[k]?.text} style={{ fontSize: 9, padding: "2px 7px", borderRadius: 999, border: "1px solid #c084fc66", color: "#c084fc", background: "rgba(0,0,0,0.55)" }}>{POWERS[k]?.name || k}{n > 1 ? ` ×${n}` : ""}</span>))}
-          </div>
+      <div className="hb-top">
+        <div className="hb-where"><h2>Floor {run.floor}<small> of {DESCENT_TOTAL_FLOORS}</small></h2><p>{biome.name === biome.name.toUpperCase() ? "The Corrupted Queen" : biome.name}</p>
+          {(run.relics.length > 0 || powers.length > 0) && <div className="hb-rel">{powers.map(([k, c]) => <span key={k} title={POWERS[k]?.text} style={{ color: "#d6b3ff" }}>{POWERS[k]?.name || k}{c > 1 ? ` ×${c}` : ""}</span>)}{run.relics.map(r => <span key={r.id} title={describeRelic(r.effect)} style={{ color: getRarityColor(r.rarity) }}>{r.name}</span>)}</div>}
         </div>
-        <div style={{ display: "flex", gap: 8, alignItems: "center", pointerEvents: "auto" }}>
-          <div style={{ background: "rgba(0,0,0,0.6)", border: "1px solid rgba(251,191,36,0.4)", borderRadius: 999, padding: "6px 12px", fontSize: 11, fontWeight: 800, color: "#fbbf24" }}>💎 +{run.unbanked}</div>
-          <button type="button" onClick={() => setShowHelp(true)} title="How to play" style={{ background: "rgba(0,0,0,0.6)", border: "1px solid rgba(255,255,255,0.2)", borderRadius: 999, width: 30, height: 30, color: "#fff", fontSize: 13, fontWeight: 900, cursor: "pointer", fontFamily: FONT }}>?</button>
-          <button type="button" onClick={audio.toggleMute} title={audio.muted ? "Unmute" : "Mute"} style={{ background: "rgba(0,0,0,0.6)", border: "1px solid rgba(255,255,255,0.2)", borderRadius: 999, width: 30, height: 30, color: "#fff", fontSize: 13, cursor: "pointer" }}>{audio.muted ? "🔇" : "🔊"}</button>
-          <button type="button" onClick={onAbandon} style={{ background: "rgba(0,0,0,0.6)", border: "1px solid rgba(248,113,113,0.4)", borderRadius: 999, padding: "6px 10px", color: "#f87171", fontSize: 10, fontWeight: 800, letterSpacing: "0.12em", cursor: "pointer", fontFamily: FONT }}>✕ ABANDON</button>
+        <div className="hb-btn"><span className="hb-gold" title="Found, not yet yours. Escape or win to keep it all, fall and you keep half">{run.unbanked} REBEL</span>
+          <button type="button" onClick={() => setShowHelp(true)}>How to play</button><button type="button" onClick={audio.toggleMute}>{audio.muted ? "Sound off" : "Sound on"}</button><button type="button" onClick={() => setLeaving(true)}>Leave</button></div>
+      </div>
+
+      {banner && <div className="hb-ban"><h1>{banner.replace(/^FLOOR (\d+) · /, "")}</h1>{/^FLOOR/.test(banner) && <p>{biome.subtitle}</p>}</div>}
+
+      <div style={{ position: "absolute", left: isMobile ? "52%" : "62%", bottom: isMobile ? 330 : 320, width: 200, height: 80, pointerEvents: "none" }}>
+        {floats.filter((f) => f.who === "player").map((f) => (<div key={f.id} style={{ position: "absolute", left: "50%", bottom: 0, transform: "translateX(-50%)", fontWeight: 900, fontSize: f.big ? 40 : 28, color: f.color, whiteSpace: "nowrap", textShadow: "0 2px 6px #000", animation: "hdFloat 1s cubic-bezier(0.2,0.9,0.3,1) both" }}>{f.text}</div>))}
+      </div>
+
+      <div className="hb-low">
+        <div className="hb-me">
+          <div className="hb-hp" title={`${shownHp} of ${p.maxHp} health`}><i style={{ width: `${hpPct * 100}%` }} className={hpPct < 0.25 ? "bad" : ""} />{run.phase === "battle" && through > 0 && <u style={{ left: `${Math.max(0, hpPct - through / p.maxHp) * 100}%`, width: `${Math.min(hpPct, through / p.maxHp) * 100}%` }} />}<b>{shownHp}<small> / {p.maxHp}</small></b></div>
+          <div className="hb-info">{pBlock > 0 && <span className="bl">{pBlock} Block</span>}{p.strength > 0 && <span className="st">+{p.strength} Strength</span>}{p.tempStrength > 0 && <span className="st">+{p.tempStrength} this turn</span>}
+            {run.phase === "battle" && <span className={through > 0 ? "in" : "ok"}>{incoming <= 0 ? "No attack coming" : through > 0 ? `${through} damage coming${pBlock > 0 ? ` after Block` : ""}` : "All of it blocked"}</span>}</div>
+        </div>
+        {selCard ? <p className="hb-say">{isMobile && <><b>{selCard.name}:</b> {selCard.text} </>}{selCard.target === "enemy" && alive.length > 1 ? "Tap the enemy to hit." : "Tap the card again to play it."}</p> : null}
+        <div className="hb-row">
+          <div className="hb-en3"><div className={`hb-orb${p.energy ? "" : " out"}`} title="Energy: every card costs some, it is back next turn">{p.energy}</div><button type="button" onClick={() => setShowPile("draw")}>Draw {run.draw.length}</button></div>
+          <div className="hb-hand" style={{ ["--w" as any]: `${cw}px` }}>
+            {run.hand.map((c, i) => { const mid = (n - 1) / 2, ok = canPlay(run, i) && run.phase === "battle", d = isMobile ? 0 : i - mid; return (
+              <span key={`${c.id}-${i}`} style={{ marginLeft: i ? lap : 0, transform: `translateY(${d * d * 1.6}px) rotate(${d * 1.7}deg)`, animation: `hdCard .35s ${i * 0.05}s ease-out both`, zIndex: selected === i ? 9 : i, position: "relative", display: "block" }}>
+                <CardFace c={c} w={cw} cost={cardCost(run, c)} dmg={hitNow(c)} sel={selected === i} off={!ok} hotkey={isMobile ? undefined : i + 1} onClick={() => ok && onCardClick(i)} /></span>); })}
+          </div>
+          <div className="hb-end"><button type="button" className="go" onClick={doEndTurn} disabled={!canEnd}>{busy ? "…" : "End turn"}</button><button type="button" onClick={() => setShowPile("discard")}>Used {run.discard.length}</button></div>
         </div>
       </div>
 
-      {/* floor banner */}
-      {banner && (
-        <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", pointerEvents: "none", animation: "hdBanner 1.9s ease-out both" }}>
-          <div style={{ textAlign: "center" }}>
-            <div style={{ fontSize: 11, letterSpacing: "0.5em", color: biome.particleColor, marginBottom: 8 }}>◆ DESCENDING ◆</div>
-            <div style={{ fontSize: "clamp(26px, 6vw, 56px)", fontWeight: 900, letterSpacing: "0.12em", textShadow: `0 0 40px ${biome.particleColor}` }}>{banner}</div>
-            <div style={{ fontSize: 12, opacity: 0.7, marginTop: 8, fontStyle: "italic" }}>{biome.subtitle}</div>
-          </div>
-        </div>
-      )}
-
-      {/* player floats */}
-      <div style={{ position: "absolute", left: isMobile ? "60%" : "66%", bottom: isMobile ? 250 : 300, width: 200, height: 80, pointerEvents: "none" }}>
-        {floats.filter((f) => f.who === "player").map((f) => (
-          <div key={f.id} style={{ position: "absolute", left: "50%", bottom: 0, transform: "translateX(-50%)", fontWeight: 900, fontSize: f.big ? 32 : 22, color: f.color, whiteSpace: "nowrap", textShadow: `0 0 16px ${f.color}aa, 0 2px 4px #000`, animation: "hdFloat 1s cubic-bezier(0.2,0.9,0.3,1) both" }}>{f.text}</div>
-        ))}
-      </div>
-
-      {/* log */}
-      <div style={{ position: "absolute", left: 14, bottom: isMobile ? 256 : 250, width: isMobile ? 190 : 260, pointerEvents: "none", textAlign: "left" }}>
-        {log.map((l, i) => (<div key={l.id} style={{ fontSize: isMobile ? 9 : 11, opacity: 0.35 + (i / Math.max(1, log.length - 1)) * 0.65, color: l.tone === "good" ? "#4ade80" : l.tone === "bad" ? "#f87171" : l.tone === "boom" ? "#fbbf24" : "#e5e7eb", textShadow: "0 1px 4px #000", marginTop: 2 }}>{l.text}</div>))}
-      </div>
-
-      {/* bottom HUD: HP/energy + hand + end turn */}
-      <div style={{ position: "absolute", left: 0, right: 0, bottom: 0, padding: isMobile ? "8px 8px 10px" : "10px 16px 14px", background: "linear-gradient(180deg, transparent, rgba(0,0,0,0.85) 30%)" }}>
-        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 8, gap: 10 }}>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 10, letterSpacing: "0.15em", marginBottom: 3 }}>
-              <span style={{ color: hpPct < 0.25 ? "#f87171" : "#4ade80" }}>HP · {dispHp.player ?? p.hp} / {p.maxHp}{pBlock > 0 ? <span style={{ color: "#67e8f9" }}>  🛡 {pBlock}</span> : null}</span>
-              <span style={{ opacity: 0.85 }}>{p.strength > 0 ? `STR +${p.strength} · ` : ""}{p.tempStrength > 0 ? `+${p.tempStrength} this turn · ` : ""}{run.phase === "battle" && incoming > 0 ? <span style={{ color: through > 0 ? "#f87171" : "#4ade80" }} title="What the enemies will deal next turn, after your Block">⚔ INCOMING {incoming}{pBlock > 0 ? ` − 🛡 ${pBlock}` : ""} = {through} TO YOU</span> : <span style={{ opacity: 0.6 }}>DMG ×{p.dmgMult.toFixed(2)}</span>}</span>
-            </div>
-            <div style={{ height: 8, background: "rgba(255,255,255,0.08)", borderRadius: 4, overflow: "hidden" }}>
-              <div style={{ height: "100%", width: `${hpPct * 100}%`, background: hpPct < 0.25 ? "linear-gradient(90deg,#f87171,#fca5a5)" : "linear-gradient(90deg,#16a34a,#4ade80)", transition: "width .3s" }} />
-            </div>
-          </div>
-        </div>
-
-        <div style={{ display: "flex", flexWrap: isMobile ? "wrap" : "nowrap", justifyContent: "space-between", alignItems: isMobile ? "center" : "flex-end", gap: isMobile ? 6 : 12 }}>
-          {/* energy + piles */}
-          <div style={{ display: "flex", flexDirection: isMobile ? "row" : "column", alignItems: "center", gap: isMobile ? 10 : 6, minWidth: isMobile ? 54 : 70 }}>
-            <div style={{ width: isMobile ? 48 : 60, height: isMobile ? 48 : 60, borderRadius: "50%", border: "2px solid #fbbf24", background: "radial-gradient(circle at 40% 35%, #fde68a, #b45309)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: isMobile ? 18 : 22, fontWeight: 900, color: "#1a1206", boxShadow: "0 0 24px #fbbf2466" }}>{p.energy}<span style={{ fontSize: 10, opacity: 0.7 }}>/{p.maxEnergy + (p.powers.momentum || 0)}</span></div>
-            <button type="button" onClick={() => setShowPile(showPile === "draw" ? null : "draw")} style={{ fontFamily: FONT, background: "rgba(0,0,0,0.6)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 8, padding: "3px 8px", color: "#fff", fontSize: 9, cursor: "pointer" }}>DRAW {run.draw.length}</button>
-          </div>
-
-          {/* hand */}
-          <div style={{ flex: isMobile ? "1 0 100%" : 1, minWidth: 0, order: isMobile ? -1 : 0, display: "flex", gap: isMobile ? 5 : 8, justifyContent: run.hand.length > (isMobile ? 5 : 6) ? "flex-start" : "center", alignItems: "flex-end", overflowX: run.hand.length > (isMobile ? 5 : 6) ? "auto" : "visible", overflowY: "visible", padding: isMobile ? "14px 2px 2px" : "16px 8px 4px" }}>
-            {run.hand.map((c, i) => {
-              const cost = c.effect.xCost ? p.energy : cardCost(run, c);
-              const ok = canPlay(run, i) && !busy && run.phase === "battle";
-              const sel = selected === i; const col = TYPE_COLOR[c.type]; const rc = rarityColor(c.rarity);
-              return (
-                <button key={`${c.id}-${i}`} type="button" onClick={() => onCardClick(i)} title={c.text}
-                  style={{ fontFamily: FONT, flex: "0 0 auto", width: isMobile ? "calc((100vw - 42px) / 5)" : 122, height: isMobile ? 124 : 160, minWidth: isMobile ? 62 : 0, borderRadius: 12, textAlign: "left", padding: isMobile ? 6 : 9, position: "relative",
-                    border: `1px solid ${sel ? "#ffd166" : ok ? col + "99" : "rgba(255,255,255,0.12)"}`, background: ok ? `linear-gradient(180deg, ${col}55, #14101a 46%, #0c0a10)` : "#0d0b11",
-                    color: ok ? "#fff" : "rgba(255,255,255,0.35)", cursor: ok ? "pointer" : "not-allowed", boxShadow: sel ? "0 0 26px #ffd16688" : ok ? `0 0 14px ${col}33` : "none",
-                    transform: sel ? "translateY(-14px) scale(1.04)" : "none", transition: "all .15s", animation: `hdCard .35s ${i * 0.05}s ease-out both` }}>
-                  <div style={{ position: "absolute", top: -8, left: -8, width: 24, height: 24, borderRadius: "50%", background: ok ? "#fbbf24" : "#555", color: "#1a1206", fontWeight: 900, fontSize: 12, display: "flex", alignItems: "center", justifyContent: "center", border: "2px solid #000" }}>{c.effect.xCost ? "X" : cost}</div>
-                  <div style={{ fontSize: isMobile ? 11 : 14, fontWeight: 900, lineHeight: 1.15, color: ok ? rc : undefined }}>{c.name}</div>
-                  <div style={{ fontSize: 8, letterSpacing: "0.15em", color: col, marginTop: 3 }}>{c.type.toUpperCase()}{c.target === "all" ? " · ALL" : ""}</div>
-                  <div style={{ fontSize: isMobile ? 10 : 12, marginTop: 5, lineHeight: 1.28, opacity: 0.92 }}>{c.text}</div>
-                  {!isMobile && <div style={{ position: "absolute", bottom: 6, right: 8, fontSize: 9, opacity: 0.35 }}>{i + 1}</div>}
-                </button>
-              );
-            })}
-            {run.hand.length === 0 && run.phase === "battle" && <div style={{ fontSize: 11, opacity: 0.5, padding: 20 }}>No cards in hand</div>}
-          </div>
-
-          {/* end turn */}
-          <div style={{ display: "flex", flexDirection: isMobile ? "row-reverse" : "column", alignItems: "center", gap: isMobile ? 10 : 6, minWidth: isMobile ? 64 : 90 }}>
-            <button type="button" onClick={doEndTurn} disabled={!canEnd} style={{ fontFamily: FONT, width: isMobile ? 62 : 88, height: isMobile ? 62 : 88, borderRadius: "50%", border: `2px solid ${canEnd ? "#f87171" : "rgba(255,255,255,0.15)"}`, background: canEnd ? "radial-gradient(circle at 40% 35%, #fca5a5, #7f1d1d)" : "rgba(0,0,0,0.5)", color: canEnd ? "#fff" : "rgba(255,255,255,0.3)", fontSize: isMobile ? 9 : 11, fontWeight: 900, letterSpacing: "0.12em", cursor: canEnd ? "pointer" : "not-allowed", boxShadow: canEnd ? "0 0 24px #f8717166" : "none" }}>{busy ? "…" : "END\nTURN"}</button>
-            <button type="button" onClick={() => setShowPile(showPile === "discard" ? null : "discard")} style={{ fontFamily: FONT, background: "rgba(0,0,0,0.6)", border: "1px solid rgba(255,255,255,0.15)", borderRadius: 8, padding: "3px 8px", color: "#fff", fontSize: 9, cursor: "pointer" }}>DISCARD {run.discard.length}</button>
-          </div>
-        </div>
-        {selected != null && <div style={{ textAlign: "center", fontSize: 10, color: "#ffd166", letterSpacing: "0.2em", marginTop: 6 }}>CHOOSE A TARGET · tap an enemy</div>}
-        {!isMobile && selected == null && <div style={{ textAlign: "center", fontSize: 9, opacity: 0.35, letterSpacing: "0.2em", marginTop: 6 }}>KEYS 1–{Math.max(1, run.hand.length)} PLAY · SPEND YOUR ENERGY AND THE HIVE ANSWERS · E TO PASS EARLY</div>}
-      </div>
-
-      {showPile && (
-        <div onClick={() => setShowPile(null)} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.75)", display: "flex", alignItems: "center", justifyContent: "center", padding: 20, zIndex: 40 }}>
-          <div style={{ maxWidth: 720, width: "100%" }}>
-            <div style={{ fontSize: 11, letterSpacing: "0.4em", color: "#fbbf24", textAlign: "center", marginBottom: 12 }}>{showPile.toUpperCase()} PILE · {(showPile === "draw" ? run.draw : showPile === "discard" ? run.discard : run.exhaust).length}</div>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 8, justifyContent: "center" }}>
-              {(showPile === "draw" ? [...run.draw].sort((a, b) => a.name.localeCompare(b.name)) : showPile === "discard" ? run.discard : run.exhaust).map((c, i) => (
-                <div key={i} style={{ width: 120, padding: 8, borderRadius: 10, border: `1px solid ${TYPE_COLOR[c.type]}66`, background: "rgba(8,8,14,0.9)" }}>
-                  <div style={{ fontSize: 11, fontWeight: 900, color: rarityColor(c.rarity) }}>{c.name} <span style={{ color: "#fbbf24" }}>{c.effect.xCost ? "X" : c.cost}</span></div>
-                  <div style={{ fontSize: 9, opacity: 0.85, marginTop: 4 }}>{c.text}</div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {showHelp && <HelpOverlay onClose={closeHelp} factionCard={run.deck.find((c) => c.rarity === "faction")} />}
+      {showPile && <div className="hb-over" onClick={() => setShowPile(null)}><div className="hb-pan"><h2>{showPile === "draw" ? "Still to draw" : "Used cards"}</h2><p>{showPile === "draw" ? "In no particular order." : "They are shuffled back in when the draw pile is empty."}</p>
+        <div className="hb-cards">{(showPile === "draw" ? [...run.draw].sort((x, y) => x.name.localeCompare(y.name)) : run.discard).map((c, i) => <CardFace key={i} c={c} w={isMobile ? 104 : 132} />)}</div><button type="button" className="hb-pill">Close</button></div></div>}
+      {leaving && <div className="hb-over"><div className="hb-pan"><h2>Leave the hive?</h2><p>{run.unbanked > 0 ? `It counts as falling: you keep half, ${Math.floor(run.unbanked / 2)} of ${run.unbanked} REBEL.` : "You have found nothing yet, and the entry is not given back."}</p><div className="hb-two"><button type="button" className="hb-pill" onClick={() => setLeaving(false)}>Stay</button><button type="button" className="hb-pill red" onClick={onAbandon}>Leave</button></div></div></div>}
+      {showHelp && <HelpOverlay onClose={closeHelp} ronin={run.factionId === "ronin"} />}
       {run.phase === "reward" && !busy && <RewardOverlay run={run} onChoose={(o) => onRun(chooseReward(run, o))} />}
       {run.phase === "path" && <PathOverlay run={run} onPick={(k) => { audio.sfx.card(); onRun(choosePath(run, k)); }} />}
       {run.phase === "room" && <RoomOverlay run={run} onRun={(r) => { audio.sfx.card(); onRun(r); }} />}
-
-      <style>{`
-        @keyframes hdFlash{from{opacity:.9}to{opacity:0}}
-        @keyframes hdFloat{0%{opacity:0;transform:translate(-50%,10px) scale(.6)}18%{opacity:1;transform:translate(-50%,-4px) scale(1.15)}70%{opacity:1;transform:translate(-50%,-26px) scale(1)}100%{opacity:0;transform:translate(-50%,-46px) scale(.95)}}
-        @keyframes hdBanner{0%{opacity:0;transform:scale(1.1)}15%{opacity:1;transform:scale(1)}80%{opacity:1}100%{opacity:0}}
-        @keyframes hdCard{from{opacity:0;transform:translateY(30px)}to{opacity:1;transform:none}}
-      `}</style>
     </div>
   );
 }
 
-const GLOSSARY: [string, string][] = [
-  ["Energy ⚡", "3 a turn. The gold number on a card is what it costs. Unspent energy is lost."],
-  ["Block 🛡", "Soaks that much damage this turn only. It's gone when your next turn starts."],
-  ["Intent", "The badge over an enemy — exactly what it does next. Attack = damage, Guard = it blocks, Enrage = it gets stronger."],
-  ["Strength", "+1 damage on every hit you make for the rest of this fight."],
-  ["Vulnerable", "Takes +50% damage for that many turns."],
-  ["Weak", "Deals −25% damage for that many turns."],
-  ["Poison ☠", "Loses that much HP each turn, then the number drops by 1."],
-  ["Burn 🔥", "Loses 3 HP a turn for that many turns."],
-  ["Stun 💫", "Skips its next turn entirely."],
-  ["Exhaust", "That card is removed for the rest of this fight after you play it."],
-  ["Power", "A purple card. Played once, it works every turn for the whole fight."],
-  ["Draw / Discard", "You draw 5 from the draw pile; played cards go to discard; when the draw pile is empty the discard is shuffled back."],
-];
+const BATTLE_CSS = `
+#rebel-support{display:none!important}
+.hb{position:fixed;inset:0;background:#000;color:#f7f1e8;overflow:hidden;font:500 16px/1.45 ${TEXT}}
+.hb h1,.hb h2{font-family:${TITLE};font-weight:800;margin:0;text-wrap:balance}.hb p{margin:0}.hb button{font:inherit;color:inherit}
+.hb-top{position:absolute;top:0;left:0;right:0;padding:14px 18px;display:flex;justify-content:space-between;align-items:flex-start;gap:12px;pointer-events:none;background:linear-gradient(rgba(0,0,0,.6),transparent);text-shadow:0 1px 6px #000;z-index:21}
+.hb-where h2{font-size:28px;line-height:1}.hb-where small{font-size:16px;opacity:.7}.hb-where p{color:var(--b);font-weight:700;margin-top:4px}
+.hb-rel{display:flex;gap:4px 12px;flex-wrap:wrap;margin-top:6px;font-size:14px;font-weight:700;pointer-events:auto;max-width:420px}.hb-rel span{cursor:help}
+.hb-btn{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;align-items:center;pointer-events:auto}.hb-btn button,.hb-pill,.hb-en3 button,.hb-end button:not(.go){border:1px solid rgba(255,255,255,.22);background:rgba(10,7,12,.72);border-radius:10px;min-height:40px;padding:0 14px;cursor:pointer;font-weight:700;font-size:15px}.hb-btn button:hover,.hb-pill:hover{background:rgba(60,45,66,.9)}
+.hb-gold{font:800 20px/1 ${TITLE};color:#ffd166;padding:0 6px}
+.hb-ban{position:absolute;inset:0 0 22%;display:grid;place-content:center;text-align:center;pointer-events:none;animation:hdBanner 1.9s ease-out both;text-shadow:0 2px 24px #000;z-index:22}.hb-ban h1{font-size:clamp(38px,7vw,78px);line-height:1.05}.hb-ban p{font-size:19px;color:var(--b);margin-top:8px}
+.hb-en{width:184px;text-align:center;font-family:${TEXT};color:#fff;text-shadow:0 1px 4px #000,0 0 10px rgba(0,0,0,.8);transform:translateY(-8px)}.hb-en b{display:block;font-size:15px;line-height:1.2;margin:5px 0 3px}.hb-en.t b{color:#ffd76b}
+.hb-in{display:inline-block;font:800 19px/1 ${TITLE};padding:7px 12px;border-radius:9px;background:rgba(20,10,14,.86);border:2px solid #ff8a7a;color:#ffd5cd;text-shadow:none;white-space:nowrap}.hb-in.big{background:#8f1717;border-color:#ff6b5e;color:#fff}.hb-in.calm{border-color:#7fb8d6;color:#d5eefb}.hb-in.off{border-color:#c48bff;color:#e8d5ff}
+.hb-eh{position:relative;height:15px;border-radius:5px;background:rgba(0,0,0,.72);border:1px solid rgba(255,255,255,.35);width:138px;margin:0 auto}.hb-eh i{display:block;height:100%;border-radius:4px;background:linear-gradient(#ff8a78,#c81e2e);transition:width .3s}.hb-eh span{position:absolute;inset:0;font-size:13px;font-weight:800;line-height:13px}.hb-eh em{position:absolute;right:-15px;top:-6px;min-width:26px;height:26px;border-radius:7px 7px 13px 13px;background:#2f7fa8;border:2px solid #bfe9ff;font:800 13px/22px ${TEXT};text-shadow:none}
+.hb-mk{display:flex;gap:0 9px;justify-content:center;flex-wrap:wrap;font-size:13.5px;font-weight:800;margin-top:3px}
+.hb-low{position:absolute;left:0;right:0;bottom:0;padding:44px 18px calc(12px + env(safe-area-inset-bottom));background:linear-gradient(transparent,rgba(4,2,6,.72) 34%,rgba(4,2,6,.94));z-index:21;pointer-events:none}.hb-low button,.hb-low .hc{pointer-events:auto}
+.hb-me{display:flex;align-items:center;gap:6px 18px;max-width:900px;margin:0 auto}.hb-hp{position:relative;flex:1;min-width:0;height:24px;border-radius:7px;background:rgba(0,0,0,.7);border:1px solid rgba(255,255,255,.35);overflow:hidden}.hb-hp i{display:block;height:100%;background:linear-gradient(#7df0b0,#17935a);transition:width .3s}.hb-hp i.bad{background:linear-gradient(#ff9a8a,#c81e2e)}
+.hb-hp u{position:absolute;top:0;bottom:0;background:repeating-linear-gradient(45deg,#ff5a4a 0 6px,#a31414 6px 12px);animation:hbThreat 1s ease-in-out infinite}@keyframes hbThreat{50%{opacity:.55}}.hb-hp b{position:absolute;inset:0;text-align:center;font-size:16px;line-height:22px;text-shadow:0 1px 4px #000,0 0 6px #000}.hb-hp small{opacity:.8}
+.hb-info{display:flex;gap:4px 14px;font-weight:800;white-space:nowrap}.hb-info .bl{color:#9fdcff}.hb-info .st{color:#ffd166}.hb-info .in{color:#ff9d8f}.hb-info .ok{color:#7df0b0}
+.hb-say{text-align:center;font-size:17px;font-weight:700;color:#ffd76b;margin:10px auto -4px!important;max-width:640px;text-shadow:0 1px 5px #000;position:relative;z-index:12}
+.hb-row{display:flex;align-items:flex-end;justify-content:center;gap:16px;margin-top:22px}.hb-hand{display:flex;justify-content:center;align-items:flex-end;flex:1;min-width:0;min-height:196px;padding-bottom:12px}
+.hb-en3,.hb-end{display:grid;justify-items:center;gap:9px;flex:0 0 138px;padding-bottom:10px}.hb-orb{width:76px;height:76px;border-radius:50%;display:grid;place-items:center;font:800 40px/1 ${TITLE};color:#1b1204;background:radial-gradient(circle at 38% 30%,#fff3c4,#f2b02e 58%,#a86406);box-shadow:0 0 30px rgba(242,176,46,.55),inset 0 -6px 12px rgba(90,40,0,.5)}.hb-orb.out{filter:grayscale(.9) brightness(.6);box-shadow:none}
+.hb-end .go{min-width:138px;min-height:62px;border-radius:12px;border:2px solid #ffd9b0;background:linear-gradient(#e8472f,#8f1717);font:800 22px/1 ${TITLE};cursor:pointer;color:#fff;box-shadow:0 6px 20px rgba(0,0,0,.6)}.hb-end .go:disabled{filter:grayscale(.8) brightness(.6);cursor:default}
+.hb-over{position:absolute;inset:0;background:rgba(6,3,9,.88);backdrop-filter:blur(7px);z-index:50;overflow-y:auto;display:flex;padding:22px 16px}.hb-pan{margin:auto;width:100%;max-width:1060px;text-align:center}.hb-pan h2{font-size:clamp(28px,4.4vw,44px);line-height:1.1}.hb-pan>p{font-size:17px;opacity:.85;margin-top:8px}
+.hb-cards{display:flex;flex-wrap:wrap;gap:22px 18px;justify-content:center;margin:26px 0}.hb-pill{min-height:50px;padding:0 26px;font-size:17px;border-radius:12px}.hb-pill.red{background:#8f1717;border-color:#ff8a7a}.hb-pill.main{background:linear-gradient(#ffd77a,#e09a1c);color:#1b1204;border:0;font:800 21px/1 ${TITLE};min-height:58px;padding:0 34px}.hb-pill.main:disabled{filter:grayscale(1) brightness(.55);cursor:default}.hb-two{display:flex;gap:12px;justify-content:center;flex-wrap:wrap;margin-top:22px}
+.hb-tile{--c:#fff;display:flex;flex-direction:column;gap:6px;text-align:left;width:190px;min-height:150px;padding:16px;border-radius:14px;border:2px solid color-mix(in srgb,var(--c) 65%,transparent);background:linear-gradient(170deg,color-mix(in srgb,var(--c) 26%,#17121b),#17121b 62%);cursor:pointer;transition:transform .16s,box-shadow .16s}.hb-tile b{font:800 21px/1.15 ${TITLE};color:var(--c)}.hb-tile small{font-size:13.5px;opacity:.8}.hb-tile span{font-size:15.5px;line-height:1.4}.hb-tile i{font-style:normal;margin-top:auto;font-weight:800;color:#ffd166}
+.hb-tile:disabled{opacity:.5;cursor:default}.hb-tile.sel{transform:translateY(-8px);box-shadow:0 0 0 3px #ffd76b,0 0 34px rgba(255,215,107,.5)}.hb-buy{display:grid;gap:10px;justify-items:center;font-weight:800;color:#ffd166}
+.hb-way{display:flex;gap:16px;justify-content:center;margin-top:26px}.hb-way .hb-tile{flex:0 1 280px;width:auto;align-items:center;text-align:center}
+.hb-rule{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:4px 30px;text-align:left;margin:20px 0}.hb-rule div{padding:11px 0;border-top:1px solid rgba(255,255,255,.14)}.hb-rule b{color:#ffd166;display:block;font-size:17px}
+@media(max-width:699px){.hb{font-size:15px}.hb-top{padding:10px 10px}.hb-where h2{font-size:22px}.hb-where p{font-size:14px;margin-top:2px}.hb-btn{gap:5px;max-width:58%}.hb-btn button{min-height:38px;padding:0 9px;font-size:13px}.hb-gold{flex-basis:100%;text-align:right;font-size:18px}.hb-rel{font-size:12.5px;max-width:200px}
+.hb-low{padding:34px 10px calc(10px + env(safe-area-inset-bottom))}.hb-me{flex-direction:column;align-items:stretch}.hb-hp{flex:none}.hb-info{justify-content:center}.hb-row{flex-wrap:wrap;gap:6px 10px;margin-top:16px;justify-content:space-between}.hb-hand{order:-1;flex:1 0 100%;min-height:136px;padding:0 0 4px}.hb-en3,.hb-end{display:flex;align-items:center;flex:0 0 auto;padding:0}.hb-end{flex-direction:row-reverse}.hb-orb{width:52px;height:52px;font-size:28px}.hb-end .go{min-width:112px;min-height:52px;font-size:19px}
+.hc.sel{transform:translateY(-16px) scale(1.12)}.hb-hand .hc-x,.hb-hand .hc-k{display:none}.hb-hand .hc-art{height:62%}.hb-hand .hc-n{font-size:14.5px;margin-top:-4px}.hb-en{width:130px}.hb-in{font-size:16px;padding:6px 9px}.hb-en b{font-size:13.5px}.hb-eh{width:104px}.hb-say{font-size:15px;margin:6px auto 12px!important}.hb-way{flex-direction:column}.hb-way .hb-tile{flex:none;flex-direction:row;min-height:0;text-align:left;gap:14px}.hb-way .hb-tile .m{flex:0 0 84px;width:84px}.hb-tile{width:calc(50% - 10px);min-height:120px;padding:13px}.hb-cards{gap:18px 14px}}
+@media(prefers-reduced-motion:reduce){.hb *{animation-duration:.01s!important}}
+@keyframes hdFlash{from{opacity:.9}to{opacity:0}}
+@keyframes hdFloat{0%{opacity:0;transform:translate(-50%,10px) scale(.6)}18%{opacity:1;transform:translate(-50%,-4px) scale(1.15)}70%{opacity:1;transform:translate(-50%,-26px) scale(1)}100%{opacity:0;transform:translate(-50%,-46px) scale(.95)}}
+@keyframes hdBanner{0%{opacity:0;transform:scale(1.1)}15%{opacity:1;transform:scale(1)}80%{opacity:1}100%{opacity:0}}
+@keyframes hdCard{from{opacity:0;transform:translateY(46px)}}
+`;
 
-function HelpOverlay({ onClose, factionCard }: { onClose: () => void; factionCard?: Card }) {
-  const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
-  const steps = [
-    { n: "1", c: "#f87171", t: "PLAY YOUR HAND", d: `You get 3 ⚡ and 5 cards every turn. Click a card (or press its number) to play it. Strike = 6 damage, Guard = 5 Block${factionCard ? `, ${factionCard.name} = "${factionCard.text}"` : ""}.` },
-    { n: "2", c: "#67e8f9", t: "READ THE INTENT, THEN DECIDE", d: "Every enemy shows its next move. The HUD adds it up: INCOMING 10 − 🛡 5 = 5 TO YOU. If that number is big, Guard. If it's 0, spend everything on damage." },
-    { n: "3", c: "#4ade80", t: "ONE LIFE BAR", d: "Your HP carries across all 10 floors and does not refill. Kill fast, block the heavy turns, take Mend when you're hurt." },
-    { n: "4", c: "#fbbf24", t: "WHEN YOUR ENERGY IS SPENT", d: "The hive takes its turn on its own. Then you draw a fresh hand. Kill everything on the floor and you pick a boon, then a tunnel to the next one." },
+function HelpOverlay({ onClose, ronin }: { onClose: () => void; ronin: boolean }) {
+  const rows: [string, string][] = [
+    ["Play cards", "Every turn you draw 5 cards and get 3 energy. The gold number on a card is what it costs."],
+    ["Read the enemy", "The sign over an enemy is what it does next. The striped part of your health bar is what you will lose if you do nothing."],
+    ["Block", "Takes the damage instead of you, for this turn only."],
+    ["One life", "Your health is not refilled between the ten floors."],
+    ["Between floors", "Take a boon, then choose a tunnel: easier, richer, or with a stop on the way."],
+    ["REBEL", "Escape after floor 3, 6 or 9 and keep everything. Fall and you keep half. Bosses wait on 4, 8 and 10."],
+    ["Strength", "Added to every hit for the rest of the fight."],
+    ["Vulnerable, Weak", "Vulnerable takes half as much again. Weak hits a quarter less."],
+    ["Poison, Burn", "Poison takes its number in health each turn, then drops by 1. Burn takes 3 a turn."],
+    ["Stun", "The enemy loses its next turn."],
+    ["Exhaust", "The card is gone until the next floor."],
+    ["Powers", "Played once, they work every turn of the fight."],
+    ["Ronin", `The strongest of all, but no master, so nobody can heal the Ronin. Only cutting down an enemy gives ${RONIN_BLOOD} health back.${ronin ? " That is you." : ""}`],
   ];
-  return (
-    <div onClick={onClose} style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.82)", backdropFilter: "blur(6px)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 60, overflowY: "auto", fontFamily: FONT }}>
-      <div onClick={(e) => e.stopPropagation()} style={{ maxWidth: 900, width: "100%" }}>
-        <div style={{ textAlign: "center" }}>
-          <div style={{ fontSize: 11, letterSpacing: "0.5em", color: "#ff66cc" }}>◆ HOW TO FIGHT ◆</div>
-          <div style={{ fontSize: "clamp(20px, 3.5vw, 30px)", fontWeight: 900, letterSpacing: "0.15em", marginTop: 6 }}>CARDS, ENERGY, ONE LIFE BAR</div>
-        </div>
-        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(2, minmax(0, 1fr))", gap: 10, marginTop: 18 }}>
-          {steps.map((x) => (
-            <div key={x.n} style={{ background: "rgba(255,255,255,0.04)", border: `1px solid ${x.c}44`, borderLeft: `3px solid ${x.c}`, borderRadius: 12, padding: "12px 14px" }}>
-              <div style={{ fontSize: 10, letterSpacing: "0.25em", fontWeight: 800, color: x.c }}>{x.n} · {x.t}</div>
-              <div style={{ fontSize: 12.5, lineHeight: 1.55, marginTop: 6, opacity: 0.9 }}>{x.d}</div>
-            </div>
-          ))}
-        </div>
-        <div style={{ fontSize: 9, letterSpacing: "0.3em", color: "rgba(255,255,255,0.5)", marginTop: 18, textAlign: "center" }}>WORDS ON THE CARDS</div>
-        <div style={{ display: "grid", gridTemplateColumns: isMobile ? "1fr" : "repeat(3, minmax(0, 1fr))", gap: "6px 14px", marginTop: 8 }}>
-          {GLOSSARY.map(([k, v]) => (<div key={k} style={{ fontSize: 11, lineHeight: 1.45 }}><span style={{ color: "#fbbf24", fontWeight: 800 }}>{k}</span> <span style={{ opacity: 0.8 }}>— {v}</span></div>))}
-        </div>
-        <div style={{ textAlign: "center", marginTop: 20 }}>
-          <button type="button" onClick={onClose} style={{ fontFamily: FONT, padding: "14px 36px", borderRadius: 14, border: "none", background: "linear-gradient(180deg,#ff3399,#a3126b)", color: "#fff", fontWeight: 900, letterSpacing: "0.2em", fontSize: 13, cursor: "pointer", boxShadow: "0 0 30px #ff339966" }}>⚔ INTO THE HIVE</button>
-          <div style={{ fontSize: 9, opacity: 0.4, marginTop: 8, letterSpacing: "0.2em" }}>THE ? BUTTON BRINGS THIS BACK</div>
-        </div>
-      </div>
-    </div>
-  );
+  return <div className="hb-over" style={{ zIndex: 60 }} onClick={onClose}><div className="hb-pan" style={{ maxWidth: 860 }} onClick={(e) => e.stopPropagation()}><h2>How to play</h2><div className="hb-rule">{rows.map(([a, b]) => <div key={a}><b>{a}</b>{b}</div>)}</div><button type="button" className="hb-pill main" onClick={onClose}>Into the hive</button></div></div>;
 }
 
 function RewardOverlay({ run, onChoose }: { run: Run; onChoose: (o: RewardOffer) => void }) {
-  const offers = run.rewardOffers.filter((o) => o.kind !== "cashout"); const rested = offers.every((o) => o.kind === "skip");
-  const [sel, setSel] = useState<number | null>(rested ? 0 : null);
-  const cash = run.rewardOffers.find((o) => o.kind === "cashout");
-  const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
+  const offers = run.rewardOffers.filter((o) => o.kind !== "cashout"), rested = offers.every((o) => o.kind === "skip"), cash = run.rewardOffers.find((o) => o.kind === "cashout");
+  const [sel, setSel] = useState<number | null>(rested ? 0 : null), m = window.innerWidth < 700;
   return (
-    <div style={{ position: "absolute", inset: 0, background: "rgba(0,0,0,0.78)", backdropFilter: "blur(6px)", display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 16, zIndex: 50, overflowY: "auto" }}>
-      <div style={{ fontSize: 11, letterSpacing: "0.5em", color: "#fbbf24" }}>FLOOR {run.floor} CLEARED · +{run.unbanked} REBEL UNBANKED</div>
-      <div style={{ fontSize: "clamp(22px, 4vw, 34px)", fontWeight: 900, letterSpacing: "0.15em", marginTop: 6 }}>{rested ? "FLOOR CLEARED" : "CHOOSE YOUR BOON"}</div>
-      <div style={{ fontSize: 11, opacity: 0.6, marginTop: 4 }}>HP {run.player.hp}/{run.player.maxHp} · Deck {run.deck.length} cards · Next: Floor {run.floor + 1}</div>
-      <div style={{ display: "flex", flexWrap: "wrap", gap: 12, justifyContent: "center", width: "100%", maxWidth: 980, marginTop: 22 }}>
-        {rested && <div style={{ fontSize: 13, opacity: 0.8 }}>You rested at the camp, so there is no boon this time.</div>}
-        {!rested && offers.map((o, i) => {
-          const isSel = sel === i;
-          const c = o.kind === "card" ? rarityColor(o.card.rarity) : o.kind === "relic" ? getRarityColor(o.relic.rarity) : o.kind === "heal" ? "#4ade80" : "#fbbf24";
-          const tag = o.kind === "card" ? `${o.card.rarity.toUpperCase()} CARD · ${o.card.type.toUpperCase()} · ${o.card.effect.xCost ? "X" : o.card.cost} ⚡` : o.kind === "relic" ? `${o.relic.rarity.toUpperCase()} RELIC` : o.kind === "heal" ? "HEAL" : "BANK IT";
-          return (
-            <button key={i} type="button" onClick={() => setSel(i)} style={{ animation: `hdCard .4s ${i * 0.06}s ease-out both`, width: isMobile ? "46%" : 200, textAlign: "left", fontFamily: FONT, padding: 14, borderRadius: 16, border: `1px solid ${isSel ? c : c + "55"}`, background: isSel ? `linear-gradient(180deg, ${c}33, rgba(0,0,0,0.6))` : "rgba(0,0,0,0.5)", color: "#fff", cursor: "pointer", boxShadow: isSel ? `0 0 30px ${c}66` : "none", transform: isSel ? "translateY(-4px)" : "none", transition: "all .15s" }}>
-              <div style={{ fontSize: 8, letterSpacing: "0.2em", color: c }}>{tag}</div>
-              <div style={{ fontSize: 15, fontWeight: 900, marginTop: 4 }}>{o.title}</div>
-              <div style={{ fontSize: 11, opacity: 0.85, marginTop: 6, lineHeight: 1.35 }}>{o.desc}</div>
-              {o.kind === "relic" && <div style={{ fontSize: 9, marginTop: 6, color: c }}>{describeRelic(o.relic.effect)}</div>}
-              {o.kind === "heal" && <div style={{ fontSize: 9, marginTop: 6, opacity: 0.6 }}>+{HEAL_REWARD} HP now</div>}
-            </button>
-          );
-        })}
-      </div>
-      <button type="button" disabled={sel == null} onClick={() => sel != null && onChoose(offers[sel])} style={{ fontFamily: FONT, marginTop: 22, padding: "14px 34px", borderRadius: 14, border: "1px solid rgba(255,255,255,0.2)", background: sel == null ? "rgba(255,255,255,0.08)" : "linear-gradient(180deg,#ff3399,#a3126b)", color: sel == null ? "rgba(255,255,255,0.35)" : "#fff", fontWeight: 900, letterSpacing: "0.2em", fontSize: 13, cursor: sel == null ? "not-allowed" : "pointer", boxShadow: sel == null ? "none" : "0 0 30px #ff339966" }}>
-        {rested ? "ON TO THE TUNNELS" : "TAKE IT"}
-      </button>
-      <div style={{ fontSize: 10, opacity: 0.55, marginTop: 10, letterSpacing: "0.15em" }}>{DESCENT_TOTAL_FLOORS} FLOORS · BOSSES ON 4 · 8 · 10 · DIE AND YOU KEEP HALF</div>
-      {cash && (
-        <button type="button" onClick={() => onChoose(cash)} style={{ fontFamily: FONT, marginTop: 14, padding: "10px 22px", borderRadius: 12, border: "1px solid rgba(251,191,36,0.45)", background: "rgba(0,0,0,0.5)", color: "#fbbf24", fontWeight: 800, letterSpacing: "0.15em", fontSize: 11, cursor: "pointer" }}>
-          ⚑ OR ESCAPE NOW · BANK {run.unbanked} REBEL AND END THE RUN
-        </button>
-      )}
-    </div>
+    <div className="hb-over"><div className="hb-pan">
+      <h2>{rested ? `Floor ${run.floor} cleared` : "Choose a boon"}</h2>
+      <p>{rested ? "You rested at the camp, so there is no boon this time. " : `Floor ${run.floor} cleared. `}Health {run.player.hp} of {run.player.maxHp}, {run.deck.length} cards, {run.unbanked} REBEL found.</p>
+      {!rested && <div className="hb-cards">{offers.map((o, i) => o.kind === "card"
+        ? <span key={i} style={{ display: "grid", gap: 8, justifyItems: "center" }}><CardFace c={o.card} w={m ? 136 : 172} sel={sel === i} onClick={() => setSel(i)} /><small style={{ color: RARE[o.card.rarity]?.c, fontWeight: 800, fontSize: 15 }}>{RARE[o.card.rarity]?.name}</small></span>
+        : <button key={i} type="button" className={`hb-tile${sel === i ? " sel" : ""}`} aria-pressed={sel === i} onClick={() => setSel(i)} style={{ ["--c" as any]: o.kind === "relic" ? getRarityColor(o.relic.rarity) : o.kind === "heal" ? "#7df0b0" : "#ffd166" }}><b>{o.title}</b><small>{o.kind === "relic" ? "Relic, works for the whole run" : o.kind === "heal" ? "Healing" : "Upgrade"}</small><span>{o.kind === "relic" ? describeRelic(o.relic.effect) : o.desc}</span></button>)}</div>}
+      <div className="hb-two" style={{ position: "sticky", bottom: 0, zIndex: 6, padding: "14px 0 10px", alignSelf: "stretch", justifyContent: "center", background: "linear-gradient(transparent, rgba(8,5,12,.96) 26%)" }}><button type="button" className="hb-pill main" disabled={sel == null} onClick={() => sel != null && onChoose(offers[sel])}>{rested ? "On to the tunnels" : sel == null ? "Pick one" : "Take it"}</button>
+        {cash && <button type="button" className="hb-pill" onClick={() => onChoose(cash)}>Escape now with {run.unbanked} REBEL</button>}</div>
+      <p style={{ fontSize: 15 }}>{cash ? "Escaping ends the run and keeps everything. " : ""}{DESCENT_TOTAL_FLOORS - run.floor} floors to go. If you fall you keep half.</p>
+    </div></div>
   );
 }
-
-const OVER: React.CSSProperties = { position: "absolute", inset: 0, background: "rgba(5,2,8,0.86)", backdropFilter: "blur(6px)", padding: 16, zIndex: 50, overflowY: "auto", display: "flex" };
-const PILL: React.CSSProperties = { fontFamily: FONT, padding: "12px 26px", borderRadius: 12, border: "1px solid rgba(255,255,255,0.22)", background: "rgba(255,255,255,0.07)", color: "#fff", fontWeight: 800, letterSpacing: "0.12em", fontSize: 12, cursor: "pointer" };
 
 /** A tunnel mouth, lit from inside by what waits in it. */
 function Mouth({ kind }: { kind: TunnelKind }) {
@@ -508,83 +406,43 @@ function Mouth({ kind }: { kind: TunnelKind }) {
 }
 
 function PathOverlay({ run, onPick }: { run: Run; onPick: (k: TunnelKind) => void }) {
-  const next = run.floor + 1, boss = isBossFloor(next), m = typeof window !== "undefined" && window.innerWidth < 640;
+  const next = run.floor + 1, boss = isBossFloor(next);
   return (
-    <div style={OVER}>
-      <div style={{ margin: "auto", width: "100%", maxWidth: 860, textAlign: "center" }}>
-        <div style={{ fontSize: "clamp(20px, 4vw, 32px)", fontWeight: 900 }}>Choose your tunnel</div>
-        <div style={{ fontSize: 12, opacity: 0.75, marginTop: 6 }}>{boss ? `A boss waits on floor ${next}. One stop before it.` : `All of them lead to floor ${next}.`} HP {run.player.hp}/{run.player.maxHp}, {run.unbanked} REBEL unbanked</div>
-        <div style={{ display: "flex", flexDirection: m ? "column" : "row", gap: 12, justifyContent: "center", marginTop: 20 }}>
-          {run.paths.map((k, i) => (
-            <button key={k} type="button" onClick={() => onPick(k)} style={{ animation: `hdCard .4s ${i * 0.07}s ease-out both`, flex: m ? "none" : "0 1 260px", display: "flex", flexDirection: m ? "row" : "column", alignItems: "center", gap: 12, padding: m ? 10 : 16, textAlign: m ? "left" : "center", fontFamily: FONT, color: "#fff", background: "#0d0810", border: `1px solid ${TUNNELS[k].color}66`, borderRadius: 14, cursor: "pointer" }}>
-              <span style={{ width: m ? 92 : "82%", flex: "none" }}><Mouth kind={k} /></span>
-              <span><span style={{ display: "block", fontSize: 17, fontWeight: 900, color: TUNNELS[k].color }}>{TUNNELS[k].name}</span><span style={{ display: "block", fontSize: 12, lineHeight: 1.45, opacity: 0.88, marginTop: 4 }}>{TUNNELS[k].text}</span></span>
-            </button>
-          ))}
-        </div>
-      </div>
-    </div>
-  );
-}
-
-function MiniCard({ c, onClick, dim }: { c: Card; onClick?: () => void; dim?: boolean }) {
-  return (
-    <button type="button" disabled={!onClick} onClick={onClick} style={{ fontFamily: FONT, textAlign: "left", padding: 10, minHeight: 92, borderRadius: 12, border: `1px solid ${rarityColor(c.rarity)}88`, background: "#120b16", color: "#fff", cursor: onClick ? "pointer" : "default", opacity: dim ? 0.4 : 1 }}>
-      <span style={{ display: "flex", justifyContent: "space-between", gap: 6, fontSize: 13, fontWeight: 900 }}><span style={{ color: c.up ? "#ffd166" : "#fff" }}>{c.name}</span><span style={{ color: "#fbbf24" }}>{c.effect.xCost ? "X" : c.cost}</span></span>
-      <span style={{ display: "block", fontSize: 11, lineHeight: 1.35, opacity: 0.85, marginTop: 5 }}>{c.text}</span>
-    </button>
+    <div className="hb-over"><div className="hb-pan"><h2>Choose your tunnel</h2><p>{boss ? `A boss waits on floor ${next}. One stop before it. ` : `All of them lead to floor ${next}. `}Health {run.player.hp} of {run.player.maxHp}, {run.unbanked} REBEL found.</p>
+      <div className="hb-way">{run.paths.map((k, i) => <button key={k} type="button" className="hb-tile" onClick={() => onPick(k)} style={{ ["--c" as any]: TUNNELS[k].color, animation: `hdCard .4s ${i * 0.07}s ease-out both` }}><span className="m" style={{ width: "78%" }}><Mouth kind={k} /></span><span><b style={{ display: "block", marginBottom: 5 }}>{TUNNELS[k].name}</b>{TUNNELS[k].text}</span></button>)}</div>
+    </div></div>
   );
 }
 
 function RoomOverlay({ run, onRun }: { run: Run; onRun: (r: Run) => void }) {
-  const room = run.room!; const t = TUNNELS[room.kind]; const [sel, setSel] = useState<number | null>(null);
-  const pend = run.pending; useEffect(() => { setSel(null); }, [pend]);
-  const head = (a: string, b: string) => (<><div style={{ fontSize: "clamp(20px, 4vw, 32px)", fontWeight: 900, color: t.color }}>{a}</div><div style={{ fontSize: 12, opacity: 0.78, marginTop: 6 }}>{b}</div></>);
+  const room = run.room!, t = TUNNELS[room.kind], pend = run.pending, m = window.innerWidth < 700; const [sel, setSel] = useState<number | null>(null);
+  useEffect(() => { setSel(null); }, [pend]);
   if (pend) {
-    const picked = sel != null ? run.deck[sel] : null;
-    const verb = pend.pick === "upgrade" ? "Upgrade" : pend.pick === "remove" ? "Remove" : "Copy";
+    const c = sel != null ? run.deck[sel] : null, verb = pend.pick === "upgrade" ? "Upgrade" : pend.pick === "remove" ? "Remove" : "Copy", w = m ? 104 : 132;
     return (
-      <div style={{ ...OVER, flexDirection: "column", overflow: "hidden" }}>
-        <div style={{ textAlign: "center" }}>{head(`${verb} which card?`, pend.pick === "remove" ? "It is gone for the rest of the run." : pend.pick === "copy" ? "You will have two of it." : "A card can be upgraded once.")}</div>
-        <div style={{ flex: 1, minHeight: 0, overflowY: "auto", width: "100%", maxWidth: 900, margin: "14px auto", display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(150px, 1fr))", gap: 10, padding: 3, alignContent: "start" }}>
-          {run.deck.map((c, i) => { const no = pend.pick === "upgrade" && c.up; return <div key={i} style={{ display: "grid", borderRadius: 13, outline: sel === i ? `2px solid ${t.color}` : "none" }}><MiniCard c={c} dim={!!no} onClick={no ? undefined : () => setSel(i)} /></div>; })}
-        </div>
-        {picked && pend.pick === "upgrade" && <div style={{ width: "100%", maxWidth: 420, margin: "0 auto 10px", display: "grid", gridTemplateColumns: "1fr auto 1fr", gap: 8, alignItems: "center" }}><MiniCard c={picked} /><span style={{ color: t.color, fontSize: 20 }}>→</span><MiniCard c={upgradeCard(picked)} /></div>}
-        <div style={{ display: "flex", gap: 10, justifyContent: "center", paddingBottom: 4 }}>
-          <button type="button" style={PILL} onClick={() => onRun(cancelPick(run))}>Back</button>
-          <button type="button" disabled={!picked} style={{ ...PILL, background: picked ? t.color : "rgba(255,255,255,0.05)", color: picked ? "#120a10" : "rgba(255,255,255,0.4)", cursor: picked ? "pointer" : "not-allowed" }} onClick={() => sel != null && onRun(pickCardFor(run, sel))}>{verb}{picked ? ` ${picked.name}` : ""}</button>
-        </div>
-      </div>
+      <div className="hb-over"><div className="hb-pan"><h2 style={{ color: t.color }}>{verb} which card?</h2><p>{pend.pick === "remove" ? "It is gone for the rest of the run." : pend.pick === "copy" ? "You will have two of it." : "A card can be upgraded once."}</p>
+        <div className="hb-cards">{run.deck.map((x, i) => { const no = pend.pick === "upgrade" && x.up; return <CardFace key={i} c={sel === i && pend.pick === "upgrade" ? upgradeCard(x) : x} w={w} sel={sel === i} off={no} onClick={no ? undefined : () => setSel(i)} />; })}</div>
+        <div className="hb-two" style={{ position: "sticky", bottom: 0, padding: "22px 0 10px", zIndex: 6, alignSelf: "stretch", justifyContent: "center", background: "linear-gradient(transparent, rgba(8,5,12,.96) 26%)" }}><button type="button" className="hb-pill" onClick={() => onRun(cancelPick(run))}>Back</button><button type="button" className="hb-pill main" disabled={!c} onClick={() => sel != null && onRun(pickCardFor(run, sel))}>{verb}{c ? ` ${c.name}` : ""}</button></div>
+      </div></div>
     );
   }
-  const sub = room.kind === "camp" ? "Pick one, then the fight." : room.kind === "shrine" ? "Take one bargain, or walk past." : `You carry ${run.unbanked} REBEL you have not banked. Buy as much as you like.`;
   return (
-    <div style={OVER}>
-      <div style={{ margin: "auto", width: "100%", maxWidth: 860, textAlign: "center" }}>
-        <div style={{ width: "clamp(64px, 14vh, 120px)", margin: "0 auto 8px" }}><Mouth kind={room.kind} /></div>
-        {head(t.name, sub)}
-        <div style={{ fontSize: 12, marginTop: 4, color: "#ff9db4" }}>HP {run.player.hp}/{run.player.maxHp}</div>
-        <div style={{ display: "grid", gridTemplateColumns: typeof window !== "undefined" && window.innerWidth < 640 ? "1fr 1fr" : "repeat(auto-fit, minmax(150px, 230px))", gap: 10, justifyContent: "center", marginTop: 18 }}>
-          {room.acts.map((a) => { const no = actBlocked(run, a); const c = a.card ? rarityColor(a.card.rarity) : a.relic ? getRarityColor(a.relic.rarity) : t.color; return (
-            <button key={a.id} type="button" disabled={!!no} onClick={() => onRun(roomAct(run, a.id))} style={{ fontFamily: FONT, textAlign: "left", padding: 14, borderRadius: 14, border: `1px solid ${c}77`, background: "#120b16", color: "#fff", opacity: no ? 0.45 : 1, cursor: no ? "not-allowed" : "pointer" }}>
-              <span style={{ display: "flex", justifyContent: "space-between", gap: 8, fontSize: 15, fontWeight: 900 }}><span style={{ color: c }}>{a.title}</span>{a.card && <span style={{ color: "#fbbf24" }}>{a.card.effect.xCost ? "X" : a.card.cost}⚡</span>}</span>
-              <span style={{ display: "block", fontSize: 12, lineHeight: 1.4, opacity: 0.88, marginTop: 5 }}>{a.desc}</span>
-              {a.relic && <span style={{ display: "block", fontSize: 11, marginTop: 5, color: c }}>{describeRelic(a.relic.effect)}</span>}
-              {(a.cost || no) && <span style={{ display: "block", fontSize: 12, fontWeight: 800, marginTop: 8, color: no ? "#ff9db4" : "#fbbf24" }}>{no || `${a.cost} REBEL`}</span>}
-            </button>); })}
-        </div>
-        {room.kind !== "camp" && <button type="button" style={{ ...PILL, marginTop: 20 }} onClick={() => onRun(leaveRoom(run))}>{room.kind === "smuggler" ? `On to floor ${run.floor + 1}` : "Walk past"}</button>}
-      </div>
-    </div>
+    <div className="hb-over"><div className="hb-pan"><div style={{ width: 110, margin: "0 auto 8px" }}><Mouth kind={room.kind} /></div><h2 style={{ color: t.color }}>{t.name}</h2>
+      <p>{room.kind === "camp" ? "Pick one, then the fight." : room.kind === "shrine" ? "Take one bargain, or walk past." : `You carry ${run.unbanked} REBEL you have not banked. Buy as much as you like.`} Health {run.player.hp} of {run.player.maxHp}.</p>
+      <div className="hb-cards">{room.acts.map((a) => { const no = actBlocked(run, a), take = () => { if (!no) onRun(roomAct(run, a.id)); }; return a.card
+        ? <span key={a.id} className="hb-buy"><CardFace c={a.card} w={m ? 136 : 160} off={!!no} onClick={take} /><span style={no ? { color: "#ff9d8f" } : undefined}>{no || `${a.cost} REBEL`}</span></span>
+        : <button key={a.id} type="button" disabled={!!no} className="hb-tile" onClick={take} style={{ ["--c" as any]: a.relic ? getRarityColor(a.relic.rarity) : t.color }}><b>{a.title}</b>{a.relic && <small>Relic, works for the whole run</small>}<span>{a.relic ? describeRelic(a.relic.effect) : a.desc}</span>{(a.cost || no) && <i style={no ? { color: "#ff9d8f" } : undefined}>{no || `${a.cost} REBEL`}</i>}</button>; })}</div>
+      {room.kind !== "camp" && <button type="button" className="hb-pill" onClick={() => onRun(leaveRoom(run))}>{room.kind === "smuggler" ? `On to floor ${run.floor + 1}` : "Walk past"}</button>}
+    </div></div>
   );
 }
 
 function describeRelic(e: import("./relics").RelicEffect): string {
   const bits: string[] = [];
-  if (e.damageMult) bits.push(`${e.damageMult > 1 ? "+" : ""}${Math.round((e.damageMult - 1) * 100)}% dmg`);
-  if (e.maxHpAdd) bits.push(`${e.maxHpAdd > 0 ? "+" : ""}${e.maxHpAdd} max HP`);
+  if (e.damageMult) bits.push(`${e.damageMult > 1 ? "+" : ""}${Math.round((e.damageMult - 1) * 100)}% damage`);
+  if (e.maxHpAdd) bits.push(`${e.maxHpAdd > 0 ? "+" : ""}${e.maxHpAdd} max health`);
   if (e.critChanceAdd) bits.push(`+${Math.round(e.critChanceAdd * 100)}% crit`);
-  if (e.critDamageAdd) bits.push(`+${Math.round(e.critDamageAdd * 30)}% dmg`);
+  if (e.critDamageAdd) bits.push(`+${Math.round(e.critDamageAdd * 30)}% damage`);
   if (e.healOnKill) bits.push(`heal ${e.healOnKill} per kill`);
   if (e.ignite) bits.push("attacks burn");
   if (e.reviveOnce) bits.push("revive once at 40%");
@@ -593,5 +451,5 @@ function describeRelic(e: import("./relics").RelicEffect): string {
   if (e.attackSpeedMult) bits.push(`${Math.round((e.attackSpeedMult - 1) * 100)}% follow-up hit`);
   if (e.specialCooldownMult) bits.push("faction card costs 1 less");
   if (e.rebelGainMult) bits.push(`+${Math.round((e.rebelGainMult - 1) * 100)}% REBEL`);
-  return bits.join(" · ");
+  return bits.join(", ").replace(/^./, (x) => x.toUpperCase());
 }

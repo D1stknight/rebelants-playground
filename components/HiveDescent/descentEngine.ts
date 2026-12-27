@@ -27,6 +27,11 @@ export const BASE_ENERGY = 3;
 export const HAND_SIZE = 5;
 export const HEAL_REWARD = 30;
 export const BURN_DAMAGE = 3;
+// The Ronin rule, the same in every game: the strongest of all, but no master, so nobody heals the Ronin. No Mend, no rest, no
+// healing cards. Only cutting down an enemy gives some health back.
+export const isRonin = (r: { factionId: string }) => r.factionId === "ronin";
+export const RONIN_BLOOD = 5;
+const healingCard = (c: Card) => !!(c.effect.heal || c.effect.lifesteal || c.effect.power === "regen");
 const ENEMY_HP_SCALE = 0.10, ENEMY_DMG_SCALE = 0.06;
 const ENEMY_HP_BASE = 0.8, ENEMY_DMG_BASE = 0.55;   // archetype stats were tuned for the old real-time game
 
@@ -77,14 +82,14 @@ export type Ev =
   | { t: "floorClear"; floor: number; rebel: number }
   | { t: "turn"; n: number };
 
-export type RewardOffer = { kind: "card"; card: Card; title: string; desc: string } | { kind: "relic"; relic: Relic; title: string; desc: string } | { kind: "heal"; title: string; desc: string } | { kind: "cashout"; title: string; desc: string } | { kind: "skip"; title: string; desc: string };
+export type RewardOffer = { kind: "card"; card: Card; title: string; desc: string } | { kind: "relic"; relic: Relic; title: string; desc: string } | { kind: "heal"; title: string; desc: string } | { kind: "hone"; title: string; desc: string } | { kind: "cashout"; title: string; desc: string } | { kind: "skip"; title: string; desc: string };
 export type Phase = "intro" | "battle" | "reward" | "path" | "room" | "dead" | "victory" | "cashout";
 
 // ── Tunnels: after every boon you choose how to reach the next floor ──────────
 export type TunnelKind = "hunt" | "royal" | "camp" | "shrine" | "smuggler";
 export const TUNNELS: Record<TunnelKind, { name: string; text: string; color: string }> = {
-  hunt: { name: "Hunting tunnel", text: "You catch them tired: enemies start with 15% less HP.", color: "#f0a35a" },
-  royal: { name: "Royal tunnel", text: "Enemies have 35% more HP and hit harder. The boon after it is rare or better, with a relic.", color: "#ff5f8f" },
+  hunt: { name: "Hunting tunnel", text: "You catch them tired: enemies start with 15% less health.", color: "#f0a35a" },
+  royal: { name: "Royal tunnel", text: "Enemies have 35% more health and hit harder. The boon after it is rare or better, with a relic.", color: "#ff5f8f" },
   camp: { name: "Ember camp", text: "Rest or sharpen a card first. No boon after the fight.", color: "#ffcf6b" },
   shrine: { name: "Old shrine", text: "A bargain waits: burn a card, or pay in blood for power.", color: "#b48cff" },
   smuggler: { name: "Smuggler", text: "Spend REBEL you have not banked on cards, relics and upgrades.", color: "#6fd6a8" },
@@ -277,6 +282,7 @@ function checkEnemyDeaths(run: Run, evs: Ev[]) {
     run.unbanked += share;
     evs.push({ t: "enemyDown", enemy: e.id, name: e.name, rebel: share });
     if (p.healOnKill > 0) { const h = Math.min(p.healOnKill, p.maxHp - p.hp); if (h > 0) { p.hp += h; evs.push({ t: "heal", who: "player", amount: h }); } }
+    if (isRonin(run)) { const h = Math.min(RONIN_BLOOD, p.maxHp - p.hp); if (h > 0) { p.hp += h; evs.push({ t: "heal", who: "player", amount: h }); } }
     if (p.powers.bloodlust) { p.strength += 2 * p.powers.bloodlust; evs.push({ t: "status", who: "player", status: "strength", amount: 2 * p.powers.bloodlust }); }
   }
 }
@@ -428,7 +434,7 @@ export function makeRewardOffers(run: Run): RewardOffer[] {
   const pickCard = (i: number): Card => {
     const rr = roll(run.seed, `cr${run.floor}.${i}`);
     const rarity = rr < legendaryChance ? "legendary" : rr < legendaryChance + rareChance ? "rare" : "common";
-    const pool = CARD_POOL.filter((c) => c.rarity === rarity && !offers.some((o) => o.kind === "card" && o.card.id === c.id));
+    const pool = CARD_POOL.filter((c) => c.rarity === rarity && !(isRonin(run) && healingCard(c)) && !offers.some((o) => o.kind === "card" && o.card.id === c.id));
     return pool[Math.floor(roll(run.seed, `cp${run.floor}.${i}`) * pool.length)];
   };
   // one of your faction's own cards shows up on about every other floor
@@ -436,16 +442,19 @@ export function makeRewardOffers(run: Run): RewardOffer[] {
   for (let i = 0; i < (showOwn ? 2 : 3); i++) { const c = pickCard(i); offers.push({ kind: "card", card: c, title: c.name, desc: c.text }); }
   if (showOwn) { const c = own[Math.floor(roll(run.seed, `fp${run.floor}`) * own.length)]; offers.push({ kind: "card", card: c, title: c.name, desc: c.text }); }
   if (royal || roll(run.seed, `relic${run.floor}`) < (run.floor % 2 === 0 ? 0.85 : 0.45)) { const relic = pickRelic(run, String(run.floor)); if (relic) offers.push({ kind: "relic", relic, title: relic.name, desc: relic.flavor }); }
-  offers.push({ kind: "heal", title: "Mend", desc: `Restore ${HEAL_REWARD} HP` });
+  if (isRonin(run)) offers.push({ kind: "hone", title: "Hone", desc: "No master, no healer. Two random cards of yours are upgraded instead." });
+  else offers.push({ kind: "heal", title: "Mend", desc: `Restore ${HEAL_REWARD} health` });
   if (canCashOut(run)) offers.push({ kind: "cashout", title: "Escape the hive", desc: `Bank ${run.unbanked} REBEL and leave` });
   return offers;
 }
 
+function hone(run: Run, tag: string) { for (let i = 0; i < 2; i++) { const idx = run.deck.map((c, k) => (c.up ? -1 : k)).filter((k) => k >= 0); if (idx.length) { const k = idx[Math.floor(roll(run.seed, `${tag}${run.floor}.${i}`) * idx.length)]; run.deck[k] = upgradeCard(run.deck[k]); } } }
 export function chooseReward(run0: Run, offer: RewardOffer): Run {
   const run = clone(run0);
   if (run.phase !== "reward") return run;
   if (offer.kind === "card") run.deck.push(offer.card);
   else if (offer.kind === "heal") run.player.hp = Math.min(run.player.maxHp, run.player.hp + HEAL_REWARD);
+  else if (offer.kind === "hone") hone(run, "ho");
   else if (offer.kind === "relic") { run.relics.push(offer.relic); run.player = applyRelic(run.player, offer.relic); }
   else if (offer.kind === "cashout") { run.phase = "cashout"; run.banked = run.unbanked; return run; }
   run.phase = "path"; run.rewardOffers = []; run.paths = makePaths(run);
@@ -474,13 +483,13 @@ export function choosePath(run0: Run, kind: TunnelKind): Run {
 const SMITH = "Upgrade a card in your deck";
 function makeRoom(run: Run, kind: "camp" | "shrine" | "smuggler"): Room {
   const f = run.floor + 1;
-  if (kind === "camp") { const h = Math.round(run.player.maxHp * 0.3); return { kind, acts: [{ id: "rest", title: "Rest", desc: `Restore ${h} HP` }, { id: "smith", title: "Sharpen", desc: SMITH, pick: "upgrade" }] }; }
+  if (kind === "camp") { const h = Math.round(run.player.maxHp * 0.3); return { kind, acts: [{ id: "rest", title: "Rest", desc: `Restore ${h} health` }, { id: "smith", title: "Sharpen", desc: SMITH, pick: "upgrade" }] }; }
   if (kind === "shrine") {
-    const pool: RoomAct[] = [{ id: "burn", title: "Burn a card", desc: "Remove a card from your deck for good", pick: "remove" }, { id: "blood", title: "Blood for steel", desc: "Lose 8 HP. Two random cards are upgraded" }, { id: "flesh", title: "Flesh for a relic", desc: "Lose 10 max HP. Gain a relic" }, { id: "echo", title: "Echo", desc: "Lose 6 HP. Copy a card in your deck", pick: "copy" }];
+    const pool: RoomAct[] = [{ id: "burn", title: "Burn a card", desc: "Remove a card from your deck for good", pick: "remove" }, { id: "blood", title: "Blood for steel", desc: "Lose 8 health. Two random cards are upgraded" }, { id: "flesh", title: "Flesh for a relic", desc: "Your full health drops by 10. Gain a relic" }, { id: "echo", title: "Echo", desc: "Lose 6 health. Copy a card in your deck", pick: "copy" }];
     const first = Math.floor(roll(run.seed, `sh${f}`) * pool.length); const a = pool.splice(first, 1)[0]; const b = pool[Math.floor(roll(run.seed, `si${f}`) * pool.length)];
     return { kind, acts: [a, b] };
   }
-  const acts: RoomAct[] = []; const own = FACTION_POOL[run.factionId] || []; const rare = CARD_POOL.filter((c) => c.rarity !== "common");
+  const acts: RoomAct[] = []; const own = FACTION_POOL[run.factionId] || []; const rare = CARD_POOL.filter((c) => c.rarity !== "common" && !(isRonin(run) && healingCard(c)));
   const c1 = own.length ? own[Math.floor(roll(run.seed, `sm${f}`) * own.length)] : rare[0]; const c2 = rare[Math.floor(roll(run.seed, `sn${f}`) * rare.length)];
   acts.push({ id: "c1", title: c1.name, desc: c1.text, card: c1, cost: 50 }, { id: "c2", title: c2.name, desc: c2.text, card: c2, cost: c2.rarity === "legendary" ? 120 : 70 });
   const relic = pickRelic(run, `s${f}`); if (relic) acts.push({ id: "relic", title: relic.name, desc: relic.flavor, relic, cost: relic.rarity === "legendary" ? 200 : relic.rarity === "rare" ? 140 : 100 });
@@ -490,9 +499,10 @@ function makeRoom(run: Run, kind: "camp" | "shrine" | "smuggler"): Room {
 
 export function actBlocked(run: Run, a: RoomAct): string | null {
   if (a.used) return "Done";
+  if (a.id === "rest" && isRonin(run)) return "The Ronin has no master, so nobody heals the Ronin";
   if (a.cost && run.unbanked < a.cost) return `Needs ${a.cost} REBEL`;
-  if ((a.id === "blood" && run.player.hp <= 8) || (a.id === "echo" && run.player.hp <= 6)) return "Not enough HP";
-  if (a.id === "flesh" && run.player.maxHp <= 40) return "Not enough HP";
+  if ((a.id === "blood" && run.player.hp <= 8) || (a.id === "echo" && run.player.hp <= 6)) return "Not enough health";
+  if (a.id === "flesh" && run.player.maxHp <= 40) return "Not enough health";
   if (a.pick === "upgrade" && !run.deck.some((c) => !c.up)) return "Everything is sharp";
   if (a.pick === "remove" && run.deck.length <= 6) return "Your deck is already small";
   return null;
