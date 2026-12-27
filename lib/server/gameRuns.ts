@@ -23,6 +23,7 @@ import { etDay } from "./day";
 import { redis } from "./redis";
 import { pointsConfig as DEFAULTS } from "../pointsConfig";
 import { GP_PAYOUT } from "../rgpConfig";
+import { isLevel, levelMaxPayout, levelOf, type LevelId } from "../factionWarsLevels";
 
 export const ECON_KEY = "ra:config:economy";
 
@@ -100,6 +101,8 @@ export type Run = {
   entry: number;
   max: number;
   startedAt: number;
+  /** Faction Wars: the difficulty level the entry was paid for (it sets the most the run can pay) */
+  level?: LevelId;
 };
 
 const RUN_TTL = 6 * 60 * 60;
@@ -112,15 +115,24 @@ const dayKey = (game: string, day: string) => `ra:payouts:day:${day}:${game}`;
 
 export const guardMode = (cfg: any): "enforce" | "watch" => (cfg?.payoutGuard === "watch" ? "watch" : "enforce");
 
-export async function openRun(o: { game: RunGame; userId: string; playerId: string; entry: number; cfg: any }): Promise<Run> {
+// Faction Wars on a difficulty level: what a perfect win on that level pays, bonuses included. An admin limit below
+// the default lowers it in the same measure.
+function levelLimit(cfg: any, level: LevelId): number {
+  const top = levelMaxPayout(num(cfg?.rewards?.ultra, 300), num(cfg?.factionWarsPlunderBonus, 50), levelOf(level));
+  return Math.floor(top * Math.min(1, num(cfg?.factionWarsMaxPayout, DEFAULT_MAX_PAYOUT["faction-wars"]) / DEFAULT_MAX_PAYOUT["faction-wars"]));
+}
+
+export async function openRun(o: { game: RunGame; userId: string; playerId: string; entry: number; cfg: any; level?: unknown }): Promise<Run> {
+  const level = o.game === "faction-wars" && isLevel(o.level) ? o.level : undefined;
   const run: Run = {
     id: `r${Date.now().toString(36)}${randomBytes(9).toString("hex")}`,
     game: o.game,
     userId: o.userId,
     playerId: o.playerId,
     entry: o.entry,
-    max: Math.max(0, Math.floor(RUN_RULES[o.game].maxPayout(o.cfg, o.entry))),
+    max: level ? levelLimit(o.cfg, level) : Math.max(0, Math.floor(RUN_RULES[o.game].maxPayout(o.cfg, o.entry))),
     startedAt: Date.now(),
+    ...(level ? { level } : {}),
   };
   await redis.set(runKey(run.id), JSON.stringify(run), { ex: RUN_TTL });
   return run;
