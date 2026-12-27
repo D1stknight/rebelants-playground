@@ -68,7 +68,7 @@ export type FactionWarsArenaProps = {
   /** fighting-game bars over the picture (names, health); `center` goes between them */
   hud?: { center: string };
   /** another place than the faction arenas (Hive Descent films its finishers in the cave), with its own colours */
-  place?: { node: (mood: FightStage["mood"]) => React.ReactNode; fog: string; ambient: string; key: string; motes: string };
+  place?: { node: (stage: FightStage) => React.ReactNode; fog: string; ambient: string; key: string; motes: string };
   /** both fighters are loaded and drawn */
   onReady?: () => void;
   /** optional game sound hooks (useFWAudio().sfx) for the finishing moves */
@@ -529,7 +529,7 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
       <Canvas dpr={dpr} shadows gl={{ alpha: false, antialias: true, powerPreference: "high-performance" }} camera={{ position: [0, CAM_BASE.y, CAM_BASE.z], fov: CAM_BASE.fov, near: 0.1, far: 60 }} style={{ position: "absolute", inset: 0 }}>
         <PerformanceMonitor onDecline={() => setStep((n) => { if (n >= 2) setFxOn(false); return Math.min(3, n + 1); })} />
         <Borrowed />
-        {own ? own.node(stage.mood) : <><ArenaPlace stage={stage} low={low} home={place} /><Suspense fallback={null}><Guardians home={place} low={low} /></Suspense></>}
+        {own ? own.node(stage) : <><ArenaPlace stage={stage} low={low} home={place} /><Suspense fallback={null}><Guardians home={place} low={low} /></Suspense></>}
         <Atmosphere fog={pal.fog} dir={dir} deep />
         <CameraRig dir={dir} stage={stage} />
         <Lights pal={pal} playerColor={player.color} enemyColor={enemy.color} dir={dir} stage={stage} />
