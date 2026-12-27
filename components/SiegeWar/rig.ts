@@ -1,6 +1,7 @@
 // @ts-nocheck
 import * as THREE from 'three';
 import {GLTFLoader} from 'three/examples/jsm/loaders/GLTFLoader.js';
+import {clone as skClone} from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {MeshoptDecoder} from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 export const loader=new GLTFLoader(); loader.setMeshoptDecoder(MeshoptDecoder);
 const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z);
@@ -86,3 +87,20 @@ export class LeftGrip{ constructor(body,lg0,sw,grip,lo,hi){ const B=(n)=>bone(bo
     const set=(n,q)=>{n.quaternion.copy(n.parent.getWorldQuaternion(Q()).invert().multiply(q));n.updateWorldMatrix(false,false)}; const swing=(n,f,t)=>set(n,Q().setFromUnitVectors(f.normalize(),t.normalize()).multiply(n.getWorldQuaternion(Q())));
     swing(arm,B.clone().sub(A),E.clone().sub(A)); fore.updateWorldMatrix(false,false); hand.updateWorldMatrix(false,false); const B2=W(fore),C2=W(hand); swing(fore,C2.sub(B2),T2.clone().sub(B2)); set(hand,nq);
     const q=Q(); for(const x of this.f){ if(x.to){x.l.quaternion.slerp(x.to,w);continue} q.copy(x.ri).multiply(x.r.quaternion); q.set(q.x,-q.y,-q.z,q.w); q.premultiply(x.lr); x.l.quaternion.slerp(q,w) } } }
+
+// ---------- which way the edge looks. The recorded moves were made with a plain stick, so the hand alone does not say it: held still,
+// the edge looks away from the body and down; in a cut it goes ahead of the blade, never the flat. The weapon turns a little about its
+// own handle inside the fists, and in a backhand cut a good deal, as the wrists would do it.
+const EC=-1.05, ER=1.85, EV=2.75, trk=new WeakMap(), wrapA=(x)=>Math.atan2(Math.sin(x),Math.cos(x));
+/** the turn for every 30th of a second of a clip, learnt once from the clip itself */
+function edgeTrack(scene,gr,clip){ let c=trk.get(scene); if(!c)trk.set(scene,c={m:new Map(),root:null}); const got=c.m.get(clip.name); if(got)return got; if(!c.root){ c.root=skClone(scene); c.root.position.set(0,0,0); c.root.rotation.set(0,0,0); c.root.updateMatrixWorld(true); c.mx=new THREE.AnimationMixer(c.root); c.h=bone(c.root,'RightHand'); c.g=gripMatrix(gr) }
+  const dt=1/30,n=Math.max(2,Math.ceil(clip.duration/dt)+1),a=c.mx.clipAction(clip),X=[],Z=[],T=[],Yb=[],m=new THREE.Matrix4(); a.reset().play(); for(let i=0;i<n;i++){ a.time=Math.min(clip.duration-1e-3,i*dt); c.mx.update(0); c.root.updateMatrixWorld(true); m.multiplyMatrices(c.h.matrixWorld,c.g); X.push(V().setFromMatrixColumn(m,0).normalize()); Z.push(V().setFromMatrixColumn(m,2).normalize()); const y=V().setFromMatrixColumn(m,1).normalize(); Yb.push(y); T.push(V().setFromMatrixPosition(m).addScaledVector(y,.8)) } a.stop(); c.mx.uncacheClip(clip);
+  // raised for all to see (a cheer, a flip): the broad side to the front
+  const show=/^(rallying|backflip|front_flip|game_)/.test(clip.name), rest=V(0,-.55,1), px=[],pz=[],ok=(f,r=ER)=>Math.abs(wrapA(f-EC))<=r;
+  for(let i=0;i<n;i++){ let x=Math.cos(EC)*.3,z=Math.sin(EC)*.3; if(show){ const d=V().crossVectors(Yb[i],V(0,0,1)); let ex=d.dot(X[i]),ez=d.dot(Z[i]); const q=i?Math.atan2(pz[i-1],px[i-1]):EC; if(Math.cos(Math.atan2(ez,ex)-q)<0){ex=-ex;ez=-ez} x=x*.3+ex*1.5; z=z*.3+ez*1.5; }
+    const rx=rest.dot(X[i]),rz=rest.dot(Z[i]); if(!show&&ok(Math.atan2(rz,rx))){x+=rx*.8;z+=rz*.8}
+    const j=Math.max(1,Math.min(n-1,i)), v=T[j].clone().sub(T[j-1]).divideScalar(dt), s=Math.hypot(v.dot(X[i]),v.dot(Z[i])); if(s>5&&!show){ const f=Math.atan2(v.dot(Z[i]),v.dot(X[i])); if(ok(f,EV)){const w=Math.min(9,((s-5)/6)**2*3); x+=Math.cos(f)*w; z+=Math.sin(f)*w} } px.push(x);pz.push(z) }
+  const out=new Float32Array(n); for(let i=0;i<n;i++){ let x=0,z=0; for(let k=-5;k<=5;k++){const j=i+k;if(j<0||j>=n)continue;const w=Math.exp(-k*k/3);x+=px[j]*w;z+=pz[j]*w} out[i]=EC+Math.max(-EV,Math.min(EV,wrapA(Math.atan2(z,x)-EC))) } c.m.set(clip.name,out); return out }
+/** put the weapon in `o` where the weapon itself would go; call step after the mixer */
+export class EdgeRoll{ constructor(scene,gr,sw){ this.scene=scene;this.gr=gr; this.in=new THREE.Group(); this.in.add(sw); this.in.rotation.y=-EC; this.o=new THREE.Group(); this.o.add(this.in); this.o.userData={...sw.userData}; this.a=EC }
+  step(clip,t,dt){ let f=EC; if(clip){ const k=edgeTrack(this.scene,this.gr,clip),q=Math.max(0,Math.min(k.length-1.001,t*30)),i=q|0; f=k[i]+wrapA(k[i+1]-k[i])*(q-i) } this.a+=(f-this.a)*Math.min(1,dt*22); this.in.rotation.y=-this.a } }
