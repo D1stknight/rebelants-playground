@@ -1078,7 +1078,7 @@ export default function Raid() {
   };
   const faction = FACTION_DATA[factionId] ?? FACTION_DATA['ashigaru'];
   // fetch the 3D battle while the squad is being picked, so the raid starts without a wait
-  React.useEffect(() => { const t = setTimeout(() => { import("./Raid3D/battle").then((m: any) => m.preloadRaid(factionId)).catch(() => {}); }, 2500); return () => clearTimeout(t); }, [factionId]);
+  React.useEffect(() => { const t = setTimeout(() => { import("./Raid3D/battle").then((m: any) => m.preloadRaid(factionId, captainsFor(picks, squad.length ? squad : DEFAULT_SQUAD, factionId, "").map((c) => c.url))).catch(() => {}); }, 1200); return () => clearTimeout(t); }, [factionId, picks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Expose current faction to BattleScene via window (client-only)
   if (typeof window !== 'undefined') {
