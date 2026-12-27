@@ -8,7 +8,7 @@ import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { loader, learnGrip, normSword, holdSword } from "../SiegeWar/rig";
+import { loader, learnGrip, mend, normSword, holdSword } from "../SiegeWar/rig";
 import { makeCloth } from "../SiegeWar/cloth";
 
 const NOISE = "float h(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h(i),h(i+vec2(1,0)),f.x),mix(h(i+vec2(0,1)),h(i+vec2(1,1)),f.x),f.y);}float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vn(p);p=p*2.03+17.1;a*=.5;}return s;}";
@@ -66,7 +66,7 @@ export class RebelStage {
     if (this.models.has(url)) return this.models.get(url); const job = (async () => {
       let data = null; const ahead = this.bytes.get(url); if (ahead) { data = await ahead.catch(() => null); this.bytes.delete(url); }
       if (!data) { const r = await fetch(url); if (!r.ok) throw new Error("model " + r.status); const tot = +r.headers.get("content-length") || 0, rd = r.body.getReader(), ch = []; let got = 0; for (;;) { const { done, value } = await rd.read(); if (done) break; ch.push(value); got += value.length; if (tot) on?.(got / tot); } data = await new Blob(ch).arrayBuffer(); }
-      const g = await loader.parseAsync(data, ""), by = Object.fromEntries(g.animations.map((c) => [c.name, c])); for (const c of g.animations) c.tracks = c.tracks.filter((t) => !/\.scale$/.test(t.name) && (!/\.position$/.test(t.name) || /Hips/.test(t.name)));
+      const g = await loader.parseAsync(data, ""); mend(g.animations); const by = Object.fromEntries(g.animations.map((c) => [c.name, c])); for (const c of g.animations) c.tracks = c.tracks.filter((t) => !/\.scale$/.test(t.name) && (!/\.position$/.test(t.name) || /Hips/.test(t.name)));
       const root = new THREE.Group(); root.add(g.scene); const cut = { value: 2.6 }, dark = { value: 0 }; g.scene.traverse((o) => { if (!o.isMesh) return; o.frustumCulled = false; o.castShadow = o.receiveShadow = true; const m = (o.material = o.material.clone()); this.dress(m, cut, dark); });
       let wBack = null, wHand = null; if (weapon) { try { const b = await (this.backs[weapon] ||= loader.loadAsync(`${M}${weapon}_back.glb`)); wBack = wearBack(g.scene, b, weapon, hilt); if (wBack) this.dress(wBack.material, cut, dark); } catch { delete this.backs[weapon]; } }
       if (weapon && by.sword_idle && by.sword_combo) { const gr = learnGrip(g.scene, [by.sword_idle, by.sword_combo, by.sword_power_slash].filter(Boolean)); const w = (this.swords[weapon] ||= normSword(await loader.loadAsync(`${M}${weapon}_drawn.glb`), 1.12)).clone(); w.material = w.material.clone(); w.material.metalness = 0.75; w.material.roughness = 0.26; this.dress(w.material, cut, dark); w.frustumCulled = false; w.castShadow = true; holdSword(g.scene, w, gr); wHand = w; w.visible = !wBack; }

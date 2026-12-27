@@ -3,6 +3,8 @@
 // [clip, from, to (seconds in the clip), speed, sword still in the hand]. After SHEATHE it hangs on the back.
 export type Move = [string, number, number, number, boolean];
 export const SHEATHE: Move = ["sword_sheathe", 0.1, 0.92, 1.35, true];
+/** the other way round: the hand goes to the hilt over the shoulder and brings the sword back to the guard */
+export const DRAW: Move = ["sword_sheathe", 0.9, 0.12, -1.5, true];
 export const WINS: Move[][] = [
   [SHEATHE, ["do_bow", 0.15, 1.9, 1.05, false]],
   [["rallying", 1.8, 4.6, 1.15, true]],
