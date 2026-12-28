@@ -54,7 +54,7 @@ function useRaidAudio() {
   return { muted, toggleMute, startMarch, stopMarch, sfx };
 }
 import { addWin } from "../lib/winsStore";
-import { calcSquadCost, CRATES, isRaidLevel, isSquad, raidLevel, RONIN_BONUS, SIGNS, SQUAD_SIZE, type AntRole, type AntSlot, type Fort, type RaidLevelId, type Rarity, type SignId } from "../lib/raidRules";
+import { ALIKE, alike, calcSquadCost, CRATES, isRaidLevel, isSquad, knowsLine, raidLevel, RONIN_BONUS, SIGNS, SQUAD_SIZE, type AntRole, type AntSlot, type Fort, type RaidLevelId, type Rarity, type SignId } from "../lib/raidRules";
 import FortPanel, { SignMark } from "./Raid3D/FortPanel";
 import SquadBuilder from "./Raid3D/SquadBuilder";
 import BuyPointsModal from "./BuyPointsModal";
@@ -222,13 +222,14 @@ function LaunchAnimation() {
 // ── Result Modal ──────────────────────────────────────────────────────────────
 
 /** why they fell: every lost ant has a reason you can answer next time */
-function Lessons({ slots, fort }: { slots: AntSlot[]; fort: Fort | null }) {
+function Lessons({ slots, fort, knew }: { slots: AntSlot[]; fort: Fort | null; knew: boolean }) {
   const by = new Map<SignId, number>(); let fight = 0; for (const x of slots) if (!x.survived && x.role !== "bomber") { if (x.why) by.set(x.why, (by.get(x.why) || 0) + 1); else fight++; }
   const rows = [...by].sort((a, b) => b[1] - a[1]), lv = fort ? raidLevel(fort.level) : null;
   return (
     <div style={{ marginBottom: 16, padding: "13px 15px", borderRadius: 12, background: "rgba(0,0,0,.4)", border: "1px solid rgba(255,255,255,.12)", fontSize: 14.5, lineHeight: 1.45 }}>
       <b style={{ fontSize: 16 }}>{rows.length ? "What cost you most" : "Your squad had an answer for everything"}</b>
       {rows.map(([id, n]) => <div key={id} style={{ display: "flex", gap: 10, marginTop: 9 }}><SignMark id={id} size={26} color="#ffc27a" /><span><b>{n} {n === 1 ? "platoon was" : "platoons were"} {SIGNS[id].fell}.</b> {SIGNS[id].answer}.</span></div>)}
+      {knew && <div style={{ marginTop: 9 }}><b style={{ color: "#ff9d8c" }}>He knew your line:</b> 10% fewer came home. {fort?.level === "recruit" ? "Change a platoon next time." : "Change at least 6 of your 20 platoons next time."}</div>}
       {fight > 0 && <div style={{ marginTop: 9 }}>{fight} {fight === 1 ? "platoon" : "platoons"} fell in the fight itself.</div>}
       {fort?.secret && <div style={{ marginTop: 9 }}>The hidden sign was: <b>{SIGNS[fort.secret].name}</b>.</div>}
       <div style={{ marginTop: 11, paddingTop: 10, borderTop: "1px solid rgba(255,255,255,.12)", color: "rgba(255,255,255,.78)" }}>{lv ? `${lv.name}. ` : ""}Ultra: {CRATES.ultra.home} home with {CRATES.ultra.carriers} carriers. Rare: {CRATES.rare.home} home with {CRATES.rare.carriers} carriers. Common: {CRATES.common.home} home.</div>
@@ -236,11 +237,11 @@ function Lessons({ slots, fort }: { slots: AntSlot[]; fort: Fort | null }) {
   );
 }
 
-function RaidResultModal({ slots, rarity, prize, onClose, fort,
+function RaidResultModal({ slots, rarity, prize, onClose, fort, knew,
   prizeObj, prizeNeedShipping, prizeShipMsg, prizeShipBusy, prizeClaimId, prizeShipForm, setPrizeShipForm, setPrizeShipMsg, setPrizeShipBusy, setPrizeClaimId, setPrizeNeedShipping, effectivePlayerId: eid
 }: {
   slots: AntSlot[]; rarity: Rarity; prize: Prize | null; onClose: () => void;
-  /** the fortress with all its signs */ fort: Fort | null;
+  /** the fortress with all its signs */ fort: Fort | null; /** the commander knew this line */ knew: boolean;
   prizeObj: any; prizeNeedShipping: boolean; prizeShipMsg: string; prizeShipBusy: boolean;
   prizeClaimId: string|undefined; prizeShipForm: any;
   setPrizeShipForm: (v:any)=>void; setPrizeShipMsg: (v:string)=>void;
@@ -342,7 +343,7 @@ function RaidResultModal({ slots, rarity, prize, onClose, fort,
           </div>
         )}
 
-        <Lessons slots={slots} fort={fort} />
+        <Lessons slots={slots} fort={fort} knew={knew} />
 
         {/* ── NFT: wallet input (Shuffle pattern) ── */}
           {isWin && prizeObj?.type === "nft" && !loadProfile()?.walletAddress && (
@@ -746,12 +747,12 @@ export default function Raid() {
   const wasPhase = useRef<Phase>("idle"), [stageH, setStageH] = useState<number | undefined>(undefined);
   useEffect(() => { const from = wasPhase.current; wasPhase.current = phase; if (phase === from) return; if (phase === "launching") setStageH(window.innerWidth < 760 ? undefined : Math.max(420, Math.min(760, window.innerHeight - 90))); const go = () => stageRef.current?.scrollIntoView({ block: "start" }); if (phase === "launching" || phase === "battling") requestAnimationFrame(() => requestAnimationFrame(go)); else if (phase === "idle") window.scrollTo(0, 0); }, [phase]);
   // the fortress in front of you, one for each level (dealt and kept by the server: pages/api/raid/scout.ts)
-  const [level, setLevelState] = useState<RaidLevelId>("recruit"), [forts, setForts] = useState<Partial<Record<RaidLevelId, Fort>>>({}), [scoutErr, setScoutErr] = useState(""), [raided, setRaided] = useState<Fort | null>(null), [scoutTry, setScoutTry] = useState(0), fort = forts[level] || null;
+  const [level, setLevelState] = useState<RaidLevelId>("recruit"), [forts, setForts] = useState<Partial<Record<RaidLevelId, Fort>>>({}), [scoutErr, setScoutErr] = useState(""), [raided, setRaided] = useState<Fort | null>(null), [knew, setKnew] = useState(false), [scoutTry, setScoutTry] = useState(0), fort = forts[level] || null;
   useEffect(() => { try { const l = localStorage.getItem("ra:raid:level"); if (isRaidLevel(l)) setLevelState(l); } catch { /* ok */ } }, []);
   const setLevel = (l: RaidLevelId) => { setLevelState(l); try { localStorage.setItem("ra:raid:level", l); } catch { /* ok */ } };
   useEffect(() => { setForts({}); }, [effectivePlayerId]);
   useEffect(() => { if (fort || !effectivePlayerId) return; let off = false; setScoutErr("");
-    void fetch(`/api/raid/scout?playerId=${encodeURIComponent(effectivePlayerId)}&level=${level}`, { cache: "no-store" }).then((r) => r.json()).then((j) => { if (off) return; if (j?.ok && j.fort) setForts((f) => ({ ...f, [level]: j.fort })); else setScoutErr(j?.error || "Your scouts are not back yet."); }).catch(() => { if (!off) setScoutErr("Your scouts are not back yet."); });
+    void fetch(`/api/raid/scout?playerId=${encodeURIComponent(effectivePlayerId)}&level=${level}`, { cache: "no-store" }).then((r) => r.json()).then((j) => { if (off) return; if (isSquad(j?.last)) setLastSquad(j.last); if (j?.ok && j.fort) setForts((f) => ({ ...f, [level]: j.fort })); else setScoutErr(j?.error || "Your scouts are not back yet."); }).catch(() => { if (!off) setScoutErr("Your scouts are not back yet."); });
     return () => { off = true; }; }, [fort, level, effectivePlayerId, scoutTry]);
   const [prize, setPrize]                 = useState<Prize|null>(null);
   const [showResult, setShowResult]       = useState(false);
@@ -844,7 +845,7 @@ export default function Raid() {
     await new Promise(r=>setTimeout(r,900));
 
     const battleSlots: AntSlot[] = out.slots;
-    setCaptains(captainsFor(picks, squad, factionId, faction.name)); setSlots(battleSlots); setCrate(String(out.rarity || "")); setRaided(out.fort || fort); const fought = level; setForts((f) => ({ ...f, [fought]: out.next || undefined })); setPhase("battling");
+    setCaptains(captainsFor(picks, squad, factionId, faction.name)); setSlots(battleSlots); setCrate(String(out.rarity || "")); setRaided(out.fort || fort); setKnew(!!out.repeat); const fought = level; setForts((f) => ({ ...f, [fought]: out.next || undefined })); setPhase("battling");
 
     // ── Live battle: RaidBattleCanvas drives the reveal (onUnitResolved) and resolves this promise when the war is over
   setEnemyFactionId(pickEnemyFaction(factionId));
@@ -991,7 +992,7 @@ export default function Raid() {
         {/* ── BATTLE SCENE ── */}
         {(phase==='battling'||phase==='revealed') && slots.length>0 && (
           <div style={{ marginBottom:16 }}>
-          <RaidBattle3D key={`${factionId}-${enemyFactionId}-${slots.length}`} slots={slots} captains={captains} crate={crate} signs={raided ? [...raided.signs, ...(raided.secret ? [raided.secret] : [])] : []} height={stageH} faction={faction} enemy={FACTION_DATA[enemyFactionId] ?? FACTION_DATA['ronin']}
+          <RaidBattle3D key={`${factionId}-${enemyFactionId}-${slots.length}`} slots={slots} captains={captains} crate={crate} taunt={knew ? "You again, with the same line!" : raided?.knows ? "I know your line, ant!" : undefined} signs={raided ? [...raided.signs, ...(raided.secret ? [raided.secret] : [])] : []} height={stageH} faction={faction} enemy={FACTION_DATA[enemyFactionId] ?? FACTION_DATA['ronin']}
             onUnitResolved={(i, s) => { setRevealed(v => (v.includes(i) ? v : [...v, i])); if (s) raidSfx.survive(); else raidSfx.die(); }}
             onComplete={() => { battleDoneRef.current?.(); }} />
           <div style={{ height:12 }} />
@@ -1038,6 +1039,7 @@ export default function Raid() {
         {phase === "idle" && <div style={{ position: "sticky", bottom: 0, zIndex: 30, display: "flex", alignItems: "center", gap: "6px 14px", flexWrap: "wrap", margin: "0 -4px 14px", padding: "9px 84px calc(9px + env(safe-area-inset-bottom)) 10px", borderRadius: "14px 14px 0 0", background: "rgba(3,9,22,.96)", borderTop: "1px solid rgba(34,211,238,.35)" }}>
           <button type="button" onClick={launchRaid} disabled={busy || squad.length < SQUAD_SIZE || needMore > 0 || !fort} style={{ font: "inherit", fontSize: 18, fontWeight: 900, minHeight: 48, padding: "0 30px", borderRadius: 12, border: 0, color: "#04121c", background: "linear-gradient(180deg,#8df0ff,#22b8e6)", cursor: "pointer", opacity: busy || squad.length < SQUAD_SIZE || needMore > 0 || !fort ? 0.45 : 1 }}>Launch raid</button>
           <span style={{ fontSize: 15 }}><b>{totalCost} REBEL</b> <span style={{ opacity: 0.78 }}>({cost} entry, {squadCost} squad)</span></span>
+          {(() => { const a = isSquad(lastSquad) ? alike(squad, lastSquad) : 0, n = a - ALIKE + 1; if (!a || raidMsg || needMore > 0) return null; return knowsLine(level, squad, lastSquad) ? <span role="status" style={{ fontSize: 15, color: "#ffa08f", fontWeight: 700 }}>He knows this line: 10% fewer come home. {level === "recruit" ? "Change any platoon to surprise him." : `Change ${n} more ${n === 1 ? "platoon" : "platoons"} to surprise him.`}</span> : level !== "recruit" ? <span role="status" style={{ fontSize: 15, color: "#8fe3a8", fontWeight: 700 }}>He does not know this line.</span> : null; })()}
           {(raidMsg || needMore > 0) && <span role="status" style={{ fontSize: 15, color: "#ffa08f", fontWeight: 700 }}>{raidMsg || `You need ${needMore} more REBEL`}</span>}
         </div>}
         <div style={{ display:'flex', gap:10, flexWrap:'wrap', alignItems:'center', marginTop:6, marginBottom:12 }}>
@@ -1125,7 +1127,7 @@ export default function Raid() {
       {/* ── MODALS ── */}
       {showResult && slots.length>0 && (
         <RaidResultModal slots={slots} rarity={rarity} prize={prize} onClose={resetRaid}
-          fort={raided}
+          fort={raided} knew={knew}
           prizeObj={prizeObj} prizeNeedShipping={prizeNeedShipping}
           prizeShipMsg={prizeShipMsg} prizeShipBusy={prizeShipBusy}
           prizeClaimId={prizeClaimId} prizeShipForm={prizeShipForm}
