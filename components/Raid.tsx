@@ -738,7 +738,7 @@ export default function Raid() {
   const [busy, setBusy]                   = useState(false);
   const [slots, setSlots]                 = useState<AntSlot[]>([]);
   const [revealed, setRevealed] = useState<number[]>([]); const revealedCount = revealed.length;
-  const [picks, setPicks] = useState<CaptainPick[]>([{ kind: "cast", role: "soldier" }]), [captains, setCaptains] = useState<BattleCaptain[]>([]);
+  const [picks, setPicks] = useState<CaptainPick[]>([{ kind: "cast", role: "soldier" }]), [captains, setCaptains] = useState<BattleCaptain[]>([]), [capPlace, setCapPlace] = useState<number | null>(null);
   useEffect(() => { setPicks(loadPicks()); }, []);
   const [rarity, setRarity]               = useState<Rarity>("none");
   const [crate, setCrate] = useState(""), [selPlace, setSelPlace] = useState<number | null>(null), lineRef = useRef<HTMLElement | null>(null), stageRef = useRef<HTMLDivElement | null>(null);
@@ -1025,12 +1025,12 @@ export default function Raid() {
             <section aria-label="Who goes" style={box}>
               <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px 14px" }}><h2 style={h}>2. Who goes</h2>
                 <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14.5 }}>20 platoons of <select value={factionId} onChange={e => setFactionId(e.target.value as any)} style={{ font: "inherit", fontSize: 16, fontWeight: 800, padding: "7px 10px", borderRadius: 10, background: "#0a1220", color: faction.colors.text, border: `1px solid ${faction.colors.primary}88`, cursor: "pointer" }}>{FACTION_IDS.map(f => <option key={f} value={f} style={{ color: "#fff" }}>{FACTION_DATA[f].name}{f === "ronin" ? " (strongest)" : ""}</option>)}</select></label>
-                <CaptainPicker picks={picks} onChange={setPicks} squad={squad} faction={faction} disabled={isBattling} onShow={(i) => { setSelPlace(i); lineRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }} /></div>
+                <CaptainPicker picks={picks} onChange={setPicks} squad={squad} faction={faction} disabled={isBattling} place={capPlace} onPlace={setCapPlace} onShow={(i) => { setSelPlace(i); lineRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }} /></div>
               {factionId === "ronin" && <div style={{ marginTop: 8, fontSize: 14.5, lineHeight: 1.35 }}><b style={{ color: "#ff9d8c" }}>The strongest of all:</b> {Math.round(RONIN_BONUS * 100)} more of every 100 come home. <b>But no master, so nobody shields his carriers:</b> guards do not help them.</div>}
             </section>
             <section ref={lineRef} aria-label="Put them in line" style={{ ...box, scrollMarginTop: 12 }}>
-              <h2 style={{ ...h, marginBottom: 4 }}>3. Put them in line</h2>
-              <SquadBuilder squad={squad} onChange={setSquad} picks={picks} onPicks={keep} disabled={isBattling} lastSquad={isSquad(lastSquad) ? lastSquad : null} faction={faction} fort={fort} auto={DEFAULT_SQUAD} sel={selPlace} onSel={setSelPlace} />
+              <h2 style={{ ...h, marginBottom: 4 }}>3. Your order of attack</h2>
+              <SquadBuilder squad={squad} onChange={setSquad} picks={picks} onPicks={keep} disabled={isBattling} lastSquad={isSquad(lastSquad) ? lastSquad : null} faction={faction} fort={fort} auto={DEFAULT_SQUAD} onCaptain={setCapPlace} sel={selPlace} onSel={setSelPlace} />
             </section>
           </>; })()}
 
