@@ -5,11 +5,11 @@ import React, { useEffect, useState } from "react";
 import MyRebels from "../arena/MyRebels";
 import { CHAMPS } from "../SiegeWar/kits";
 
-export type Role = "scout" | "soldier" | "carrier" | "guard" | "bomber";
+export type Role = "scout" | "soldier" | "carrier" | "guard" | "bomber" | "archer";
 export type CaptainPick = { kind: "cast" | "rebel"; token?: string; buildId?: string; thumb?: string | null; /** the body and the weapon he comes with */ light?: string; weapon?: string; faction?: string; role: Role; /** his place in the line, 0 to 19 */ at?: number };
 export type BattleCaptain = { i: number; url: string; raw?: string; weapon?: string; faction?: string; name: string; sub: string };
 export const MAX_REBELS = 5;
-const KEY = "ra:raid:captains", ROLES: Role[] = ["soldier", "scout", "guard", "carrier", "bomber"];
+const KEY = "ra:raid:captains", ROLES: Role[] = ["soldier", "scout", "guard", "carrier", "bomber", "archer"];
 export const loadPicks = (): CaptainPick[] => { try { const v = JSON.parse(localStorage.getItem(KEY) || "null"); if (Array.isArray(v) && v.length) return v.filter((p) => ROLES.includes(p?.role) && (p.kind === "cast" || (p.kind === "rebel" && /^\d+$/.test(p.token)))).slice(0, MAX_REBELS + 1); } catch { /* ok */ } return [{ kind: "cast", role: "soldier" }]; };
 export const savePicks = (p: CaptainPick[]) => { try { localStorage.setItem(KEY, JSON.stringify(p)); } catch { /* ok */ } };
 const modelUrl = (p: CaptainPick) => p.light || `/api/rebels/model?token=${p.token}&build=${encodeURIComponent(p.buildId || "")}&kind=raid`;

@@ -2,19 +2,21 @@
 // a place and he becomes that. Without dragging: tap a place, then a kind, or move him with the arrows. On a phone, hold an ant
 // for a moment to pick him up (a quick swipe scrolls the page as usual).
 import React, { useEffect, useRef, useState } from "react";
-import { BASE_SURVIVAL, ROLE_COST, RONIN_BONUS, signCost, SIGNS, SQUAD_SIZE, type AntRole, type Fort, type SignId } from "../../lib/raidRules";
+import { ANT_ROLES, BASE_SURVIVAL, NEED, ROLE_COST, RONIN_BONUS, signCost, SIGNS, SQUAD_SIZE, type AntRole, type Fort, type SignId } from "../../lib/raidRules";
+import { MEN } from "./signs";
 import { seats, type CaptainPick } from "./CaptainPicker";
 
-const KINDS: AntRole[] = ["scout", "soldier", "carrier", "guard", "bomber"], name = (r: AntRole) => r.charAt(0).toUpperCase() + r.slice(1);
-const DOES: Record<AntRole, string> = { scout: "In the first 4 places he helps everyone.", soldier: "Fights off the elite guard.", carrier: "Brings the crate home. You need 2 for a Rare, 4 for an Ultra.", guard: "Shields the ants right next to him.", bomber: "Blows up the gate and never comes home. The next 3 ants get through easier." };
+const KINDS = ANT_ROLES, name = (r: AntRole) => r.charAt(0).toUpperCase() + r.slice(1);
+const DOES: Record<AntRole, string> = { scout: "In the first 4 places they help everyone.", soldier: "They fight off the elite guard.", archer: "They shoot over the others: behind the first 6 places each platoon, up to 4, helps your soldiers, guards and carriers and keeps the archers on the wall down.", carrier: "They bring the crate home. You need 2 for a Rare, 4 for an Ultra.", guard: "They shield the platoons right next to them.", bomber: "They blow up the gate and never come home. The next 3 platoons get through easier." };
 /** signs that hit a place in the line, the word on the ant and what helps him; the other signs count the whole squad */
-const PLACE: Partial<Record<SignId, [string, string]>> = { archers: ["Archers", "Put a guard right next to him"], oil: ["Oil", "Only soldiers are safe in the first 6 places"], bridge: ["Bridge", "The ant before him is the same kind: change one of them"], riders: ["Riders", "Only guards are safe in the last 5 places"] };
+const PLACE: Partial<Record<SignId, [string, string]>> = { archers: ["Archers", "Put guards right next to them, or bring archers of your own"], oil: ["Oil", "Only soldiers are safe in the first 6 places"], bridge: ["Bridge", "The platoon before them is the same kind: change one"], riders: ["Riders", "Only guards are safe in the last 5 places"] };
 type Hold = { from: number | AntRole; x: number; y: number };
 
 export default function SquadBuilder({ squad, onChange, picks, onPicks, disabled, lastSquad, faction, fort, auto, sel, onSel }: { squad: AntRole[]; onChange: (s: AntRole[]) => void; picks: CaptainPick[]; onPicks: (p: CaptainPick[]) => void; disabled: boolean; lastSquad?: AntRole[] | null; faction: any; fort: Fort | null; auto: AntRole[]; sel: number | null; onSel: (i: number | null) => void }) {
   const c = faction.colors, ronin = faction.id === "ronin", at = seats(picks, squad), signs = fort ? [...fort.signs, ...(fort.maybe || [])] : [];
   const who = (i: number) => { const q = at.indexOf(i); return q < 0 ? null : { q, p: picks[q], label: picks[q].kind === "cast" ? "Champion" : `#${picks[q].token}`, pic: picks[q].kind === "cast" ? `/descent/portraits/${faction.id}.png` : picks[q].thumb }; };
   const hits = (i: number) => signs.filter((s) => PLACE[s] && signCost(squad, s, i) > 0);
+  const close = (i: number) => squad[i] === "archer" && i < NEED.front; // an archer in the front of the line
   const [hold, setHold] = useState<Hold | null>(null), [over, setOver] = useState<number | null>(null), box = useRef<HTMLDivElement>(null);
   const change = (i: number, r: AntRole) => { if (squad[i] !== r) onChange(squad.map((x, k) => (k === i ? r : x))); };
   /** two ants change places, and a Rebel goes with his place */
@@ -43,26 +45,26 @@ export default function SquadBuilder({ squad, onChange, picks, onPicks, disabled
   const s = sel !== null && sel < squad.length ? sel : null, w = s !== null ? who(s) : null, dragged = hold ? (typeof hold.from === "number" ? { r: squad[hold.from], w: who(hold.from) } : { r: hold.from, w: null }) : null;
   return (
     <div ref={box} className={hold ? "sb held" : "sb"} style={{ fontSize: 15, lineHeight: 1.4, color: "rgba(255,255,255,.88)" }} onContextMenu={(e) => { if (g.current) e.preventDefault(); }}>
-      <p style={{ margin: "0 0 8px", fontSize: 14 }}><b>Drag an ant onto another to swap. Drag a kind onto an ant to change him.</b> <span className="sb-t">Hold him a moment to pick him up.</span> Or tap an ant, then a kind.</p>
-      <div className="sb-k" role="group" aria-label="Kinds of ants">
+      <p style={{ margin: "0 0 8px", fontSize: 14 }}><b>Drag a platoon onto another to swap. Drag a kind onto a platoon to change it.</b> <span className="sb-t">Hold it a moment to pick it up.</span> Or tap a platoon, then a kind.</p>
+      <div className="sb-k" role="group" aria-label="Kinds of platoons">
         {KINDS.map((r) => { const on = s !== null && squad[s] === r; return (
           <button key={r} type="button" disabled={disabled} aria-pressed={on} onPointerDown={grab(r)} onClick={() => { if (s !== null) change(s, r); }} title={DOES[r]} className="sb-kind" style={{ font: "inherit", color: on ? "#06120a" : "#fff", borderRadius: 10, border: `2px solid ${on ? c.primary : "rgba(255,255,255,.25)"}`, background: on ? c.primary : "rgba(255,255,255,.06)", cursor: "grab" }}>
-            <span style={{ flex: "none" }}>{face(r, null, 38)}</span><span><b style={{ display: "block", fontSize: 14 }}>{name(r)}</b><span style={{ fontSize: 12.5, opacity: 0.88, whiteSpace: "nowrap" }}>{squad.filter((x) => x === r).length} <i className="sb-c" style={{ fontStyle: "normal" }}> · {ROLE_COST[r]} REBEL</i></span></span>
+            <span style={{ flex: "none" }}>{face(r, null, 38)}</span><span><b style={{ display: "block", fontSize: 14 }}>{name(r)} <span style={{ fontWeight: 600, opacity: 0.85 }}>×{squad.filter((x) => x === r).length}</span></b><span style={{ fontSize: 12.5, opacity: 0.88, whiteSpace: "nowrap" }}>{MEN[r]} ants<i className="sb-c" style={{ fontStyle: "normal" }}> · {ROLE_COST[r]} REBEL</i></span></span>
           </button>); })}
       </div>
       <div className="sb-line">
-        {squad.map((r, i) => { const m = who(i), bad = hits(i), on = s === i, lit = over === i && hold, from = hold?.from === i; return (
-          <button key={i} type="button" data-place={i} disabled={disabled} aria-pressed={on} aria-label={`Place ${i + 1}, ${m ? m.label + ", " : ""}${name(r)}${bad.length ? `, in danger: ${bad.map((x) => PLACE[x]![0]).join(", ")}` : ""}`} onPointerDown={grab(i)} onClick={() => onSel(on ? null : i)}
+        {squad.map((r, i) => { const m = who(i), bad = hits(i), near = close(i), on = s === i, lit = over === i && hold, from = hold?.from === i; return (
+          <button key={i} type="button" data-place={i} disabled={disabled} aria-pressed={on} aria-label={`Place ${i + 1}, ${m ? m.label + ", " : ""}${name(r)}${bad.length ? `, in danger: ${bad.map((x) => PLACE[x]![0]).join(", ")}` : ""}${near ? ", too close to the enemy" : ""}`} onPointerDown={grab(i)} onClick={() => onSel(on ? null : i)}
             style={{ font: "inherit", color: "#fff", padding: "3px 0 0", minHeight: 88, borderRadius: 11, position: "relative", overflow: "hidden", display: "flex", flexDirection: "column", cursor: "grab", opacity: from ? 0.35 : 1, transform: lit && !from ? "scale(1.07)" : on ? "translateY(-3px)" : "none", transition: "transform .12s", background: lit || on ? "rgba(255,255,255,.24)" : m ? "rgba(251,191,36,.2)" : c.bg, border: `2px solid ${lit || on ? "#fff" : m ? "#fbbf24" : `${c.primary}66`}` }}>
             <span style={{ position: "absolute", top: 3, left: 6, fontSize: 12.5, fontWeight: 700, textShadow: "0 0 4px #000,0 0 4px #000" }}>{i + 1}</span>
             {face(r, m, m ? 32 : 44)}
             {m && <b style={{ fontSize: 12.5, lineHeight: 1.1, color: "#fbbf24" }}>{m.label}</b>}<span style={{ fontSize: 12.5, fontWeight: 700, lineHeight: 1.2 }}>{name(r)}</span>
-            <span style={{ marginTop: "auto", minHeight: 17, fontSize: 11.5, lineHeight: "17px", fontWeight: 800, background: bad.length ? "#d8432a" : "transparent" }}>{bad.length ? PLACE[bad[0]]![0] + (bad.length > 1 ? ` +${bad.length - 1}` : "") : ""}</span>
+            <span style={{ marginTop: "auto", minHeight: 17, fontSize: 11.5, lineHeight: "17px", fontWeight: 800, background: bad.length || near ? "#d8432a" : "transparent" }}>{near ? "Too close" : bad.length ? PLACE[bad[0]]![0] + (bad.length > 1 ? ` +${bad.length - 1}` : "") : ""}</span>
           </button>); })}
       </div>
       <div aria-live="polite" className="sb-info">
-        <div style={{ flex: 1, minWidth: 220 }}>{s === null ? <>A red word means a sign will hit that ant there. Tap him to see what helps.</> : <>
-          <b>Place {s + 1}: {w ? (w.p.kind === "cast" ? "Champion, " : `Rebel ${w.label}, `) : ""}{name(squad[s])}.</b> {hits(s).length ? hits(s).map((x) => <span key={x} style={{ color: "#ffb7a6" }}><b>{fort?.maybe?.includes(x) ? "Maybe " : ""}{PLACE[x]![0]}:</b> {PLACE[x]![1]}. </span>) : <>{DOES[squad[s]]} {squad[s] !== "bomber" && `${Math.round((BASE_SURVIVAL[squad[s]] + (ronin ? RONIN_BONUS : 0)) * 100)} of 100 come home without help.`}</>}</>}</div>
+        <div style={{ flex: 1, minWidth: 220 }}>{s === null ? <><b>1 to 6 stand in front, 16 to 20 at the back.</b> They fight by kind: archers, scouts, soldiers, bombers, then guards and carriers. A red word is a danger in that place: tap it to see what helps.</> : <>
+          <b>Place {s + 1}: {w ? (w.p.kind === "cast" ? "Champion, " : `Rebel ${w.label}, `) : ""}{name(squad[s])}.</b> {close(s) && <span style={{ color: "#ffb7a6" }}><b>Too close:</b> archers belong behind the first 6 places. </span>}{hits(s).length ? hits(s).map((x) => <span key={x} style={{ color: "#ffb7a6" }}><b>{fort?.maybe?.includes(x) ? "Maybe " : ""}{PLACE[x]![0]}:</b> {PLACE[x]![1]}. </span>) : <>{DOES[squad[s]]} {squad[s] !== "bomber" && `${Math.round((BASE_SURVIVAL[squad[s]] + (ronin ? RONIN_BONUS : 0)) * 100)} of 100 come home without help.`}</>}</>}</div>
         {s !== null && <div style={{ display: "flex", gap: 7 }}>
           <button type="button" aria-label="Move him one place forward" style={{ ...btn, opacity: s === 0 ? 0.4 : 1 }} disabled={disabled || s === 0} onClick={() => { swap(s, s - 1); onSel(s - 1); }}>←</button><button type="button" aria-label="Move him one place back" style={{ ...btn, opacity: s === SQUAD_SIZE - 1 ? 0.4 : 1 }} disabled={disabled || s === SQUAD_SIZE - 1} onClick={() => { swap(s, s + 1); onSel(s + 1); }}>→</button>
           {w && w.q > 0 && <button type="button" style={btn} disabled={disabled} onClick={() => { const p = picks.map((x, k) => ({ ...x, at: at[k] })); onPicks([p[w.q], ...p.filter((_, k) => k !== w.q)]); }}>Let him lead</button>}
@@ -71,7 +73,7 @@ export default function SquadBuilder({ squad, onChange, picks, onPicks, disabled
           {lastSquad?.length === SQUAD_SIZE && <button type="button" disabled={disabled} title="The same line twice in a row: 10% fewer come home" style={btn} onClick={() => { onSel(null); onChange([...lastSquad]); }}>Last line (-10%)</button>}</div>
       </div>
       {hold && dragged && <div aria-hidden="true" style={{ position: "fixed", left: hold.x, top: hold.y, transform: "translate(-50%,-62%) rotate(-3deg)", zIndex: 3000, pointerEvents: "none", width: 88, padding: "6px 0", borderRadius: 11, textAlign: "center", background: "#17222a", border: `2px solid ${dragged.w ? "#fbbf24" : c.primary}`, boxShadow: "0 14px 34px rgba(0,0,0,.65)", color: "#fff", fontSize: 13, fontWeight: 800 }}>{face(dragged.r, dragged.w, 54)}{dragged.w ? dragged.w.label : name(dragged.r)}</div>}
-      <style>{`.sb button{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}.sb.held,.sb.held button{cursor:grabbing!important}.sb-k{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:7px;margin-bottom:9px}.sb-kind{display:flex;align-items:center;justify-content:center;gap:9px;padding:4px 6px;text-align:left;line-height:1.2}.sb-line{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px}.sb-info{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:9px;font-size:14.5px;min-height:40px}.sb-t{display:none}@media(pointer:coarse){.sb-t{display:inline}}@media(max-width:760px){.sb-line{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}.sb-k{gap:5px}.sb-c{display:none}.sb-kind{flex-direction:column;gap:1px;text-align:center;padding:4px 0}}`}</style>
+      <style>{`.sb button{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;touch-action:manipulation}.sb.held,.sb.held button{cursor:grabbing!important}.sb-k{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:7px;margin-bottom:9px}.sb-kind{display:flex;align-items:center;justify-content:center;gap:9px;padding:4px 6px;text-align:left;line-height:1.2}.sb-line{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px}.sb-info{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:9px;font-size:14.5px;min-height:40px}.sb-t{display:none}@media(pointer:coarse){.sb-t{display:inline}}@media(max-width:760px){.sb-line{grid-template-columns:repeat(5,minmax(0,1fr));gap:5px}.sb-k{gap:4px}.sb-kind b{font-size:12.5px!important}.sb-c{display:none}.sb-kind{flex-direction:column;gap:1px;text-align:center;padding:4px 0}}`}</style>
     </div>
   );
 }

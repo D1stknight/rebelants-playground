@@ -1,5 +1,7 @@
 // components/Raid3D/signs.ts — the sign of each kind: on the flags over the battle and on the cards under it.
 export const KINDS = ["scout", "soldier", "archer", "guard", "carrier", "bomber"];
+/** how many ants there are in a platoon of each kind */
+export const MEN: Record<string, number> = { soldier: 24, guard: 20, archer: 18, scout: 14, carrier: 12, bomber: 8 };
 /** a sign for each kind, drawn in a 100 × 100 box (also used for the cards under the battle) */
 export const SIGN: Record<string, string> = {
   scout: "M8 50Q50 8 92 50Q50 92 8 50ZM50 34A16 16 0 1 0 50 66A16 16 0 1 0 50 34Z",
