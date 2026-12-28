@@ -86,10 +86,10 @@ export default function TunnelRulesPage() {
           <section style={sectionStyle}>
             <h2 style={sectionTitleStyle}>How to Play</h2>
             <ul style={listStyle}>
-              <li>Use the arrow keys to move your ant through the tunnel</li>
-              <li>Press Space to break a wall directly in front of you</li>
+              <li>Use the arrow keys, WASD or the stick to run through the tunnel</li>
+              <li>Press Space to strike a creature, or to break the wall directly in front of you</li>
               <li>Collect crumbs, sugar, and crystals to build your score</li>
-              <li>Avoid spiders and keep moving under pressure</li>
+              <li>Fight or avoid the creatures and keep moving under pressure</li>
               <li>Finish your run with the highest score possible</li>
             </ul>
           </section>
@@ -100,7 +100,7 @@ export default function TunnelRulesPage() {
               <li>Crumbs add light value to your run</li>
               <li>Sugar adds more value</li>
               <li>Crystals carry the highest value</li>
-              <li>Efficient movement and smart route choices improve your final result</li>
+              <li>Your points pay REBEL; the start page shows how many points make 1 REBEL and the most one run pays</li>
             </ul>
           </section>
 
