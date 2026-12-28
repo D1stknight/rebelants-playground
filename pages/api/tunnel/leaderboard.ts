@@ -1,5 +1,6 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { redis } from "../../../lib/server/redis";
+import { MAZES } from "../../../components/AntTunnel/mazes";
 import { TUNNEL_LAYOUT_COUNT, isRealTunnelSlot, tunnelSlot } from "../../../lib/server/tunnelLayouts";
 
 const PLAYER_NAMES = "ra:player_names_v1";
@@ -41,13 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const statsRaw = await redis.hgetall<Record<string, string>>(tunnelStatsKey(playerId));
 
     // Layout names, in client order
-    const LNAMES: string[] = [
-      "Split Path","Narrow Spine","Broken Cross","Double Fork","Ring Cut","Maze Teeth",
-      "Cracked Chamber","Death Lanes","Twin Corridors","Spiral Trap","Pincer","Catacomb",
-      "River","Fortress","Zipper","Labyrinth","Cross Fire","The Trap","Checkers","Spine",
-      "Corridor Wars","Diamond","Snake Pit","Pillars","Archipelago","Cascade","Honeycomb",
-      "Staircase","Vortex","Final Boss"
-    ];
+    const LNAMES = MAZES.map((m) => m.name);
 
     // For each layout fetch top 3 scores AND top 3 fastest clears
     const layoutChampions: {
@@ -57,7 +52,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       fastestClears: { rank: number; playerId: string; playerName: string; clearTimeMs: number }[];
     }[] = [];
 
-    for (let idx = 0; idx < TUNNEL_LAYOUT_COUNT; idx++) {
+    await Promise.all(Array.from({ length: TUNNEL_LAYOUT_COUNT }, async (_, idx) => {
       const slot = tunnelSlot(idx);
       const layoutName = LNAMES[idx] || "";
       const [scoresRaw, clearsRaw] = await Promise.all([
@@ -75,8 +70,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
         return { rank: i + 1, playerId: m.playerId, playerName: m.playerName, clearTimeMs: Math.abs(Number(row.score)) };
       });
 
-      layoutChampions.push({ layoutIndex: idx, layoutName, topScores: scores, fastestClears: clears });
-    }
+      layoutChampions[idx] = { layoutIndex: idx, layoutName, topScores: scores, fastestClears: clears };
+    }));
 
     // Layouts explored by current player
     let layoutsExplored = 0;

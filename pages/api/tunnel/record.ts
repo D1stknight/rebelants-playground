@@ -2,7 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { redis } from "../../../lib/server/redis";
 import { actingPlayer } from "../../../lib/server/player-auth";
 import { firstRecord, readRun } from "../../../lib/server/gameRuns";
-import { TUNNEL_LAYOUT_COUNT, tunnelSlot } from "../../../lib/server/tunnelLayouts";
+import { TUNNEL_BOSS, TUNNEL_LAYOUT_COUNT, TUNNEL_MAX_POINTS, tunnelSlot } from "../../../lib/server/tunnelLayouts";
 import { resultEvent, sendBadges, type BadgeOp } from "../../../lib/server/badges";
 import { queueHeckle } from "../../../lib/server/heckle";
 
@@ -22,7 +22,7 @@ export default async function handler(req: any, res: any) {
   const run = await readRun(body.runId);
   if (!run || run.game !== "tunnel" || run.userId !== who.user.userId || !(await firstRecord("tunnel", run.id))) return res.status(200).json({ ok: true, recorded: false });
   playerId = who.playerId;
-  score = Math.min(score, run.max);
+  score = Math.min(score, TUNNEL_MAX_POINTS);
   if (clearTimeMs > 0) clearTimeMs = Math.max(clearTimeMs, Date.now() - run.startedAt - 4000);
   const crystalsCollected = Math.max(0, Number(body.crystalsCollected || 0));
   const rawLayout = typeof body.layoutIndex === "number" ? Math.floor(body.layoutIndex) : null;
@@ -70,7 +70,7 @@ async function tunnelBadges(userId: string, pid: string, r: { score: number; ful
     award.push("tunnel.clear");
     if (r.clearTimeMs > 0 && r.clearTimeMs < 40_000) award.push("tunnel.swift");
     if (r.clearTimeMs > 0 && r.clearTimeMs < 25_000) award.push("tunnel.lightning");
-    if (r.raw === TUNNEL_LAYOUT_COUNT - 1) award.push("tunnel.boss");
+    if (r.raw === TUNNEL_BOSS) award.push("tunnel.boss");
   }
   if (r.score >= 250) award.push("tunnel.crumb");
   if (r.score >= 1000) award.push("tunnel.sugar");
@@ -90,6 +90,6 @@ async function tunnelBadges(userId: string, pid: string, r: { score: number; ful
     text: "scored " + Math.floor(r.score).toLocaleString("en-US") + (r.fullClear ? ", cleared the whole tunnel" + (secs ? " in " + secs + " s" : "") : ", did not clear the tunnel") + ", " + Math.floor(r.crystals) + " crystals",
     score: Math.floor(r.score),
     good: r.fullClear ? true : r.score < 250 ? false : undefined,
-    big: topped ? "top of the leaderboard for this tunnel" : r.fullClear && secs > 0 && secs < 25 ? "a lightning-fast full clear" : r.fullClear && r.raw === TUNNEL_LAYOUT_COUNT - 1 ? "cleared the boss tunnel" : undefined,
+    big: topped ? "top of the leaderboard for this tunnel" : r.fullClear && secs > 0 && secs < 25 ? "a lightning-fast full clear" : r.fullClear && r.raw === TUNNEL_BOSS ? "cleared the boss tunnel" : undefined,
   });
 }
