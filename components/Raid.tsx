@@ -59,6 +59,7 @@ import FortPanel, { SignMark } from "./Raid3D/FortPanel";
 import SquadBuilder from "./Raid3D/SquadBuilder";
 import BuyPointsModal from "./BuyPointsModal";
 import RaidBattle3D from "./Raid3D/RaidBattle3D";
+import { SIGN } from "./Raid3D/signs";
 import CaptainPicker, { captainsFor, loadPicks, savePicks, type BattleCaptain, type CaptainPick } from "./Raid3D/CaptainPicker";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -131,10 +132,10 @@ function BattleScene({ slots, revealed, phase, faction }: {
       <div style={{ position: "absolute", inset: 0, pointerEvents: "none",
         background: "radial-gradient(ellipse at 50% 0%, rgba(96,165,250,.05) 0%, transparent 70%)" }} />
 
-      <div style={{ display: "flex", gap: 16, marginBottom: 12, fontSize: 12, position: "relative", flexWrap: "wrap" }}>
-        <span style={{ color: "#60a5fa", fontWeight: 800 }}>🐜 {revealedCount}/{slots.length} revealed</span>
-        <span style={{ color: "#34d399", fontWeight: 800 }}>✅ {survivors} survived</span>
-        <span style={{ color: "#fbbf24", fontWeight: 800 }}>🎒 {carriers} carrier{carriers !== 1 ? "s" : ""} home</span>
+      <div style={{ display: "flex", gap: 16, marginBottom: 12, fontSize: 15, position: "relative", flexWrap: "wrap" }}>
+        <span style={{ color: "#60a5fa", fontWeight: 800 }}>{revealedCount} of {slots.length} platoons have fought</span>
+        <span style={{ color: "#34d399", fontWeight: 800 }}>{survivors} still standing</span>
+        <span style={{ color: "#fbbf24", fontWeight: 800 }}>{carriers} carrier {carriers === 1 ? "platoon" : "platoons"} with loot</span>
       </div>
 
       <div style={{ display: "flex", gap: 4, flexWrap: "wrap", position: "relative" }}>
@@ -176,7 +177,7 @@ function BattleScene({ slots, revealed, phase, faction }: {
               {slot.boosted && isRevealed && survived && (
                 <div style={{ position: "absolute", top: -6, right: -4, fontSize: 8, background: "#f472b6", borderRadius: 4, padding: "1px 3px", color: "white", fontWeight: 900 }}>💥</div>
               )}
-              <span style={{ position: "absolute", bottom: 1, left: 0, right: 0, textAlign: "center", fontSize: 7, opacity: 0.35, fontWeight: 700 }}>{i+1}</span>
+              <span style={{ position: "absolute", bottom: 1, left: 0, right: 0, textAlign: "center", fontSize: 13, lineHeight: 1.2, opacity: 0.85, fontWeight: 700 }}>{i+1}</span>
             </div>
           );
         })}
@@ -224,15 +225,14 @@ function LaunchAnimation() {
 /** why they fell: every lost ant has a reason you can answer next time */
 function Lessons({ slots, fort, knew }: { slots: AntSlot[]; fort: Fort | null; knew: boolean }) {
   const by = new Map<SignId, number>(); let fight = 0; for (const x of slots) if (!x.survived && x.role !== "bomber") { if (x.why) by.set(x.why, (by.get(x.why) || 0) + 1); else fight++; }
-  const rows = [...by].sort((a, b) => b[1] - a[1]), lv = fort ? raidLevel(fort.level) : null;
+  const rows = [...by].sort((a, b) => b[1] - a[1]);
   return (
-    <div style={{ marginBottom: 16, padding: "13px 15px", borderRadius: 12, background: "rgba(0,0,0,.4)", border: "1px solid rgba(255,255,255,.12)", fontSize: 14.5, lineHeight: 1.45 }}>
+    <div style={{ padding: "12px 15px", borderRadius: 12, background: "rgba(0,0,0,.4)", border: "1px solid rgba(255,255,255,.12)", fontSize: 14.5, lineHeight: 1.45 }}>
       <b style={{ fontSize: 16 }}>{rows.length ? "What cost you most" : "Your squad had an answer for everything"}</b>
-      {rows.map(([id, n]) => <div key={id} style={{ display: "flex", gap: 10, marginTop: 9 }}><SignMark id={id} size={26} color="#ffc27a" /><span><b>{n} {n === 1 ? "platoon was" : "platoons were"} {SIGNS[id].fell}.</b> {SIGNS[id].answer}.</span></div>)}
+      {rows.slice(0, 3).map(([id, n]) => <div key={id} style={{ display: "flex", gap: 10, marginTop: 8 }}><SignMark id={id} size={26} color="#ffc27a" /><span><b>{n} {n === 1 ? "platoon was" : "platoons were"} {SIGNS[id].fell}.</b> {SIGNS[id].answer}.</span></div>)}
       {knew && <div style={{ marginTop: 9 }}><b style={{ color: "#ff9d8c" }}>He knew your line:</b> 10% fewer came home. {fort?.level === "recruit" ? "Change a platoon next time." : "Change at least 6 of your 20 platoons next time."}</div>}
       {fight > 0 && <div style={{ marginTop: 9 }}>{fight} {fight === 1 ? "platoon" : "platoons"} fell in the fight itself.</div>}
       {fort?.secret && <div style={{ marginTop: 9 }}>The hidden sign was: <b>{SIGNS[fort.secret].name}</b>.</div>}
-      <div style={{ marginTop: 11, paddingTop: 10, borderTop: "1px solid rgba(255,255,255,.12)", color: "rgba(255,255,255,.78)" }}>{lv ? `${lv.name}. ` : ""}Ultra: {CRATES.ultra.home} home with {CRATES.ultra.carriers} carriers. Rare: {CRATES.rare.home} home with {CRATES.rare.carriers} carriers. Common: {CRATES.common.home} home.</div>
     </div>
   );
 }
@@ -252,11 +252,9 @@ function RaidResultModal({ slots, rarity, prize, onClose, fort, knew,
   const carriers  = slots.filter(s => s.role === "carrier" && s.survived).length;
   const isWin     = rarity !== "none";
 
-  const title =
-    rarity === "ultra"  ? "🏆 ULTRA HAUL — LEGENDARY RAID!" :
-    rarity === "rare"   ? "⚔️ RARE LOOT — IMPRESSIVE COMMANDER!" :
-    rarity === "common" ? "✅ CRATE SECURED — WELL FOUGHT!" :
-    "💀 RAID FAILED — YOUR COLONY MOURNS";
+  const title = isWin ? "The castle is yours!" : "The castle holds", crateName = { ultra: "Ultra crate", rare: "Rare crate", common: "Common crate", none: "" }[rarity];
+  const all = slots.filter(s => s.role === "carrier").length, up = rarity === "ultra" ? null : rarity === "rare" ? "ultra" as const : rarity === "common" ? "rare" as const : "common" as const;
+  const plat = (n: number) => `${n} ${n === 1 ? "platoon" : "platoons"}`;
 
   const titleColor =
     rarity === "ultra"  ? "#fbbf24" :
@@ -273,12 +271,12 @@ function RaidResultModal({ slots, rarity, prize, onClose, fort, knew,
     <div style={{ position: "fixed", inset: 0, display: "grid", placeItems: "center", background: "rgba(0,0,0,.82)", zIndex: 2147483647, backdropFilter: "blur(6px)" }}
       role="dialog" aria-modal="true">
       <div style={{
-        position: "relative", width: "min(520px, 94vw)",
-        padding: 28, borderRadius: 20,
+        position: "relative", isolation: "isolate", width: "min(860px, 95vw)",
+        padding: "20px 22px", color: "#fff", fontFamily: "'Noto Serif JP', 'Hiragino Mincho ProN', serif", borderRadius: 20,
         background: "linear-gradient(180deg, rgba(10,18,40,.99) 0%, rgba(5,10,25,.99) 100%)",
         border: `1px solid ${titleColor}44`,
         boxShadow: `0 0 60px ${titleColor}22, 0 28px 60px rgba(0,0,0,.7)`,
-        overflow: "visible", maxHeight: "90vh", overflowY: "auto",
+        overflow: "hidden", maxHeight: "96vh", overflowY: "auto",
       }}>
         {sparks.map((s, i) => (
           <span key={i} style={{
@@ -286,64 +284,38 @@ function RaidResultModal({ slots, rarity, prize, onClose, fort, knew,
             width: s.size, height: s.size, borderRadius: "50%",
             background: `radial-gradient(circle, ${s.color} 0%, transparent 65%)`,
             filter: `blur(0.5px) drop-shadow(0 0 8px ${s.color})`,
-            opacity: 0, pointerEvents: "none",
+            opacity: 0, pointerEvents: "none", zIndex: -1, /* behind the words */
             animation: `pmSpark 2.8s ease-in-out ${s.delay}s infinite`,
           }} />
         ))}
 
-        <div style={{ fontSize: 18, fontWeight: 900, color: titleColor, textAlign: "center", marginBottom: 16, textShadow: `0 0 20px ${titleColor}88`, letterSpacing: "0.04em" }}>
-          {title}
+        <div style={{ textAlign: "center", marginBottom: 12 }}>
+          <div style={{ fontSize: "clamp(23px,3.4vw,32px)", lineHeight: 1.15, fontWeight: 900, color: titleColor, textShadow: `0 0 20px ${titleColor}66` }}>{title}</div>
+          <div style={{ fontSize: 17, marginTop: 5 }}><b>{survivors} of your {slots.length} platoons survived.</b> {all > 0 ? `${carriers} of ${all} carrier platoons brought loot home.` : "You sent no carriers."}</div>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 16, textAlign: "center" }}>
-          {[
-            { label: "SURVIVED",       value: `${survivors}/${slots.length}`, color: "#34d399", emoji: "🐜" },
-            { label: "CARRIERS HOME",  value: String(carriers),               color: "#fbbf24", emoji: "🎒" },
-            { label: "FELL IN BATTLE", value: String(slots.length-survivors), color: "#f87171", emoji: "💀" },
-          ].map(stat => (
-            <div key={stat.label} style={{ padding: "10px 6px", borderRadius: 12, background: "rgba(0,0,0,.3)", border: `1px solid ${stat.color}22` }}>
-              <div style={{ fontSize: 18 }}>{stat.emoji}</div>
-              <div style={{ fontSize: 20, fontWeight: 900, color: stat.color }}>{stat.value}</div>
-              <div style={{ fontSize: 9, opacity: 0.55, fontWeight: 700, letterSpacing: "0.06em" }}>{stat.label}</div>
-            </div>
-          ))}
+        {/* the line, in the order they went in */}
+        <div className="rr-line" role="list" aria-label="Your platoons, in the order they attacked">
+          {slots.map((slot, i) => { const m = ROLE_META[slot.role], ok = !!slot.survived; return (
+            <div key={i} role="listitem" aria-label={`Platoon ${i + 1}, ${m.label}: ${ok ? "survived" : "fell"}`} title={`Platoon ${i + 1}, ${m.label}: ${ok ? "survived" : "fell"}`} className="rr-p" style={{ border: `2px solid ${ok ? "#3fcf74" : "rgba(214,72,52,.55)"}`, background: ok ? "rgba(46,170,92,.2)" : "rgba(80,16,10,.35)" }}>
+              <b className="rr-n" style={{ opacity: ok ? 1 : 0.75 }}>{i + 1}</b>
+              <svg viewBox="0 0 100 100" className="rr-i" aria-hidden="true"><path d={SIGN[slot.role]} fillRule="evenodd" fill={ok ? "#fff" : "rgba(255,255,255,.32)"} />{!ok && <path d="M14 14L86 86M86 14L14 86" stroke="#ff6a4d" strokeWidth={11} strokeLinecap="round" />}</svg>
+              <span className="rr-l" style={{ color: ok ? "#fff" : "rgba(255,255,255,.6)" }}>{m.label}</span>
+            </div>); })}
         </div>
+        <div style={{ display: "flex", justifyContent: "center", gap: 20, margin: "7px 0 13px", fontSize: 14 }}><span><i aria-hidden="true" style={{ display: "inline-block", width: 12, height: 12, borderRadius: 3, border: "2px solid #3fcf74", background: "rgba(46,170,92,.35)", marginRight: 6, verticalAlign: "-1px" }} />Survived: {survivors}</span><span><b aria-hidden="true" style={{ color: "#ff6a4d", marginRight: 6 }}>✕</b>Fell: {slots.length - survivors}</span></div>
 
-        <div style={{ display: "flex", gap: 3, flexWrap: "wrap", justifyContent: "center", marginBottom: 16 }}>
-          {slots.map((slot, i) => {
-            const m = ROLE_META[slot.role];
-            return (
-              <div key={i} title={`${m.label} — ${slot.survived ? "survived" : "fell"}`}
-                style={{
-                  width: 30, height: 36, borderRadius: 7,
-                  border: `1px solid ${slot.survived ? `${m.color}55` : "rgba(239,68,68,.22)"}`,
-                  background: slot.survived ? m.bgColor : "rgba(239,68,68,.06)",
-                  display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", fontSize: 12,
-                }}>
-                <span style={{ filter: slot.survived ? "none" : "grayscale(.9) brightness(.45)" }}>{m.emoji}</span>
-                <span style={{ fontSize: 7 }}>{slot.survived ? "✅" : "💀"}</span>
-              </div>
-            );
-          })}
-        </div>
-
-        {isWin && (
-          <>
-            <img src={`/crates/${rarity}.png`} alt={`${rarity} crate`}
-              style={{ display: "block", width: 130, height: "auto", margin: "0 auto 12px" }} />
-            <div style={{ textAlign: "center", fontSize: 15, fontWeight: 900, color: titleColor, marginBottom: 16 }}>
-              {prize?.type === "points" ? (prize as any).label : prize?.label}
-            </div>
-          </>
-        )}
-
-        {!isWin && (
-          <div style={{ textAlign: "center", fontSize: 13, opacity: 0.65, marginBottom: 16 }}>
-            🐜 Regroup. Rebuild. Strike again.
+        <div className="rr-two">
+          <div style={{ textAlign: "center", padding: "12px 12px 14px", borderRadius: 12, background: "rgba(0,0,0,.3)", border: `1px solid ${titleColor}44`, display: "grid", alignContent: "center", justifyItems: "center" }}>
+            {isWin ? <>
+              <img src={`/crates/${rarity}.png`} alt="" className="rr-crate" style={{ display: "block", width: "auto" }} />
+              <b style={{ fontSize: 17, marginTop: 5 }}>{crateName}</b>
+              <b style={{ fontSize: 24, lineHeight: 1.2, color: titleColor }}>{prize?.type === "points" ? (prize as any).label : prize?.label}</b>
+            </> : <b style={{ fontSize: 18 }}>No crate this time</b>}
+            {up && <div style={{ fontSize: 14.5, lineHeight: 1.4, marginTop: 9, color: "rgba(255,255,255,.88)" }}>{up === "common" ? "Any crate" : up === "rare" ? "A Rare crate" : "An Ultra crate"} needs <b>{plat(CRATES[up].home)} home</b> (you had {survivors}){CRATES[up].carriers ? <> and <b>{CRATES[up].carriers} of them carriers</b> (you had {carriers})</> : ""}.</div>}
           </div>
-        )}
-
-        <Lessons slots={slots} fort={fort} knew={knew} />
+          <Lessons slots={slots} fort={fort} knew={knew} />
+        </div>
 
         {/* ── NFT: wallet input (Shuffle pattern) ── */}
           {isWin && prizeObj?.type === "nft" && !loadProfile()?.walletAddress && (
@@ -410,11 +382,11 @@ function RaidResultModal({ slots, rarity, prize, onClose, fort, knew,
               }
               onClose();
             }}
-            style={{ width:"100%", padding:14, fontSize:14, fontWeight:900, background:`linear-gradient(135deg, ${titleColor}22, rgba(15,23,42,.8))`, border:`1px solid ${titleColor}55`, color:titleColor, opacity:prizeShipBusy?0.6:1, cursor:prizeShipBusy?"default":"pointer", marginTop:4 }}>
-            {prizeShipBusy ? "Saving…" : isWin ? "🐜 Claim Loot & Return to Base" : "🐜 Return to Base"}
+            style={{ width:"100%", padding:13, fontSize:18, fontWeight:900, background:`linear-gradient(135deg, ${titleColor}22, rgba(15,23,42,.8))`, border:`1px solid ${titleColor}55`, color:titleColor, opacity:prizeShipBusy?0.6:1, cursor:prizeShipBusy?"default":"pointer", marginTop:13, fontFamily:"inherit", borderRadius:12 }}>
+            {prizeShipBusy ? "Saving…" : isWin ? "Take the loot" : "Back to camp"}
           </button>
       </div>
-      <style>{`@keyframes pmSpark{0%{transform:scale(0.3);opacity:0}20%{opacity:1}55%{transform:scale(1.15);opacity:.9}85%{transform:scale(0.6);opacity:.6}100%{transform:scale(0.2);opacity:0}}`}</style>
+      <style>{`.rr-line{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px}.rr-p{position:relative;border-radius:9px;padding:5px 2px 4px;display:grid;justify-items:center;gap:2px}.rr-n{position:absolute;top:2px;left:5px;font-size:13px;line-height:1.2}.rr-i{width:30px;height:30px}.rr-l{font-size:13px;line-height:1.2;font-weight:700}.rr-crate{height:104px}.rr-two{display:grid;grid-template-columns:minmax(0,270px) minmax(0,1fr);gap:12px}@media(max-width:700px){.rr-line{gap:3px}.rr-l{display:none}.rr-p{padding:15px 0 4px;border-radius:7px}.rr-n{left:0;right:0;text-align:center;font-size:12.5px;top:1px}.rr-i{width:19px;height:19px}.rr-crate{height:58px}.rr-two{grid-template-columns:1fr}}@keyframes pmSpark{0%{transform:scale(0.3);opacity:0}20%{opacity:1}55%{transform:scale(1.15);opacity:.9}85%{transform:scale(0.6);opacity:.6}100%{transform:scale(0.2);opacity:0}}`}</style>
     </div>
   );
 }
@@ -889,7 +861,7 @@ export default function Raid() {
     }).catch(()=>{});
 
     window.dispatchEvent(new Event("ra:leaderboards-refresh"));
-    if (r === "ultra" || r === "rare") raidSfx.ultra(); else raidSfx.fail();
+    if (r !== "none") raidSfx.ultra(); else raidSfx.fail(); // any crate = the castle was taken
     setRarity(r); setPrize(pz); setPhase("revealed"); setShowResult(true); setBusy(false);
   }
 
