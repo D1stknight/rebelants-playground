@@ -58,7 +58,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       return res.status(200).json(view(r, pay));
     }
 
-    if (!isSquad(body.squad)) return res.status(400).json({ ok: false, error: "A raid needs a full squad of 20 ants." });
+    if (!isSquad(body.squad)) return res.status(400).json({ ok: false, error: "A raid needs a full squad of 20 platoons." });
     const squad = body.squad;
     // a page from before the fortresses sends neither: nothing is charged, it has to be loaded again
     if (!isRaidLevel(body.level) || !RAID_FACTIONS.includes(body.faction)) return res.status(409).json({ ok: false, code: "reload", error: "The Raid has new rules. Load the page again." });
@@ -149,7 +149,7 @@ async function raidBadges(userId: string, r: { raidId: string; repeat: boolean; 
   // Ant-Thony's line about it (lib/server/heckle.ts); the screen shows it after the battle plays out
   const treasure = r.prize?.type === "nft" ? "an NFT" : r.prize?.type === "merch" ? "real merch" : "";
   await queueHeckle(userId, "raid", {
-    text: survivors + " of " + slots.length + " ants came home, " + carriersHome + " of " + carriers.length + " carriers" + (crate ? ", brought back a " + r.rarity + " crate" : ", no crate") + (treasure ? " with " + treasure + " in it" : ""),
+    text: survivors + " of " + slots.length + " platoons came home, " + carriersHome + " of " + carriers.length + " carriers" + (crate ? ", brought back a " + r.rarity + " crate" : ", no crate") + (treasure ? " with " + treasure + " in it" : ""),
     good: !crate ? false : r.rarity === "rare" || r.rarity === "ultra" ? true : undefined,
     big: treasure ? "won " + treasure : r.rarity === "ultra" ? "an ultra crate" : survivors === 0 ? "the whole squad was wiped out" : undefined,
   });
