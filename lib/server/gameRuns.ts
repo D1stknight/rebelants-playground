@@ -79,7 +79,7 @@ export const RUN_RULES: Record<RunGame, Rule> = {
   },
   descent: { label: "Hive Descent", entries: (c) => [num(c.descentCost, 300)], maxPayout: (c) => num(c.descentMaxPayout, DEFAULT_MAX_PAYOUT.descent), minSeconds: 10, payouts: 1 },
   bounty: { label: "Bounty Hunters", entries: (c) => [num(c.bountyCost, 100)], maxPayout: (c) => num(c.bountyMaxPayout, DEFAULT_MAX_PAYOUT.bounty), minSeconds: 5, payouts: 1 },
-  tunnel: { label: "Ant Tunnel", entries: (c) => [num(c.tunnelCost, 50)], maxPayout: (c) => num(c.tunnelMaxPayout, DEFAULT_MAX_PAYOUT.tunnel), minSeconds: 5, payouts: 1 },
+  tunnel: { label: "Ant Tunnel", entries: (c) => [num(c.tunnelCost, 50)], maxPayout: (c) => Math.min(num(c.tunnelMaxPayout, DEFAULT_MAX_PAYOUT.tunnel), num(c.tunnelTopPrize, 300)), minSeconds: 5, payouts: 1 },
   "faction-wars": {
     label: "Faction Wars",
     entries: (c) => {
