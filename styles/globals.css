@@ -1218,6 +1218,8 @@ html, body {
   width: 100%;
   overflow-x: hidden;
 }
+/* Safari cuts everything off at the edge of the body, full-screen games too: a page whose content is all full-screen would have a body of no height and show nothing */
+body { min-height: 100vh; min-height: 100dvh; }
 
 *, *::before, *::after {
   box-sizing: border-box;
