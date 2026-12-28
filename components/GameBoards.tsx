@@ -135,7 +135,7 @@ export default function GameBoards(props: {
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(190px, 1fr))", gap: 8 }}>
             {(props.tracks || []).map((t) => {
               const rows = data?.trackBoards?.find((x) => x.trackId === t.id)?.rows || [];
-              const mine = signedIn ? Number(data?.me?.stats?.[`t:${t.id}`] || 0) : 0;
+              const mine = signedIn ? Number(data?.me?.stats?.[`t2:${t.id}`] || 0) : 0;
               return (
                 <div key={t.id} style={{ background: "rgba(0,0,0,0.35)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 12, padding: "9px 10px" }}>
                   <div style={{ fontSize: 10, fontWeight: 900, letterSpacing: "0.08em", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t.name.toUpperCase()}</div>
