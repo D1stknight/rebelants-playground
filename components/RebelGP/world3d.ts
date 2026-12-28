@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { DS, VERGE, JUMP, rng, roadAt } from "./tracks";
 import { V, ball, box, canvasTex, cone, crown, cyl, leafMat, mix, mixMat, pagoda, pagodaRoof, rock, rough, surface, tile, tube, vnoise } from "./geo";
 
-const NOISE = `float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+export const NOISE = `float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
 float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1,0)),f.x),mix(h21(i+vec2(0,1)),h21(i+vec2(1,1)),f.x),f.y);}
 float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<5;i++){s+=a*vn(p);p=p*2.03+17.1;a*=.5;}return s;}`;
 /** hi, lo: sky above and at the horizon · sun: height and direction in degrees · fog, how far you see · ground: two colours · road and liquid kinds · fx: what is in the air */
@@ -24,7 +24,7 @@ export const LOOK = {
 const hex = (c) => { const k = new THREE.Color(c); return [k.r, k.g, k.b]; }, sm = (a, b, x) => { const u = Math.max(0, Math.min(1, (x - a) / (b - a))); return u * u * (3 - 2 * u); }, cl = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
 
 /** the road: a square picture as wide as the road */
-function roadTex(kind, n) {
+export function roadTex(kind, n) {
   const A = tile(11, 8), B = tile(23, 32), C = tile(7, 4), wear = (u) => Math.exp(-(((u - 0.32) / 0.085) ** 2)) + Math.exp(-(((u - 0.68) / 0.085) ** 2)), q = rng(4), tone = Array.from({ length: 400 }, () => 0.82 + q() * 0.32);
   const slab = (u, v, nx, ny, w) => { const r = Math.floor(v * ny), x = u * nx + (r % 2) * 0.5, i = Math.floor(x), fx = x - i, fy = v * ny - r, e = Math.min(fx, 1 - fx) / nx, g = Math.min(fy, 1 - fy) / ny, d = Math.min(e, g); return [sm(0, w, d), tone[(((i % nx) + nx) % nx) + r * 17 + 3]]; };
   const F = {
