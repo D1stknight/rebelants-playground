@@ -934,7 +934,7 @@ export default function Raid() {
   };
   const faction = FACTION_DATA[factionId] ?? FACTION_DATA['ashigaru'];
   // fetch the 3D battle while the squad is being picked, so the raid starts without a wait
-  React.useEffect(() => { const t = setTimeout(() => { import("./Raid3D/battle").then((m: any) => m.preloadRaid(factionId, captainsFor(picks, squad.length ? squad : DEFAULT_SQUAD, factionId, "").map((c) => c.url))).catch(() => {}); }, 1200); return () => clearTimeout(t); }, [factionId, picks]); // eslint-disable-line react-hooks/exhaustive-deps
+  React.useEffect(() => { const t = setTimeout(() => { import("./Raid3D/war").then((m: any) => m.preloadRaid(factionId, captainsFor(picks, squad.length ? squad : DEFAULT_SQUAD, factionId, "").map((c) => c.url))).catch(() => {}); }, 1200); return () => clearTimeout(t); }, [factionId, picks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Expose current faction to BattleScene via window (client-only)
   if (typeof window !== 'undefined') {
@@ -989,7 +989,7 @@ export default function Raid() {
         {/* ── BATTLE SCENE ── */}
         {(phase==='battling'||phase==='revealed') && slots.length>0 && (
           <div style={{ marginBottom:16 }}>
-          <RaidBattle3D key={`${factionId}-${enemyFactionId}-${slots.length}`} slots={slots} captains={captains} crate={crate} height={stageH} faction={faction} enemy={FACTION_DATA[enemyFactionId] ?? FACTION_DATA['ronin']}
+          <RaidBattle3D key={`${factionId}-${enemyFactionId}-${slots.length}`} slots={slots} captains={captains} crate={crate} signs={raided ? [...raided.signs, ...(raided.secret ? [raided.secret] : [])] : []} height={stageH} faction={faction} enemy={FACTION_DATA[enemyFactionId] ?? FACTION_DATA['ronin']}
             onUnitResolved={(i, s) => { setRevealed(v => (v.includes(i) ? v : [...v, i])); if (s) raidSfx.survive(); else raidSfx.die(); }}
             onComplete={() => { battleDoneRef.current?.(); }} />
           <div style={{ height:12 }} />
