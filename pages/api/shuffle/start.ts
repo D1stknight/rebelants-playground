@@ -26,15 +26,15 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     const body = typeof req.body === "string" ? JSON.parse(req.body) : (req.body ?? {});
     const playerId = String(body.playerId || "guest").trim().slice(0, 64) || "guest";
     const cfg = await loadCfg();
-    const eggs = Math.max(3, Math.min(7, Number(cfg.shuffleEggCount ?? 5)));
     // the 3D page names a speed and a fighter; an older page gets the plain round
     const speed: ShuffleSpeed | null = isSpeed(body.speed) ? body.speed : null, ronin = body.faction === "ronin";
+    const eggs = speed ? 5 : Math.max(3, Math.min(7, Number(cfg.shuffleEggCount ?? 5))); // the throne room has five beetles
     const nSwaps = speed ? SPEEDS[speed].swaps : Math.max(3, Math.min(20, Number(cfg.shuffleSwaps ?? 8)));
     const marked = Math.floor(Math.random() * eggs);
     // swaps are pairs of LANES (visual positions); the client animates them in order, faster toward the end
     const swaps: [number, number][] = [];
     for (let k = 0; k < nSwaps; k++) { let a = Math.floor(Math.random() * eggs), b = Math.floor(Math.random() * eggs); while (b === a) b = Math.floor(Math.random() * eggs);
-      // very fast: the second pair of a double trade must be two other beetles; never the same trade twice in a row
+      // the second pair of a double trade must be two other beetles; never the same trade twice in a row
       const last = swaps[k - 1], same = (p: number, q: number) => !!last && [p, q].sort().join() === [...last].sort().join();
       if (speed) for (let n = 0; n < 60 && (same(a, b) || a === b || (SPEEDS[speed].pair && k % 2 === 1 && (last.includes(a) || last.includes(b)))); n++) { a = Math.floor(Math.random() * eggs); b = Math.floor(Math.random() * eggs); }
       swaps.push([a, b]); }
