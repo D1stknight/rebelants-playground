@@ -35,26 +35,37 @@ export const isRaidLevel = (id: unknown): id is RaidLevelId => RAID_LEVELS.some(
 /** what has to come home for each crate */
 export const CRATES = { ultra: { carriers: 4, home: 13 }, rare: { carriers: 2, home: 10 }, common: { carriers: 0, home: 8 } };
 
-export interface Fort { id: string; level: RaidLevelId; signs: SignId[]; /** Legend: the fourth sign is one of these */ maybe?: SignId[]; /** which one (known to the server, told after the raid) */ secret?: SignId }
+export interface Fort { id: string; level: RaidLevelId; signs: SignId[]; /** Legend: the fourth sign is one of these */ maybe?: SignId[]; /** which one (known to the server, told after the raid) */ secret?: SignId; /** the sign the commander put there because of your last line */ knows?: SignId }
 export const SIGN_IDS: SignId[] = ["archers", "gate", "traps", "elite", "oil", "bridge", "riders"];
 export const NEED = { bombers: 3, scouts: 4, soldiers: 7, front: 6, back: 5 };
-export const SIGNS: Record<SignId, { name: string; danger: string; answer: string; fell: string }> = {
-  archers: { name: "Archers on the wall", danger: "Every platoon without guards right next to it is an easy target.", answer: "Spread your guards through the line, or bring 4 archers", fell: "shot by archers" },
-  gate: { name: "Thick gate", danger: "Too few bombers and the whole squad is stuck in front of it.", answer: "Bring 3 bombers", fell: "stuck at the gate" },
-  traps: { name: "Pits and traps", danger: "Nobody sees them coming unless scouts go first.", answer: "4 scouts among the first 6", fell: "caught in a trap" },
-  elite: { name: "Elite guard", danger: "They hunt your guards and carriers.", answer: "Bring 7 soldiers", fell: "cut down by the elite guard" },
-  oil: { name: "Boiling oil", danger: "It is poured over whoever arrives first.", answer: "Only soldiers in the first 6 places", fell: "burned by oil" },
-  bridge: { name: "Narrow bridge", danger: "Two of the same kind in a row get in each other's way.", answer: "Never two of the same kind in a row", fell: "pushed off the bridge" },
-  riders: { name: "Riders from behind", danger: "They hit the end of your line.", answer: "Guards in the last 5 places", fell: "ridden down from behind" },
+export const SIGNS: Record<SignId, { name: string; danger: string; answer: string; fell: string; /** the commander's words when he prepared it for you */ words: string }> = {
+  archers: { name: "Archers on the wall", danger: "Every platoon without guards right next to it is an easy target.", answer: "Spread your guards through the line, or bring 4 archers", fell: "shot by archers", words: "My archers saw who marches without a shield." },
+  gate: { name: "Thick gate", danger: "Too few bombers and the whole squad is stuck in front of it.", answer: "Bring 3 bombers", fell: "stuck at the gate", words: "I made the gate thicker. You never bring enough bombers." },
+  traps: { name: "Pits and traps", danger: "Nobody sees them coming unless scouts go first.", answer: "4 scouts among the first 6", fell: "caught in a trap", words: "I dug pits where you send no scouts." },
+  elite: { name: "Elite guard", danger: "They hunt your guards and carriers.", answer: "Bring 7 soldiers", fell: "cut down by the elite guard", words: "My best guard is waiting for your carriers." },
+  oil: { name: "Boiling oil", danger: "It is poured over whoever arrives first.", answer: "Only soldiers in the first 6 places", fell: "burned by oil", words: "The oil is hot, right where you always come first." },
+  bridge: { name: "Narrow bridge", danger: "Two of the same kind in a row get in each other's way.", answer: "Never two of the same kind in a row", fell: "pushed off the bridge", words: "You march two by two. I left you one narrow bridge." },
+  riders: { name: "Riders from behind", danger: "They hit the end of your line.", answer: "Guards in the last 5 places", fell: "ridden down from behind", words: "This time my riders wait behind you." },
 };
 
 export function calcSquadCost(squad: AntRole[]): number { return squad.reduce((sum, role) => sum + ROLE_COST[role], 0); }
 export function isSquad(v: unknown): v is AntRole[] { return Array.isArray(v) && v.length === SQUAD_SIZE && v.every((r) => (ANT_ROLES as unknown[]).includes(r)); }
 
-/** a new fortress; id comes from the server */
-export function dealFort(level: RaidLevelId, id: string, random: () => number = Math.random): Fort {
+/** The castle's commander learns (from Veteran up). Whoever comes with a line he knows, at least this many places the same as last time,
+ *  has 10% fewer come home. On Recruit only the very same line counts */
+export const ALIKE = 15;
+export const alike = (a: AntRole[], b?: AntRole[] | null): number => (b && b.length === a.length ? a.filter((r, i) => b[i] === r).length : 0);
+export const knowsLine = (level: RaidLevelId, squad: AntRole[], last?: AntRole[] | null): boolean => alike(squad, last) >= (level === "recruit" ? SQUAD_SIZE : ALIKE);
+/** the sign that would hurt a line most: he prepares it for the next raid */
+export function worstSign(last: AntRole[], random: () => number = Math.random): SignId {
+  const sum = (s: SignId[]) => chances(last, s, raidLevel("veteran"), "samurai").reduce((n, x) => n + x.p, 0), all = sum([]);
+  return SIGN_IDS.map((id) => ({ id, harm: all - sum([id]) + random() * 1e-6 })).sort((a, b) => b.harm - a.harm)[0].id;
+}
+/** a new fortress; id comes from the server. last = the player's last line: from Veteran up one of the signs is meant for it */
+export function dealFort(level: RaidLevelId, id: string, random: () => number = Math.random, last?: AntRole[] | null): Fort {
   const l = raidLevel(level), p = SIGN_IDS.slice(); for (let i = p.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; }
-  const f: Fort = { id, level: l.id, signs: p.slice(0, l.signs) }; if (l.hidden) { f.maybe = p.slice(l.signs, l.signs + 2); f.secret = f.maybe[random() < 0.5 ? 0 : 1]; } return f;
+  const knows = last && l.id !== "recruit" ? worstSign(last, random) : undefined; if (knows) { p.splice(p.indexOf(knows), 1); p.unshift(knows); }
+  const f: Fort = { id, level: l.id, signs: p.slice(0, l.signs), ...(knows ? { knows } : {}) }; if (l.hidden) { f.maybe = p.slice(l.signs, l.signs + 2); f.secret = f.maybe[random() < 0.5 ? 0 : 1]; } return f;
 }
 /** the fortress as the player may see it before the raid */
 export function shownFort({ secret: _s, ...f }: Fort): Fort { return f; }
