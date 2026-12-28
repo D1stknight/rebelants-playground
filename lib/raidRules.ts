@@ -39,7 +39,7 @@ export interface Fort { id: string; level: RaidLevelId; signs: SignId[]; /** Leg
 export const SIGN_IDS: SignId[] = ["archers", "gate", "traps", "elite", "oil", "bridge", "riders"];
 export const NEED = { bombers: 3, scouts: 4, soldiers: 7, front: 6, back: 5 };
 export const SIGNS: Record<SignId, { name: string; danger: string; answer: string; fell: string }> = {
-  archers: { name: "Archers on the wall", danger: "Every ant without a guard right next to him is an easy target.", answer: "Spread your guards through the line, or bring 4 archers", fell: "shot by archers" },
+  archers: { name: "Archers on the wall", danger: "Every platoon without guards right next to it is an easy target.", answer: "Spread your guards through the line, or bring 4 archers", fell: "shot by archers" },
   gate: { name: "Thick gate", danger: "Too few bombers and the whole squad is stuck in front of it.", answer: "Bring 3 bombers", fell: "stuck at the gate" },
   traps: { name: "Pits and traps", danger: "Nobody sees them coming unless scouts go first.", answer: "4 scouts among the first 6", fell: "caught in a trap" },
   elite: { name: "Elite guard", danger: "They hunt your guards and carriers.", answer: "Bring 7 soldiers", fell: "cut down by the elite guard" },
@@ -106,7 +106,7 @@ export function raidRarity(slots: AntSlot[]): Rarity {
 export function answered(squad: AntRole[], sign: SignId): { ok: boolean; have: string; hurt: number[] } {
   const hurt = squad.map((_, i) => i).filter((i) => signCost(squad, sign, i) > 0), n = (r: AntRole, l = squad) => l.filter((x) => x === r).length;
   const have = sign === "gate" ? `${n("bomber")} of ${NEED.bombers} bombers` : sign === "traps" ? `${n("scout", squad.slice(0, NEED.front))} of ${NEED.scouts} scouts in front` : sign === "elite" ? `${n("soldier")} of ${NEED.soldiers} soldiers`
-    : hurt.length ? `${hurt.length} ${hurt.length === 1 ? "ant" : "ants"} in danger` : "Nobody in danger";
+    : hurt.length ? `${hurt.length} ${hurt.length === 1 ? "platoon" : "platoons"} in danger` : "Nobody in danger";
   const ok = squad.length === SQUAD_SIZE && (sign === "gate" ? n("bomber") >= NEED.bombers : sign === "traps" ? n("scout", squad.slice(0, NEED.front)) >= NEED.scouts : sign === "elite" ? n("soldier") >= NEED.soldiers : hurt.length === 0);
   return { ok, have, hurt };
 }
