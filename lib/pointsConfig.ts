@@ -27,6 +27,10 @@ export type PointsConfig = {
   shuffleFavorPity: number;      // empty eggs in a row that guarantee a common
   shuffleRoyalEnabled: boolean;  // daily Royal Egg round
   shuffleRoyalUltraMult: number; // ultra weight multiplier on the Royal Egg round
+  shuffleFollowEasy: number;     // REBEL on top for picking the marked egg, by speed (lib/shuffleRules.ts)
+  shuffleFollowFast: number;
+  shuffleFollowVeryFast: number;
+  shuffleFollowPerDay: number;   // rounds a day that can pay it
 
   rewards: {
     none: number;
@@ -93,6 +97,10 @@ export const pointsConfig: PointsConfig = {
   shuffleFavorPity: 5,
   shuffleRoyalEnabled: true,
   shuffleRoyalUltraMult: 3,
+  shuffleFollowEasy: 100,
+  shuffleFollowFast: 200,
+  shuffleFollowVeryFast: 300,
+  shuffleFollowPerDay: 10,
 
   // ✅ Model C default points (you can override in Admin anytime)
   rewards: {
