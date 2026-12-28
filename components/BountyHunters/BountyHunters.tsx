@@ -29,7 +29,7 @@ const pic = (n: number) => `/bounty/b${n}.webp`, low = (s: string) => s.split(" 
 const Blade = () => <svg viewBox="0 0 64 64" aria-hidden><path d="M54 6C40 14 26 28 17 42l5 5C36 38 50 24 58 10z" fill="#f4ead6" stroke="#ffd77a" strokeWidth="1.5" /><path d="M11 40l13 13-3 3-13-13z" fill="#ffd77a" /><path d="M13 48l3 3L8 60l-4-4z" fill="#b3482a" /></svg>;
 const Gun = () => <svg viewBox="0 0 64 64" aria-hidden><path d="M4 44l10-14h12l4-5h32v6H34l-4 6h-8l-4 11z" fill="#a0683a" stroke="#ffd77a" strokeWidth="1.5" /><path d="M28 24h34v4H28z" fill="#dfe4ea" /><path d="M29 38c0 5 6 5 6 0" fill="none" stroke="#ffd77a" strokeWidth="2.4" /></svg>;
 
-const CSS = `#rebel-support{display:none!important}
+export const START_CSS = `#rebel-support{display:none!important}
 .bq{position:fixed;inset:0;z-index:40;color:#f7f1e8;font:500 15.5px/1.4 ${TEXT};overflow:hidden;background:radial-gradient(ellipse 60% 62% at 50% 44%,color-mix(in srgb,var(--c) 26%,#16121c),#0a080d 72%)}.bq *{box-sizing:border-box}.bq button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0;text-align:left}.bq button:focus-visible{outline:2px solid #fff;outline-offset:2px}
 .bq h1{margin:0;font:800 30px/1 ${TITLE};color:#ffe3ab}.bq h2{margin:0;font:800 clamp(34px,3.7vw,54px)/1 ${TITLE}}.bq h3{margin:0 0 8px;font:800 18px/1.1 ${TITLE};color:#ffe3ab}
 .bq .top{position:absolute;left:26px;right:26px;top:16px;display:flex;align-items:center;gap:14px;z-index:4}.bq .top>i{flex:1}.bq .b{min-height:42px;padding:0 16px!important;border-radius:10px;border:1px solid rgba(255,255,255,.22)!important;background:rgba(12,9,15,.7)!important;font-weight:700!important;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
@@ -52,7 +52,7 @@ const CSS = `#rebel-support{display:none!important}
 @media(max-height:720px) and (min-width:821px) and (min-height:561px){.bq .ky{display:none}.bq .wy{padding:9px 11px!important}}@media(max-width:820px),(max-height:560px){.bq .ky{display:none}.bq .c2{grid-template-columns:1fr 1fr}.bq .wy{grid-template-columns:40px 1fr}.bq .wy svg{width:40px;height:40px}}`;
 
 /** your fighter with what he hunts with; drag him round */
-function Stand({ faction, style, own }: { faction: string; style: Style; own: any }) {
+export function Stand({ faction, style, own }: { faction: string; style: Style; own: any }) {
   const cv = useRef<HTMLCanvasElement>(null), g = useRef<any>(null), want = useRef<any>(null); want.current = [faction, style, own];
   useEffect(() => { let dead = false, raf = 0, last = performance.now(); const lite = matchMedia("(pointer:coarse)").matches || innerWidth < 760; void import("./stand").then(({ HunterStand }) => { if (dead || !cv.current) return; try { g.current = new (HunterStand as any)(cv.current, lite); } catch { return; } void g.current.show(...want.current); const loop = (n: number) => { if (dead) return; raf = requestAnimationFrame(loop); if (!document.hidden) g.current.frame(Math.min(0.05, (n - last) / 1000)); last = n; }; raf = requestAnimationFrame(loop); }); return () => { dead = true; cancelAnimationFrame(raf); g.current?.dispose(); g.current = null; }; }, []);
   useEffect(() => { void g.current?.show(faction, style, own); }, [faction, style, own]);
@@ -88,14 +88,14 @@ export default function BountyHunters() {
 
   if (phase === "hunt") return <HuntPlay key={go} board={board} faction={faction} style={style} own={mine} image={pic(n)} onEnd={onEnd} onQuit={() => void onEnd({ cleared: false, bounty: 0, kills: 0, boardN: n })} />;
   const vars = { ["--c" as any]: FACTION_PAINT[faction].paint, ["--k" as any]: board.accent } as React.CSSProperties;
-  if (phase === "result" && res) return <div className="bq" style={vars}><style dangerouslySetInnerHTML={{ __html: CSS }} /><div className="rs"><Stand faction={faction} style={style} own={mine} />
+  if (phase === "result" && res) return <div className="bq" style={vars}><style dangerouslySetInnerHTML={{ __html: START_CSS }} /><div className="rs"><Stand faction={faction} style={style} own={mine} />
     <div className="q"><div style={{ color: board.accent, fontSize: 19, fontWeight: 700 }}>{pure(board.name)}</div><h2 style={{ color: res.cleared ? "#ffd77a" : "#fff", fontSize: "clamp(44px,5.6vw,84px)" }}>{res.cleared ? `${low(board.boss.name)} is down` : res.bounty ? "He got away" : "You left"}</h2>
       <dl><dt>You won</dt><dd style={{ color: res.paid > cost ? "#8ff07a" : undefined }}>{res.paid.toLocaleString()} REBEL</dd>{!res.cleared && res.bounty > 0 && <><dt>Collected</dt><dd>{res.bounty}, and you keep half when the hunt fails</dd></>}<dt>Entry was</dt><dd>{cost} REBEL</dd><dt>Enemies down</dt><dd>{res.kills}</dd></dl>
       <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>{res.cleared && next && next.n <= upTo ? <button type="button" className="go" style={{ minHeight: 74 }} onClick={() => { setN(next.n); setPhase("lobby"); }}>Next hunt<small>{pure(next.name)}</small></button> : <button type="button" className="go" style={{ minHeight: 74 }} onClick={() => void start()} disabled={busy || poor}>Hunt again<small>{cost} REBEL</small></button>}{res.cleared && <button type="button" className="b" style={{ minHeight: 74 }} onClick={() => void start()} disabled={busy || poor}>Again, {cost} REBEL</button>}<button type="button" className="b" style={{ minHeight: 74 }} onClick={() => setPhase("lobby")}>Change fighter or hunt</button></div>{err && <p style={{ color: "#ff9d8f" }}>{err}</p>}</div></div></div>;
 
   const worlds = [1, 2, 3, 4].map((w) => BOARDS.filter((b) => b.world === w)), gifts = (["spread", "laser", "flame"] as const).map((w) => GIFT[style][w]);
   return (
-    <div className="bq" style={vars}><style dangerouslySetInnerHTML={{ __html: CSS }} />
+    <div className="bq" style={vars}><style dangerouslySetInnerHTML={{ __html: START_CSS }} />
       <div className="top"><a href="/" className="b" style={{ color: "inherit", textDecoration: "none" }}>Playground</a><h1>Bounty Hunters</h1><i /><button type="button" className="b" onClick={() => setOv("how")}>How to hunt</button><button type="button" className="b" onClick={() => setOv("boards")}>Best hunters</button><span className="b" style={{ color: "#ffd77a" }}>{(balance || 0).toLocaleString()} REBEL</span></div>
       <Stand faction={faction} style={style} own={mine} />
       <div className="l"><h3>Your fighter</h3><div className="fs">{DESCENT_FACTIONS.map((x) => { const o = own[x.id as FactionId]; return <button key={x.id} type="button" className={`f${o?.thumb ? " th" : ""}`} aria-pressed={x.id === faction} onClick={() => setFaction(x.id)}>{x.id === "ronin" && <mark>Strongest</mark>}<span><img src={o?.thumb || `/descent/portraits/${x.id}.png`} alt="" /></span>{o ? `#${o.token}` : x.name}</button>; })}</div>
