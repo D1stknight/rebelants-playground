@@ -74,8 +74,8 @@ function Battle({ slots, faction, enemy, stepMs = 1150, onUnitResolved, onComple
   const FONT = "'Noto Serif JP', 'Hiragino Mincho ProN', serif";
   const survivors = slots.filter(s => s.survived).length;
   const carriers = slots.filter(s => s.role === "carrier" && s.survived).length;
-  const finaleTitle = hud.done && crate ? ({ ultra: "LEGENDARY HAUL", rare: "RAID SUCCESSFUL", common: "CRATE SECURED" } as Record<string, string>)[crate] || "ROUTED" : hud.done ? (survivors >= Math.ceil(slots.length * 0.65) && carriers >= 4 ? "LEGENDARY HAUL" : survivors >= Math.ceil(slots.length * 0.4) && carriers >= 1 ? "RAID SUCCESSFUL" : survivors >= 5 ? "CRATE SECURED" : "ROUTED") : "";
-  const finaleColor = finaleTitle === "LEGENDARY HAUL" ? "#fbbf24" : finaleTitle === "RAID SUCCESSFUL" ? "#60a5fa" : finaleTitle === "CRATE SECURED" ? "#34d399" : "#f87171";
+  const taken = crate ? crate !== "none" : survivors >= 8, finaleTitle = hud.done ? (taken ? "The castle is yours" : "The castle holds") : "";
+  const finaleColor = !taken ? "#f87171" : ({ ultra: "#fbbf24", rare: "#60a5fa" } as Record<string, string>)[crate || ""] || "#34d399";
 
   return (
     <div ref={wrapRef} style={{ position: "relative", width: "100%", borderRadius: 18, overflow: "hidden", background: "#050a16", border: `1px solid ${faction.colors.primary}44`, boxShadow: `0 0 60px ${alphaOf(faction.colors.glow, 0.2)}, 0 30px 60px rgba(0,0,0,0.6)` }}>
@@ -112,7 +112,7 @@ function Battle({ slots, faction, enemy, stepMs = 1150, onUnitResolved, onComple
 
       {hud.done && (
         <div style={{ position: "absolute", left: 0, right: 0, top: isMobile ? 46 : 58, display: "grid", placeItems: "center", pointerEvents: "none", animation: "raidBannerIn .7s 2.4s cubic-bezier(.2,.9,.3,1.2) both" }}>
-          <div style={{ fontFamily: FONT, fontSize: "clamp(18px,3.4vw,36px)", fontWeight: 900, letterSpacing: isMobile ? "0.12em" : "0.32em", textAlign: "center", textTransform: "uppercase", color: finaleColor, textShadow: `0 0 30px ${finaleColor}, 0 0 80px ${finaleColor}88`, padding: "8px 26px", border: `1px solid ${finaleColor}66`, borderRadius: 999, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(5px)" }}>
+          <div style={{ fontFamily: FONT, fontSize: "clamp(18px,3.4vw,36px)", fontWeight: 900, letterSpacing: isMobile ? "0.06em" : "0.14em", textAlign: "center", textTransform: "uppercase", color: finaleColor, textShadow: `0 0 30px ${finaleColor}, 0 0 80px ${finaleColor}88`, padding: "8px 26px", border: `1px solid ${finaleColor}66`, borderRadius: 999, background: "rgba(0,0,0,0.6)", backdropFilter: "blur(5px)" }}>
             {finaleTitle}
           </div>
         </div>
