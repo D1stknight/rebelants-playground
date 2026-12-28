@@ -94,6 +94,7 @@ const ROLE_META: Record<AntRole, {
   carrier: { emoji: "🎒", label: "Carrier", desc: "Brings loot — MUST survive for crates", color: "#fbbf24", bgColor: "rgba(251,191,36,0.15)",   survivalDisplay: "cfg" },
   guard:   { emoji: "🛡️",  label: "Guard",   desc: "Protects adjacent Carriers (+25%)",     color: "#34d399", bgColor: "rgba(52,211,153,0.15)",   survivalDisplay: "58%" },
   bomber:  { emoji: "💥", label: "Bomber",  desc: "Dies but clears path for next 3 ants",  color: "#f472b6", bgColor: "rgba(244,114,182,0.15)",  survivalDisplay: "8%"  },
+  archer:  { emoji: "🏹", label: "Archer",  desc: "Shoots over the others from behind",     color: "#fb923c", bgColor: "rgba(251,146,60,0.15)",   survivalDisplay: "50%" },
 };
 
 const DEFAULT_SQUAD: AntRole[] = [
@@ -227,8 +228,8 @@ function Lessons({ slots, fort }: { slots: AntSlot[]; fort: Fort | null }) {
   return (
     <div style={{ marginBottom: 16, padding: "13px 15px", borderRadius: 12, background: "rgba(0,0,0,.4)", border: "1px solid rgba(255,255,255,.12)", fontSize: 14.5, lineHeight: 1.45 }}>
       <b style={{ fontSize: 16 }}>{rows.length ? "What cost you most" : "Your squad had an answer for everything"}</b>
-      {rows.map(([id, n]) => <div key={id} style={{ display: "flex", gap: 10, marginTop: 9 }}><SignMark id={id} size={26} color="#ffc27a" /><span><b>{n} {n === 1 ? "ant was" : "ants were"} {SIGNS[id].fell}.</b> {SIGNS[id].answer}.</span></div>)}
-      {fight > 0 && <div style={{ marginTop: 9 }}>{fight} {fight === 1 ? "ant" : "ants"} fell in the fight itself.</div>}
+      {rows.map(([id, n]) => <div key={id} style={{ display: "flex", gap: 10, marginTop: 9 }}><SignMark id={id} size={26} color="#ffc27a" /><span><b>{n} {n === 1 ? "platoon was" : "platoons were"} {SIGNS[id].fell}.</b> {SIGNS[id].answer}.</span></div>)}
+      {fight > 0 && <div style={{ marginTop: 9 }}>{fight} {fight === 1 ? "platoon" : "platoons"} fell in the fight itself.</div>}
       {fort?.secret && <div style={{ marginTop: 9 }}>The hidden sign was: <b>{SIGNS[fort.secret].name}</b>.</div>}
       <div style={{ marginTop: 11, paddingTop: 10, borderTop: "1px solid rgba(255,255,255,.12)", color: "rgba(255,255,255,.78)" }}>{lv ? `${lv.name}. ` : ""}Ultra: {CRATES.ultra.home} home with {CRATES.ultra.carriers} carriers. Rare: {CRATES.rare.home} home with {CRATES.rare.carriers} carriers. Common: {CRATES.common.home} home.</div>
     </div>
@@ -932,6 +933,7 @@ export default function Raid() {
     sohei:    { id:'sohei',    name:'Sohei',    colors:{ primary:'#f97316', secondary:'#7c2d12', bg:'rgba(249,115,22,0.1)', glow:'rgba(249,115,22,0.45)', text:'#fdba74', gradient:'linear-gradient(135deg,#2c0a00,#7c2d12,#c2410c)' }, roles:{ scout:{img:'/factions/sohei/sohei_scout.PNG?v=2',label:'Scout'}, soldier:{img:'/factions/sohei/sohei_soldier.PNG?v=2',label:'Soldier'}, carrier:{img:'/factions/sohei/sohei_carrier.PNG?v=2',label:'Carrier'}, guard:{img:'/factions/sohei/sohei_guard.PNG?v=2',label:'Guard'}, bomber:{img:'/factions/sohei/sohei_bomber.PNG?v=2',label:'Bomber'} } },
     yamabushi:{ id:'yamabushi',name:'Yamabushi',colors:{ primary:'#14b8a6', secondary:'#134e4a', bg:'rgba(20,184,166,0.1)', glow:'rgba(20,184,166,0.45)', text:'#5eead4', gradient:'linear-gradient(135deg,#042f2e,#134e4a,#0f766e)' }, roles:{ scout:{img:'/factions/yamabushi/yamabushi_scout.PNG?v=2',label:'Scout'}, soldier:{img:'/factions/yamabushi/yamabushi_soldier.PNG?v=2',label:'Soldier'}, carrier:{img:'/factions/yamabushi/yamabushi_carrier.PNG?v=2',label:'Carrier'}, guard:{img:'/factions/yamabushi/yamabushi_guard.PNG?v=2',label:'Guard'}, bomber:{img:'/factions/yamabushi/yamabushi_bomber.PNG?v=2',label:'Bomber'} } },
   };
+  for (const id of Object.keys(FACTION_DATA)) FACTION_DATA[id].roles.archer ||= { img: `/raid3d/archer_${id}.webp`, label: "Archer" };
   const faction = FACTION_DATA[factionId] ?? FACTION_DATA['ashigaru'];
   // fetch the 3D battle while the squad is being picked, so the raid starts without a wait
   React.useEffect(() => { const t = setTimeout(() => { import("./Raid3D/war").then((m: any) => m.preloadRaid(factionId, captainsFor(picks, squad.length ? squad : DEFAULT_SQUAD, factionId, "").map((c) => c.url))).catch(() => {}); }, 1200); return () => clearTimeout(t); }, [factionId, picks]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1022,7 +1024,7 @@ export default function Raid() {
           return <>
             <section aria-label="Who goes" style={box}>
               <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px 14px" }}><h2 style={h}>2. Who goes</h2>
-                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14.5 }}>20 ants of <select value={factionId} onChange={e => setFactionId(e.target.value as any)} style={{ font: "inherit", fontSize: 16, fontWeight: 800, padding: "7px 10px", borderRadius: 10, background: "#0a1220", color: faction.colors.text, border: `1px solid ${faction.colors.primary}88`, cursor: "pointer" }}>{FACTION_IDS.map(f => <option key={f} value={f} style={{ color: "#fff" }}>{FACTION_DATA[f].name}{f === "ronin" ? " (strongest)" : ""}</option>)}</select></label>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14.5 }}>20 platoons of <select value={factionId} onChange={e => setFactionId(e.target.value as any)} style={{ font: "inherit", fontSize: 16, fontWeight: 800, padding: "7px 10px", borderRadius: 10, background: "#0a1220", color: faction.colors.text, border: `1px solid ${faction.colors.primary}88`, cursor: "pointer" }}>{FACTION_IDS.map(f => <option key={f} value={f} style={{ color: "#fff" }}>{FACTION_DATA[f].name}{f === "ronin" ? " (strongest)" : ""}</option>)}</select></label>
                 <CaptainPicker picks={picks} onChange={setPicks} squad={squad} faction={faction} disabled={isBattling} onShow={(i) => { setSelPlace(i); lineRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }} /></div>
               {factionId === "ronin" && <div style={{ marginTop: 8, fontSize: 14.5, lineHeight: 1.35 }}><b style={{ color: "#ff9d8c" }}>The strongest of all:</b> {Math.round(RONIN_BONUS * 100)} more of every 100 come home. <b>But no master, so nobody shields his carriers:</b> guards do not help them.</div>}
             </section>
