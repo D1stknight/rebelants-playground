@@ -15,11 +15,10 @@ import { loadLiveConfig } from "../../../lib/server/gameRuns";
 import { prizeFor } from "../../../lib/server/prizeTable";
 import { saveWonPrize } from "../../../lib/server/prizesWon";
 import { addToEarnedTotal, updateBalanceLeaderboard } from "../../../lib/server/leaderboards";
-import { calcSquadCost, isRaidLevel, isSquad, raidLevel, raidRarity, RAID_FACTIONS, shownFort, simulateBattle } from "../../../lib/raidRules";
-import { FORT_KEY, fortFor } from "./scout";
+import { calcSquadCost, isRaidLevel, isSquad, knowsLine, raidLevel, raidRarity, RAID_FACTIONS, shownFort, simulateBattle } from "../../../lib/raidRules";
+import { FORT_KEY, fortFor, LAST_KEY, lastLine } from "./scout";
 
 const RESULT_KEY = (id: string) => `ra:raid:result:${id}`;
-const LAST_KEY = (userId: string) => `ra:raid:last:${userId}`;
 
 async function payPrize(result: any): Promise<{ ok: boolean; credited: number; balance?: number }> {
   const pts = result.prize?.type === "points" ? Math.max(0, Math.floor(Number(result.prize.points || 0))) : 0;
@@ -85,10 +84,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!debit.ok) await redis.del(lock);
     if (!debit.ok) return res.status(502).json({ ok: false, error: "Couldn't charge the raid: check your REBEL balance." });
 
-    // the same squad as this account's last raid marches a little worse (0.9)
+    // the commander knows a line much like this account's last one: 10% fewer come home (lib/raidRules.ts, ALIKE)
     const sq = JSON.stringify(squad);
-    const last = await redis.get(LAST_KEY(userId));
-    const repeat = (typeof last === "string" ? last : last ? JSON.stringify(last) : "") === sq;
+    const last = await lastLine(userId), repeat = knowsLine(level.id, squad, last), same = !!last && JSON.stringify(last) === sq;
     await redis.set(LAST_KEY(userId), sq, { ex: 30 * 24 * 60 * 60 });
 
     await redis.del(FORT_KEY(userId, level.id));
@@ -104,7 +102,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     await redis.set(RESULT_KEY(raidId), JSON.stringify(result), { ex: 7 * 24 * 60 * 60 });
 
     const pay = await payPrize(result);
-    await raidBadges(userId, result).catch(() => undefined);
+    await raidBadges(userId, { ...result, repeat: same }).catch(() => undefined);
     if (!pay.ok) return res.status(502).json({ ok: false, raidId, error: "Your crate is safe: its REBEL could not be paid yet. Try again in a moment." });
     if (pay.credited > 0) {
       await addToEarnedTotal(who.playerId, pay.credited).catch(() => {});
