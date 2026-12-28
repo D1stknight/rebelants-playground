@@ -25,7 +25,7 @@ export default function FortPanel({ level, onLevel, fort, squad, disabled, error
     </article>); };
   return (
     <section aria-label="The fortress" className="rf" style={{ marginBottom: 10, borderRadius: 14, padding: "12px 14px", background: "linear-gradient(160deg,rgba(30,20,14,.92),rgba(8,10,20,.95))", border: "1px solid rgba(255,190,110,.28)", fontSize: 14.5, lineHeight: 1.35, color: "rgba(255,255,255,.9)" }}>
-      <div className="rf-top"><h2 style={{ margin: 0, fontSize: 19, fontWeight: 900, color: "#ffe2b0" }}>1. The fortress</h2>
+      <div className="rf-top"><h2 style={{ margin: 0, fontSize: 19, fontWeight: 900, color: "#ffe2b0" }}>1. Take back the castle</h2>
         <div role="group" aria-label="Level" className="rf-lv">
           {RAID_LEVELS.map((l) => { const on = l.id === level; return <button key={l.id} type="button" disabled={disabled} aria-pressed={on} title={`${l.tag}. ${l.text}`} onClick={() => onLevel(l.id)} style={{ font: "inherit", fontWeight: 800, cursor: "pointer", padding: "8px 6px", borderRadius: 9, color: on ? "#0b0f14" : l.color, background: on ? l.color : "rgba(0,0,0,.35)", border: `2px solid ${on ? l.color : `${l.color}66`}` }}>{l.name}</button>; })}
         </div></div>

@@ -4,17 +4,19 @@
 import React, { useEffect, useRef, useState } from "react";
 import { ANT_ROLES, BASE_SURVIVAL, NEED, ROLE_COST, RONIN_BONUS, signCost, SIGNS, SQUAD_SIZE, type AntRole, type Fort, type SignId } from "../../lib/raidRules";
 import { MEN } from "./signs";
-import { seats, type CaptainPick } from "./CaptainPicker";
+import { faceOf, seats, type CaptainPick } from "./CaptainPicker";
 
 const KINDS = ANT_ROLES, name = (r: AntRole) => r.charAt(0).toUpperCase() + r.slice(1);
 const DOES: Record<AntRole, string> = { scout: "In the first 4 places they help everyone.", soldier: "They fight off the elite guard.", archer: "They shoot over the others: behind the first 6 places each platoon, up to 4, helps your soldiers, guards and carriers and keeps the archers on the wall down.", carrier: "They bring the crate home. You need 2 for a Rare, 4 for an Ultra.", guard: "They shield the platoons right next to them.", bomber: "They blow up the gate and never come home. The next 3 platoons get through easier." };
 /** signs that hit a place in the line, the word on the ant and what helps him; the other signs count the whole squad */
 const PLACE: Partial<Record<SignId, [string, string]>> = { archers: ["Archers", "Put guards right next to them, or bring archers of your own"], oil: ["Oil", "Only soldiers are safe in the first 6 places"], bridge: ["Bridge", "The platoon before them is the same kind: change one"], riders: ["Riders", "Only guards are safe in the last 5 places"] };
+/** the four waves of the attack, with a colour each (Raid3D/war.ts, ROWS) */
+const WAVE: [string, string][] = [["1 to 6", "#ffd166"], ["7 to 11", "#8fe3a8"], ["12 to 15", "#8fc9ff"], ["16 to 20", "#e3a8ff"]], waveOf = (i: number) => (i < 6 ? 0 : i < 11 ? 1 : i < 15 ? 2 : 3);
 type Hold = { from: number | AntRole; x: number; y: number };
 
-export default function SquadBuilder({ squad, onChange, picks, onPicks, disabled, lastSquad, faction, fort, auto, sel, onSel }: { squad: AntRole[]; onChange: (s: AntRole[]) => void; picks: CaptainPick[]; onPicks: (p: CaptainPick[]) => void; disabled: boolean; lastSquad?: AntRole[] | null; faction: any; fort: Fort | null; auto: AntRole[]; sel: number | null; onSel: (i: number | null) => void }) {
+export default function SquadBuilder({ squad, onChange, picks, onPicks, disabled, lastSquad, faction, fort, auto, onCaptain, sel, onSel }: { squad: AntRole[]; onChange: (s: AntRole[]) => void; picks: CaptainPick[]; onPicks: (p: CaptainPick[]) => void; disabled: boolean; lastSquad?: AntRole[] | null; faction: any; fort: Fort | null; auto: AntRole[]; /** choose who leads a platoon */ onCaptain: (i: number) => void; sel: number | null; onSel: (i: number | null) => void }) {
   const c = faction.colors, ronin = faction.id === "ronin", at = seats(picks, squad), signs = fort ? [...fort.signs, ...(fort.maybe || [])] : [];
-  const who = (i: number) => { const q = at.indexOf(i); return q < 0 ? null : { q, p: picks[q], label: picks[q].kind === "cast" ? "Champion" : `#${picks[q].token}`, pic: picks[q].kind === "cast" ? `/descent/portraits/${faction.id}.png` : picks[q].thumb }; };
+  const who = (i: number) => { const q = at.indexOf(i); if (q < 0) return null; const f = faceOf(picks[q], faction.id); return { q, p: picks[q], label: f.name, pic: f.pic }; };
   const hits = (i: number) => signs.filter((s) => PLACE[s] && signCost(squad, s, i) > 0);
   const close = (i: number) => squad[i] === "archer" && i < NEED.front; // an archer in the front of the line
   const [hold, setHold] = useState<Hold | null>(null), [over, setOver] = useState<number | null>(null), box = useRef<HTMLDivElement>(null);
@@ -52,22 +54,24 @@ export default function SquadBuilder({ squad, onChange, picks, onPicks, disabled
             <span style={{ flex: "none" }}>{face(r, null, 38)}</span><span><b style={{ display: "block", fontSize: 14 }}>{name(r)} <span style={{ fontWeight: 600, opacity: 0.85 }}>×{squad.filter((x) => x === r).length}</span></b><span style={{ fontSize: 12.5, opacity: 0.88, whiteSpace: "nowrap" }}>{MEN[r]} ants<i className="sb-c" style={{ fontStyle: "normal" }}> · {ROLE_COST[r]} REBEL</i></span></span>
           </button>); })}
       </div>
+      <div style={{ display: "flex", flexWrap: "wrap", gap: "2px 16px", margin: "0 0 6px", fontSize: 13.5 }}><b>4 waves:</b>{WAVE.map(([t, k], i) => <span key={t} style={{ whiteSpace: "nowrap" }}><i aria-hidden="true" style={{ display: "inline-block", width: 11, height: 11, borderRadius: 3, background: k, marginRight: 6 }} />{["First", "Second", "Third", "Last"][i]}: {t}</span>)}</div>
       <div className="sb-line">
         {squad.map((r, i) => { const m = who(i), bad = hits(i), near = close(i), on = s === i, lit = over === i && hold, from = hold?.from === i; return (
           <button key={i} type="button" data-place={i} disabled={disabled} aria-pressed={on} aria-label={`Place ${i + 1}, ${m ? m.label + ", " : ""}${name(r)}${bad.length ? `, in danger: ${bad.map((x) => PLACE[x]![0]).join(", ")}` : ""}${near ? ", too close to the enemy" : ""}`} onPointerDown={grab(i)} onClick={() => onSel(on ? null : i)}
             style={{ font: "inherit", color: "#fff", padding: "3px 0 0", minHeight: 88, borderRadius: 11, position: "relative", overflow: "hidden", display: "flex", flexDirection: "column", cursor: "grab", opacity: from ? 0.35 : 1, transform: lit && !from ? "scale(1.07)" : on ? "translateY(-3px)" : "none", transition: "transform .12s", background: lit || on ? "rgba(255,255,255,.24)" : m ? "rgba(251,191,36,.2)" : c.bg, border: `2px solid ${lit || on ? "#fff" : m ? "#fbbf24" : `${c.primary}66`}` }}>
-            <span style={{ position: "absolute", top: 3, left: 6, fontSize: 12.5, fontWeight: 700, textShadow: "0 0 4px #000,0 0 4px #000" }}>{i + 1}</span>
+            <span style={{ position: "absolute", top: 3, left: 4, minWidth: 20, padding: "0 4px", borderRadius: 6, fontSize: 12.5, lineHeight: "18px", fontWeight: 800, background: WAVE[waveOf(i)][1], color: "#0b0f14" }}>{i + 1}</span>
             {face(r, m, m ? 32 : 44)}
             {m && <b style={{ fontSize: 12.5, lineHeight: 1.1, color: "#fbbf24" }}>{m.label}</b>}<span style={{ fontSize: 12.5, fontWeight: 700, lineHeight: 1.2 }}>{name(r)}</span>
             <span style={{ marginTop: "auto", minHeight: 17, fontSize: 11.5, lineHeight: "17px", fontWeight: 800, background: bad.length || near ? "#d8432a" : "transparent" }}>{near ? "Too close" : bad.length ? PLACE[bad[0]]![0] + (bad.length > 1 ? ` +${bad.length - 1}` : "") : ""}</span>
           </button>); })}
       </div>
       <div aria-live="polite" className="sb-info">
-        <div style={{ flex: 1, minWidth: 220 }}>{s === null ? <><b>1 to 6 stand in front, 16 to 20 at the back.</b> They fight by kind: archers, scouts, soldiers, bombers, then guards and carriers. A red word is a danger in that place: tap it to see what helps.</> : <>
-          <b>Place {s + 1}: {w ? (w.p.kind === "cast" ? "Champion, " : `Rebel ${w.label}, `) : ""}{name(squad[s])}.</b> {close(s) && <span style={{ color: "#ffb7a6" }}><b>Too close:</b> archers belong behind the first 6 places. </span>}{hits(s).length ? hits(s).map((x) => <span key={x} style={{ color: "#ffb7a6" }}><b>{fort?.maybe?.includes(x) ? "Maybe " : ""}{PLACE[x]![0]}:</b> {PLACE[x]![1]}. </span>) : <>{DOES[squad[s]]} {squad[s] !== "bomber" && `${Math.round((BASE_SURVIVAL[squad[s]] + (ronin ? RONIN_BONUS : 0)) * 100)} of 100 come home without help.`}</>}</>}</div>
+        <div style={{ flex: 1, minWidth: 220 }}>{s === null ? <><b>They attack in this order: 1 goes first, 20 last.</b> A red word is a danger in that place: tap it to see what helps, or to choose its captain.</> : <>
+          <b>Platoon {s + 1}: {name(squad[s])}s{w ? `, led by ${w.label}` : ""}.</b> {close(s) && <span style={{ color: "#ffb7a6" }}><b>Too close:</b> archers belong behind the first 6 places. </span>}{hits(s).length ? hits(s).map((x) => <span key={x} style={{ color: "#ffb7a6" }}><b>{fort?.maybe?.includes(x) ? "Maybe " : ""}{PLACE[x]![0]}:</b> {PLACE[x]![1]}. </span>) : <>{DOES[squad[s]]} {squad[s] !== "bomber" && `${Math.round((BASE_SURVIVAL[squad[s]] + (ronin ? RONIN_BONUS : 0)) * 100)} of 100 come home without help.`}</>}</>}</div>
         {s !== null && <div style={{ display: "flex", gap: 7 }}>
           <button type="button" aria-label="Move him one place forward" style={{ ...btn, opacity: s === 0 ? 0.4 : 1 }} disabled={disabled || s === 0} onClick={() => { swap(s, s - 1); onSel(s - 1); }}>←</button><button type="button" aria-label="Move him one place back" style={{ ...btn, opacity: s === SQUAD_SIZE - 1 ? 0.4 : 1 }} disabled={disabled || s === SQUAD_SIZE - 1} onClick={() => { swap(s, s + 1); onSel(s + 1); }}>→</button>
-          {w && w.q > 0 && <button type="button" style={btn} disabled={disabled} onClick={() => { const p = picks.map((x, k) => ({ ...x, at: at[k] })); onPicks([p[w.q], ...p.filter((_, k) => k !== w.q)]); }}>Let him lead</button>}
+          <button type="button" style={{ ...btn, borderColor: "#fbbf24", color: "#ffe2a0" }} disabled={disabled} onClick={() => onCaptain(s)}>{w ? "Change captain" : "Choose captain"}</button>
+          {w && w.q > 0 && <button type="button" style={btn} disabled={disabled} onClick={() => { const p = picks.map((x, k) => ({ ...x, at: at[k] })); onPicks([p[w.q], ...p.filter((_, k) => k !== w.q)]); }}>Lead the raid</button>}
         </div>}
         <div style={{ display: "flex", gap: 7 }}><button type="button" disabled={disabled} style={btn} onClick={() => { onSel(null); onChange([...auto]); }}>Start over</button>
           {lastSquad?.length === SQUAD_SIZE && <button type="button" disabled={disabled} title="The same line twice in a row: 10% fewer come home" style={btn} onClick={() => { onSel(null); onChange([...lastSquad]); }}>Last line (-10%)</button>}</div>
