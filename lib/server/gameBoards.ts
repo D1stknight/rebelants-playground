@@ -52,7 +52,7 @@ export const BOARDS: Record<BoardGame, BoardDef[]> = {
 
 const K = {
   board: (g: BoardGame, b: string) => `ra:gb:${g}:${b}`,
-  track: (trackId: string) => `ra:gb:gp:track:${trackId}`, // fastest race per track (ms, lower is better)
+  track: (trackId: string) => `ra:gb:gp2:track:${trackId}`, // fastest race per track (ms, lower is better); gp2: the circuits of December 2026
   stats: (g: BoardGame, pid: string) => `ra:gb:${g}:stats:${pid}`,
   names: "ra:gb:names",
   recent: (g: BoardGame) => `ra:gb:${g}:recent`,
@@ -172,7 +172,7 @@ export async function recordBoards(e: Entry) {
   if (game === "gp" && e.extra?.trackId && e.extra.trackMs) {
     // fastest race per track: stored negated so the highest score is the quickest time
     await redis.zadd(K.track(e.extra.trackId), { gt: true }, { score: -e.extra.trackMs, member: pid });
-    const key = `t:${e.extra.trackId}`;
+    const key = `t2:${e.extra.trackId}`;
     const prev = Number((await redis.hget(st, key)) || 0);
     if (!prev || e.extra.trackMs < prev) await redis.hset(st, { [key]: e.extra.trackMs });
   }
