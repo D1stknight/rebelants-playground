@@ -4,7 +4,7 @@
 import { CHASSIS, GP_POWER, GP_RACERS, ITEM_TABLE, RONIN, type ChassisId, type ItemId } from "../../lib/rgpConfig";
 import { DS, VERGE, roadAt, rng, type FoeSpot, type Track } from "./tracks";
 
-export type Input = { left: boolean; right: boolean; accel: boolean; brake: boolean; drift: boolean; item: boolean; power: boolean };
+export type Input = { left: boolean; right: boolean; accel: boolean; brake: boolean; drift: boolean; item: boolean; power: boolean; /** a stick steers by as much as it is pushed, -1 to 1 */ axis?: number };
 export type Racer = { faction: string; chassis: ChassisId; ai: boolean; name: string };
 export type Kart = Racer & {
   id: number; s: number; d: number; v: number; psi: number; phi: number; steer: number; lap: number; prog: number; rank: number;
@@ -59,8 +59,8 @@ export class Sim {
     for (const q of ["safe", "blind", "shield", "itemCd", "castCd", "cheer", "bump"] as const) if (k[q] > 0) k[q] = Math.max(0, k[q] - dt); k.squash *= Math.exp(-9 * dt);
     if (k.back > 0) { // set down on the road again after a fall
       k.back -= dt; k.v = 0; if (k.back <= 0) { k.safe = 1.6; k.v = TOP * 0.55; k.air = false; k.vy = 0; k.psi = k.phi = 0; } return; }
-    const ok0 = this.ground(k), kap = tr.k[R.i], raw: Input = on && !k.finished ? (k.ai || this.auto ? this.think(k, dt) : this.input) : k.finished ? this.think(k, dt) : { ...this.input, left: false, right: false, accel: false, brake: false, drift: false, item: false, power: false };
-    const want = (raw.right ? 1 : 0) - (raw.left ? 1 : 0); k.steer += (want - k.steer) * Math.min(1, dt * (Math.abs(want) > 0.5 ? 7 : 10));
+    const ok0 = this.ground(k), kap = tr.k[R.i], raw: Input = on && !k.finished ? (k.ai || this.auto ? this.think(k, dt) : this.input) : k.finished ? this.think(k, dt) : { ...this.input, left: false, right: false, accel: false, brake: false, drift: false, item: false, power: false, axis: 0 };
+    const want = raw.axis || (raw.right ? 1 : 0) - (raw.left ? 1 : 0); k.steer += (want - k.steer) * Math.min(1, dt * (Math.abs(want) > 0.5 ? 7 : 10));
     // slipstream: close behind somebody, a little faster
     let tow = 0; if (k.v > TOP * 0.6) for (const o of this.karts) if (o !== k) { const g = this.gapTo(k.s, o.s); if (g > 5 && g < 30 && Math.abs(o.d - k.d) < 2) tow = 1; } k.draft += (tow - k.draft) * Math.min(1, dt * 1.6);
     const off = Math.abs(k.d) > tr.w / 2 + 0.3 && !k.air, rub = k.ai ? k.skill * this.band(k) : this.auto ? k.skill : 1, top = TOP * st.top * rub * (off && k.boost <= 0 ? 0.66 : 1) * (1 + 0.045 * k.draft) * (k.finished ? 0.75 : 1) * (k.blind > 0 ? 0.86 : 1);
@@ -73,7 +73,7 @@ export class Sim {
     }
     // slides: press while turning, hold through the corner, let go for a turbo
     const press = raw.drift && !k.prevD; k.prevD = raw.drift;
-    if (press && !k.air && !k.drift && want && k.v > 20 && k.spin <= 0) { k.drift = want as 1 | -1; k.driftT = 0; k.tier = 0; this.say("hop", k.id, k.s, k.d); }
+    if (press && !k.air && !k.drift && Math.abs(want) > 0.2 && k.v > 20 && k.spin <= 0) { k.drift = want > 0 ? 1 : -1; k.driftT = 0; k.tier = 0; this.say("hop", k.id, k.s, k.d); }
     if (press && k.air && !k.tricked && k.airT > 0.12 && k.spin <= 0) { k.tricked = true; k.trick = 0.001; this.say("trick", k.id, k.s, k.d); }
     if (k.trick) k.trick = Math.min(1, k.trick + dt / 0.75);
     if (k.drift) {
