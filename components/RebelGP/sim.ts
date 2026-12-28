@@ -4,7 +4,9 @@
 import { CHASSIS, GP_POWER, GP_RACERS, ITEM_TABLE, RONIN, type ChassisId, type ItemId } from "../../lib/rgpConfig";
 import { DS, VERGE, roadAt, rng, type FoeSpot, type Track } from "./tracks";
 
-export type Input = { left: boolean; right: boolean; accel: boolean; brake: boolean; drift: boolean; item: boolean; power: boolean; /** a stick steers by as much as it is pushed, -1 to 1 */ axis?: number };
+export type Input = { left: boolean; right: boolean; accel: boolean; brake: boolean; drift: boolean; item: boolean; power: boolean; /** a stick steers by as much as it is pushed, -1 to 1 */ axis?: number; /** steered with a stick: it says where the car points, let go and the car straightens by itself */ stick?: boolean };
+/** steering with a stick: how far the nose turns at a full push (radians; and in a slide), how quickly it gets there, how much of a bend the car takes by itself */
+export const STICK = { lean: 0.5, slide: 0.2, push: 0.4, quick: 5, bend: 0.62, slideBend: 0.8 };
 export type Racer = { faction: string; chassis: ChassisId; ai: boolean; name: string };
 export type Kart = Racer & {
   id: number; s: number; d: number; v: number; psi: number; phi: number; steer: number; lap: number; prog: number; rank: number;
@@ -60,7 +62,7 @@ export class Sim {
     if (k.back > 0) { // set down on the road again after a fall
       k.back -= dt; k.v = 0; if (k.back <= 0) { k.safe = 1.6; k.v = TOP * 0.55; k.air = false; k.vy = 0; k.psi = k.phi = 0; } return; }
     const ok0 = this.ground(k), kap = tr.k[R.i], raw: Input = on && !k.finished ? (k.ai || this.auto ? this.think(k, dt) : this.input) : k.finished ? this.think(k, dt) : { ...this.input, left: false, right: false, accel: false, brake: false, drift: false, item: false, power: false, axis: 0 };
-    const want = raw.axis || (raw.right ? 1 : 0) - (raw.left ? 1 : 0); k.steer += (want - k.steer) * Math.min(1, dt * (Math.abs(want) > 0.5 ? 7 : 10));
+    const want = raw.axis || (raw.right ? 1 : 0) - (raw.left ? 1 : 0); k.steer += (want - k.steer) * Math.min(1, dt * (raw.stick ? 11 : Math.abs(want) > 0.5 ? 7 : 10));
     // slipstream: close behind somebody, a little faster
     let tow = 0; if (k.v > TOP * 0.6) for (const o of this.karts) if (o !== k) { const g = this.gapTo(k.s, o.s); if (g > 5 && g < 30 && Math.abs(o.d - k.d) < 2) tow = 1; } k.draft += (tow - k.draft) * Math.min(1, dt * 1.6);
     const off = Math.abs(k.d) > tr.w / 2 + 0.3 && !k.air, rub = k.ai ? k.skill * this.band(k) : this.auto ? k.skill : 1, top = TOP * st.top * rub * (off && k.boost <= 0 ? 0.66 : 1) * (1 + 0.045 * k.draft) * (k.finished ? 0.75 : 1) * (k.blind > 0 ? 0.86 : 1);
@@ -81,8 +83,8 @@ export class Sim {
       else if (!k.air) { k.driftT += dt * st.slide * (0.75 + 0.5 * cl(k.steer * k.drift, 0, 1)); const n = k.driftT > 1.75 ? 2 : k.driftT > 0.8 ? 1 : 0; if (n > k.tier) { k.tier = n; this.say("ready", k.id, k.s, k.d, n); } k.power = Math.min(1, k.power + dt * 0.055); }
     }
     // turning: the nose first, then the car follows as well as its tyres allow
-    const fast = cl(k.v / TOP, 0, 1.4), bite = cl(k.v / 9, -1, 1), yaw = (k.drift ? k.drift * 0.92 + k.steer * 0.62 : k.steer) * (k.drift ? 1.5 : 1.66 - 0.36 * fast) * st.handling * bite * (k.air ? 0.28 : 1) * (k.spin > 0 ? 0 : 1);
-    const ds = (k.v * Math.cos(k.phi) * dt) / Math.max(0.35, 1 - kap * k.d); k.psi += yaw * dt; const turn = kap * ds; if (!k.air) { k.psi -= turn; k.phi -= turn; }
+    const fast = cl(k.v / TOP, 0, 1.4), bite = cl(k.v / 9, -1, 1), most = (k.drift ? 1.5 : 1.66 - 0.36 * fast) * st.handling * bite * (k.air ? 0.28 : 1) * (k.spin > 0 ? 0 : 1), free = (k.drift ? k.drift * 0.92 + k.steer * 0.62 : k.steer) * most;
+    const ds = (k.v * Math.cos(k.phi) * dt) / Math.max(0.35, 1 - kap * k.d), turn = kap * ds; let yaw = free; if (raw.stick && !k.air && k.spin <= 0) { const to = k.drift ? k.drift * STICK.slide + k.steer * STICK.push : k.steer * STICK.lean; yaw = cl((to - k.psi) * STICK.quick + (turn / dt) * (k.drift ? STICK.slideBend : STICK.bend), -Math.abs(most) * (k.drift ? 1.54 : 1), Math.abs(most) * (k.drift ? 1.54 : 1)); } k.psi += yaw * dt; if (!k.air) { k.psi -= turn; k.phi -= turn; }
     k.phi += (k.psi - k.phi) * Math.min(1, dt * (k.drift ? 3.6 : off ? 5 : 9.5)); if (k.spin > 0) { k.psi *= Math.exp(-2 * dt); k.phi *= Math.exp(-2 * dt); }
     // no driving the wrong way: past a right angle the nose is brought round
     k.psi = cl(k.psi, -1.25, 1.25); k.phi = cl(k.phi, -1.2, 1.2); if (!k.drift && Math.abs(k.phi - k.psi) > 0.12) k.v -= Math.min(k.v, 5 * dt);
