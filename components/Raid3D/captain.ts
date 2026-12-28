@@ -11,8 +11,9 @@ import { makeCloth } from "../SiegeWar/cloth";
 
 const LOOP = new Set(["run", "idle", "walk", "rest", "ease"]), S1 = 0.1, S2 = 0.92, SP = 1.35, E = (k) => k * k * (3 - 2 * k);
 export class Captain {
+  /** more: further clips, name: clip (Bounty Hunters) */
   /** weapon: grip at 0, blade along +Y (SiegeWar/arms.ts or normSword) · free: his left hand carries something else */
-  constructor(scene, gltf, clips, weapon, shadow, free) {
+  constructor(scene, gltf, clips, weapon, shadow, free, more) {
     const own = gltf.animations.find((c) => c.name === "sword_sheathe"), all = own && !clips.some((c) => c.name === "sword_sheathe") ? [...clips, own] : clips;
     mend(all); const by = Object.fromEntries(all.map((c) => [c.name, c])); this.root = new THREE.Group(); this.body = clone(gltf.scene); this.root.add(this.body); this.body.updateMatrixWorld(true);
     this.binds = {}; this.body.traverse((o) => { if (o.isBone) this.binds[o.name] = o.matrixWorld.clone(); }); this.cloth = makeCloth(this.body);
@@ -23,7 +24,7 @@ export class Captain {
     this.hands = left ? new LeftGrip(this.body, left, this.sw, held, ...this.span) : null;
     this.back = this.sw.clone(); this.back.visible = false; this.back.position.copy(at.p); this.back.quaternion.copy(at.q); this.back.scale.copy(at.s); this.back.children[0].rotation.y = 0; bone(this.body, "Spine2").add(this.back); this.hung = 0; this.from = { p: new THREE.Vector3(), q: new THREE.Quaternion(), r: 0 };
     this.mx = new THREE.AnimationMixer(this.body); this.acts = {}; const add = (k, c) => { const a = this.mx.clipAction(k === "rest" || k === "ease" ? Object.assign(c.clone(), { name: c.name }) : c); a.play(); a.setEffectiveWeight(0); a.paused = true; this.acts[k] = a; };
-    for (const [k, n] of Object.entries(CLIPS)) if (by[n]) add(k, by[n]); if (by.sword_sheathe) add("sheathe", by.sword_sheathe);
+    for (const [k, n] of Object.entries({ ...CLIPS, ...more })) if (by[n]) add(k, by[n]); if (by.sword_sheathe) add("sheathe", by.sword_sheathe);
     this.cur = null; this.old = null; this.w = 1; this.vel = new THREE.Vector3(); this.was = null; scene.add(this.root);
   }
   /** the battle is over and his hands are wanted: the weapon goes on his back */
