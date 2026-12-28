@@ -76,6 +76,8 @@ export type PointsConfig = {
   tunnelPowClaw: number;        // Dig Claw per floor
   tunnelPowDecoy: number;       // Pheromone Decoy per floor
   tunnelPowRush: number;        // Sugar Rush per floor
+  tunnelPointsPerRebel: number; // points (leaderboards) that pay 1 REBEL
+  tunnelTopPrize: number;       // the most REBEL one run pays
   descentCost: number;          // Hive Descent entry
   bountyCost: number;           // Bounty Hunters entry
   gpCost: number;               // Rebel Grand Prix entry
@@ -173,6 +175,8 @@ export const pointsConfig: PointsConfig = {
   tunnelPowClaw: 1,
   tunnelPowDecoy: 1,
   tunnelPowRush: 1,
+  tunnelPointsPerRebel: 30,
+  tunnelTopPrize: 300,
   descentCost: 300,
   bountyCost: 100,
   gpCost: 100,
