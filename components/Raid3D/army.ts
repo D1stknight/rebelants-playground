@@ -6,31 +6,31 @@ import { bake } from "../SiegeWar/grunts";
 import { NOISE } from "../SiegeWar/world";
 
 export const FPS = 24;
-export const CLIPS = { run: "sword_run", idle: "sword_idle", walk: "sword_walk", atk: "sword_down_slash", atk2: "sword_combo", block: "sword_block", hit: "sword_hit", die: "knockdown", cheer: "game_cheer", toss: "game_throw", up: "get_up", bow: "do_bow", nod: "nod_yes", no: "shake_no", look: "look_around", rally: "rallying", clap: "clapping", rest: "idle", ease: "idle" };
+export const CLIPS = { run: "sword_run", idle: "sword_idle", walk: "sword_walk", atk: "sword_down_slash", atk2: "sword_combo", block: "sword_block", hit: "sword_hit", die: "knockdown", cheer: "game_cheer", toss: "game_throw", up: "get_up", bow: "do_bow", nod: "nod_yes", no: "shake_no", look: "look_around", rally: "rallying", clap: "clapping", rest: "idle", ease: "idle", aim: "bow_aim", loose: "bow_shoot", bidle: "bow_idle", brun: "bow_run" };
 /** done with free hands: the sword hangs on the back (ease = standing at rest after the battle) */
-export const SLUNG = new Set(["bow", "nod", "no", "look", "clap", "cheer", "ease"]);
-const LOOP = new Set(["run", "idle", "walk", "rest", "ease"]);
+export const SLUNG = new Set(["bow", "nod", "no", "look", "clap", "cheer", "ease", "aim", "loose", "bidle", "brun"]);
+const LOOP = new Set(["run", "idle", "walk", "rest", "ease", "bidle", "brun"]);
 const VS = `attribute vec4 aJ,aW,aA;uniform sampler2D tB;varying vec3 vO;varying vec4 vA;
 mat4 bm(float j,int r){int x=int(j+.5)*3;vec4 a=texelFetch(tB,ivec2(x,r),0),b=texelFetch(tB,ivec2(x+1,r),0),c=texelFetch(tB,ivec2(x+2,r),0);return mat4(a.x,b.x,c.x,0.,a.y,b.y,c.y,0.,a.z,b.z,c.z,0.,a.w,b.w,c.w,1.);}
 mat4 sr(int r){return bm(aJ.x,r)*aW.x+bm(aJ.y,r)*aW.y+bm(aJ.z,r)*aW.z+bm(aJ.w,r)*aW.w;}
 mat4 sk(){int r=int(aA.x);float f=fract(aA.x);mat4 A=sr(r);if(f<.02)return A;mat4 B=sr(int(aA.y));return A*(1.-f)+B*f;}\n`;
-function patch(m, tex, tint, side) {
+function patch(m, tex, tint, side, wash = 0) {
   m.onBeforeCompile = (s) => {
-    s.uniforms.tB = { value: tex }; s.uniforms.uT = { value: tint || new THREE.Color(1, 1, 1) }; s.uniforms.uM = { value: tint ? 1 : 0 }; s.uniforms.uS = { value: side };
+    s.uniforms.tB = { value: tex }; s.uniforms.uT = { value: tint || new THREE.Color(1, 1, 1) }; s.uniforms.uM = { value: tint ? 1 : 0 }; s.uniforms.uS = { value: side }; s.uniforms.uW = { value: wash }; // wash: how much of his side's colour he takes on, so the armies tell apart from far off
     s.vertexShader = VS + s.vertexShader.replace("#include <beginnormal_vertex>", "mat4 S=sk();vec3 objectNormal=mat3(S)*normal;").replace("#include <begin_vertex>", (m.isMeshDepthMaterial ? "mat4 S=sk();" : "") + "vec3 transformed=(S*vec4(position,1.)).xyz;vO=position;vA=aA;");
-    s.fragmentShader = "varying vec3 vO;varying vec4 vA;uniform vec3 uT,uS;uniform float uM;" + NOISE + s.fragmentShader
+    s.fragmentShader = "varying vec3 vO;varying vec4 vA;uniform vec3 uT,uS;uniform float uM,uW;" + NOISE + s.fragmentShader
       .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nfloat dn=vn3(vO*9.+vA.w*31.);if(vA.z>0.&&dn<vA.z*1.1)discard;")
-      .replace("#include <color_fragment>", "bool bl=vColor.r>.7&&vColor.g<.55&&vColor.b<.45&&vColor.g>.45*vColor.r;float lm=dot(vColor,vec3(.3,.6,.1));diffuseColor.rgb=bl?vec3(.42,.44,.48):mix(vColor*.95,(lm*1.4+.03)*mix(vec3(1.),uT*1.25+.12,.62),uM);")
+      .replace("#include <color_fragment>", "bool bl=vColor.r>.7&&vColor.g<.55&&vColor.b<.45&&vColor.g>.45*vColor.r;float lm=dot(vColor,vec3(.3,.6,.1));diffuseColor.rgb=bl?vec3(.42,.44,.48):mix(vColor*.95,(lm*1.4+.03)*mix(vec3(1.),uT*1.25+.12,.62),uM);if(!bl)diffuseColor.rgb=mix(diffuseColor.rgb,uS*(lm*1.3+.1),uW);")
       .replace("#include <emissivemap_fragment>", "if(vA.z>0.)totalEmissiveRadiance+=(uS*3.+vec3(1.4,.6,.2))*smoothstep(.12,0.,dn-vA.z*1.1);")
       .replace("#include <opaque_fragment>", "#include <opaque_fragment>");
   };
   m.customProgramCacheKey = () => "army" + (m.isMeshDepthMaterial ? "d" : ""); return m;
 }
 export class Army {
-  constructor(scene, gltf, clips, swordGeo, max, { tint = null, side, shadow }) {
+  constructor(scene, gltf, clips, swordGeo, max, { tint = null, side, shadow, wash = 0 }) {
     this.b = bake(gltf, clips, swordGeo, CLIPS, SLUNG); this.max = max; this.n = 0; const g = this.b.geo;
     this.aA = new THREE.InstancedBufferAttribute(new Float32Array(max * 4), 4); this.aA.setUsage(THREE.DynamicDrawUsage); g.setAttribute("aA", this.aA);
-    this.m = new THREE.InstancedMesh(g, patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.15 }), this.b.tex, tint, side), max);
+    this.m = new THREE.InstancedMesh(g, patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.6, metalness: 0.15 }), this.b.tex, tint, side, wash), max);
     this.m.frustumCulled = false; this.m.castShadow = shadow; this.m.receiveShadow = shadow;
     if (shadow) this.m.customDepthMaterial = patch(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }), this.b.tex, tint, side);
     this.nb = this.b.bones.length; scene.add(this.m);
