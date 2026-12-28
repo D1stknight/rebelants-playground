@@ -19,8 +19,8 @@ function patch(m, tex, tint, side, wash = 0) {
     s.uniforms.tB = { value: tex }; s.uniforms.uT = { value: tint || new THREE.Color(1, 1, 1) }; s.uniforms.uM = { value: tint ? 1 : 0 }; s.uniforms.uS = { value: side }; s.uniforms.uW = { value: wash }; // wash: how much of his side's colour he takes on, so the armies tell apart from far off
     s.vertexShader = VS + s.vertexShader.replace("#include <beginnormal_vertex>", "mat4 S=sk();vec3 objectNormal=mat3(S)*normal;").replace("#include <begin_vertex>", (m.isMeshDepthMaterial ? "mat4 S=sk();" : "") + "vec3 transformed=(S*vec4(position,1.)).xyz;vO=position;vA=aA;");
     s.fragmentShader = "varying vec3 vO;varying vec4 vA;uniform vec3 uT,uS;uniform float uM,uW;" + NOISE + s.fragmentShader
-      .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nfloat dn=vn3(vO*9.+vA.w*31.);if(vA.z>0.&&dn<vA.z*1.1)discard;")
-      .replace("#include <color_fragment>", "bool bl=vColor.r>.7&&vColor.g<.55&&vColor.b<.45&&vColor.g>.45*vColor.r;float lm=dot(vColor,vec3(.3,.6,.1));diffuseColor.rgb=bl?vec3(.42,.44,.48):mix(vColor*.95,(lm*1.4+.03)*mix(vec3(1.),uT*1.25+.12,.62),uM);if(!bl)diffuseColor.rgb=mix(diffuseColor.rgb,uS*(lm*1.3+.1),uW);")
+      .replace("#include <clipping_planes_fragment>", "#include <clipping_planes_fragment>\nfloat dn=vn3(vO*9.+vA.w*31.);float gone=clamp(-vA.z,0.,1.);if(vA.z>0.&&dn<vA.z*1.1)discard;")
+      .replace("#include <color_fragment>", "bool bl=vColor.r>.7&&vColor.g<.55&&vColor.b<.45&&vColor.g>.45*vColor.r;float lm=dot(vColor,vec3(.3,.6,.1));diffuseColor.rgb=bl?vec3(.42,.44,.48):mix(vColor*.95,(lm*1.4+.03)*mix(vec3(1.),uT*1.25+.12,.62),uM);if(!bl)diffuseColor.rgb=mix(diffuseColor.rgb,uS*(lm*1.3+.1),uW);diffuseColor.rgb=mix(diffuseColor.rgb,(vec3(.055,.05,.048)+lm*.16)*mix(vec3(1.),uS+.35,.35),gone);")
       .replace("#include <emissivemap_fragment>", "if(vA.z>0.)totalEmissiveRadiance+=(uS*3.+vec3(1.4,.6,.2))*smoothstep(.12,0.,dn-vA.z*1.1);")
       .replace("#include <opaque_fragment>", "#include <opaque_fragment>");
   };
