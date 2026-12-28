@@ -19,7 +19,7 @@ import { TITLE, TEXT } from "../HiveDescent/CardFace";
 function retryChunk(e: any): never { try { const key = "ra:gp:chunkRetry", last = Number(sessionStorage.getItem(key) || 0); if (Date.now() - last > 30000) { sessionStorage.setItem(key, String(Date.now())); const u = new URL(location.href); u.searchParams.set("r", String(Date.now())); location.replace(u.toString()); } } catch { /* */ } throw e; }
 const RaceView = dynamic(() => import("./RaceView").catch(retryChunk), { ssr: false, loading: () => <div style={{ position: "fixed", inset: 0, background: "#07060a" }} /> });
 
-const OPEN = process.env.NEXT_PUBLIC_VERCEL_ENV !== "production";   // on Testing every cup can be tried
+const OPEN = typeof location !== "undefined" && /testing|localhost/.test(location.hostname);   // on Testing every cup can be tried
 type Best = Record<string, { place: number; time: number }>;
 /** places from the first version count for the cups; its times do not, the circuits are new */
 function loadBest(): Best { try { const n = JSON.parse(localStorage.getItem("ra:gp:best2") || "{}"), o = JSON.parse(localStorage.getItem("ra:gp:best") || "{}"); for (const k in o) if (!n[k]) n[k] = { place: Number(o[k]?.place) || 8, time: 0 }; return n; } catch { return {}; } }

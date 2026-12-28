@@ -51,7 +51,7 @@ export function buildWorld(scene, renderer, tr, low) {
   if(st>.5){vec2 p=v.xz/(v.y+.35)*46.;vec2 i=floor(p);float r=h21(i);c+=vec3(.9,.92,1.)*step(.955,r)*smoothstep(.22,0.,length(fract(p)-.5))*smoothstep(.02,.3,h)*(.6+.4*sin(t*2.+r*90.));}
   float disc=smoothstep(.9992,.9996,m);c+=sc*disc*(st>.5?1.4:5.);
   vec2 p=v.xz/(h+.16)*1.15;float n=fbm(p+vec2(t*.012,t*.005)),n2=fbm(p*2.6-vec2(t*.02,0.)+n*1.7);float k=smoothstep(1.-cov,1.35-cov*.75,n*.75+n2*.5);float lit=clamp(.55+.45*(n2-n)*2.4+pow(m,3.)*.35,0.,1.3);
-  c=mix(c,mix(mix(hi,cl,.45),cl,lit)+sc*pow(m,10.)*.4,k*.92*smoothstep(0.,.12,h));c=mix(c,lo,exp(-h*13.)*.8);c+=fl*vec3(.6,.65,.9)*(.3+k);if(v.y<0.)c=lo;gl_FragColor=vec4(c,1.);
+  c=mix(c,mix(mix(hi,cl,.45),cl,lit)+sc*pow(m,10.)*.4,k*.92*smoothstep(0.,.12,h));c=mix(c,lo,exp(-h*13.)*.8);c+=fl*vec3(.22,.24,.36)*(.2+k);if(v.y<0.)c=lo;gl_FragColor=vec4(c,1.);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
   }` });
@@ -59,6 +59,8 @@ export function buildWorld(scene, renderer, tr, low) {
   { const es = new THREE.Scene(), em = skyM.clone(); em.uniforms = { ...skyU }; em.vertexShader = "varying vec3 d;void main(){d=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}"; em.fragmentShader = em.fragmentShader.replace("#include <tonemapping_fragment>", "").replace("#include <colorspace_fragment>", "").replace("sc*disc*(st>.5?1.4:5.)", "sc*disc*2."); es.add(new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), em)); const fl = new THREE.Mesh(new THREE.CircleGeometry(48, 32).rotateX(-Math.PI / 2).translate(0, -4, 0), new THREE.MeshBasicMaterial({ color: new THREE.Color(L.g[0]).multiplyScalar(0.8) })); es.add(fl); const pm = new THREE.PMREMGenerator(renderer); scene.environment = pm.fromScene(es, 0.02).texture; scene.environmentIntensity = L.amb; pm.dispose(); }
   scene.fog = new THREE.FogExp2(L.fog, L.den);
   const sun = new THREE.DirectionalLight(L.sc, L.si); sun.position.copy(sd).multiplyScalar(160); scene.add(sun, sun.target); if (!low) { sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -62, right: 62, top: 62, bottom: -62, near: 10, far: 420 }); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.06; }
+  // dark places: a soft light from where you look, so the cars and fighters never turn into shadows
+  const fill = L.stars || B === "volcano" || B === "sewers" || B === "fortress" ? new THREE.DirectionalLight(L.sc, B === "fortress" ? 0.7 : 1.5) : null; if (fill) scene.add(fill, fill.target);
   scene.add(new THREE.HemisphereLight(L.hi, L.g[0], L.stars ? 0.9 : 0.45));
 
   // ── the land: near the road it is the road's own height, further out it does what it likes; under a jump it falls away
@@ -196,5 +198,5 @@ export function buildWorld(scene, renderer, tr, low) {
   let litN = -1, bolt = 6;
   return { L, sun, sunDir: sd, heightAt, seaY, live,
     lights(k) { if (k === litN) return; litN = k; for (let i = 0; i < 5; i++) live.lamps.setColorAt(i, k < 0 ? goC : i < k ? lampOn : lampOff); live.lamps.instanceColor.needsUpdate = true; },
-    update(dt, cam, focus, h) { T.value += dt; dome.position.copy(cam.position); chev.offset.y -= dt * 2.2; if (air) { air.material.uniforms.cam.value.copy(cam.position); air.material.uniforms.px.value = h * 0.9; } if (!low) { const g = 1; sun.target.position.set(Math.round(focus.x / g) * g, focus.y, Math.round(focus.z / g) * g); sun.position.copy(sun.target.position).addScaledVector(sd, 160); sun.target.updateMatrixWorld(); } if (B === "city" || B === "volcano") { bolt -= dt; if (bolt < 0) { bolt = 7 + Math.random() * 12; skyU.fl.value = 1; } skyU.fl.value *= Math.exp(-5 * dt); } } };
+    update(dt, cam, focus, h) { T.value += dt; dome.position.copy(cam.position); if (fill) { fill.position.copy(cam.position); fill.position.y += 5; fill.target.position.copy(focus); fill.target.updateMatrixWorld(); } chev.offset.y -= dt * 2.2; if (air) { air.material.uniforms.cam.value.copy(cam.position); air.material.uniforms.px.value = h * 0.9; } if (!low) { const g = 1; sun.target.position.set(Math.round(focus.x / g) * g, focus.y, Math.round(focus.z / g) * g); sun.position.copy(sun.target.position).addScaledVector(sd, 160); sun.target.updateMatrixWorld(); } if (B === "city" || B === "volcano") { bolt -= dt; if (bolt < 0) { bolt = 7 + Math.random() * 12; skyU.fl.value = 1; } skyU.fl.value *= Math.exp(-5 * dt); } } };
 }
