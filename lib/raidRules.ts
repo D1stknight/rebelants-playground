@@ -4,18 +4,21 @@
 // to say which sign your squad answers. All numbers were set with a simulator (claude/raid-fortresses.md): change them only there.
 
 export type Rarity = "none" | "common" | "rare" | "ultra";
-export type AntRole = "scout" | "soldier" | "carrier" | "guard" | "bomber";
+export type AntRole = "scout" | "soldier" | "carrier" | "guard" | "bomber" | "archer";
 export type SignId = "archers" | "gate" | "traps" | "elite" | "oil" | "bridge" | "riders";
 export type RaidLevelId = "recruit" | "veteran" | "warlord" | "legend";
 export type AntSlot = { role: AntRole; survived: boolean | null; boosted?: boolean; /** the sign that cost a fallen ant most */ why?: SignId };
 
 export const SQUAD_SIZE = 20;
-export const ANT_ROLES: AntRole[] = ["scout", "soldier", "carrier", "guard", "bomber"];
+export const ANT_ROLES: AntRole[] = ["scout", "soldier", "archer", "guard", "carrier", "bomber"];
 /** what an ant's chance to come home starts from */
-export const BASE_SURVIVAL: Record<AntRole, number> = { scout: 0.62, soldier: 0.48, carrier: 0.18, guard: 0.58, bomber: 0 };
+export const BASE_SURVIVAL: Record<AntRole, number> = { scout: 0.62, soldier: 0.48, carrier: 0.18, guard: 0.58, archer: 0.5, bomber: 0 };
 /** REBEL for each ant, on top of the entry (raidCost) */
-export const ROLE_COST: Record<AntRole, number> = { scout: 10, soldier: 15, guard: 20, carrier: 30, bomber: 5 };
+export const ROLE_COST: Record<AntRole, number> = { scout: 10, soldier: 15, guard: 20, carrier: 30, archer: 15, bomber: 5 };
 const SCOUT_LEAD = 0.03, BOMB = 0.18, SHIELD = 0.25, MOST = 0.88, LEAST = 0.02;
+/** archers shoot over the others: up to 4 of them count, each only behind the first 6 places. There every one helps the soldiers, guards
+ *  and carriers (not a Ronin's carriers) and takes a quarter off the archers on the wall. In the first 6 places an archer is easy prey */
+export const ARCHERS = { most: 4, help: 0.02, close: 0.25 };
 /** nobody stands up for a man without a master: guards do not shield his carriers. Every one of his ants is that much better */
 export const RONIN_BONUS = 0.18;
 export const RAID_FACTIONS = ["ashigaru", "ronin", "samurai", "bushi", "warrior", "shogun", "buke", "kenshi", "wokou", "sohei", "yamabushi"];
@@ -36,7 +39,7 @@ export interface Fort { id: string; level: RaidLevelId; signs: SignId[]; /** Leg
 export const SIGN_IDS: SignId[] = ["archers", "gate", "traps", "elite", "oil", "bridge", "riders"];
 export const NEED = { bombers: 3, scouts: 4, soldiers: 7, front: 6, back: 5 };
 export const SIGNS: Record<SignId, { name: string; danger: string; answer: string; fell: string }> = {
-  archers: { name: "Archers on the wall", danger: "Every ant without a guard right next to him is an easy target.", answer: "Spread your guards through the line", fell: "shot by archers" },
+  archers: { name: "Archers on the wall", danger: "Every ant without a guard right next to him is an easy target.", answer: "Spread your guards through the line, or bring 4 archers", fell: "shot by archers" },
   gate: { name: "Thick gate", danger: "Too few bombers and the whole squad is stuck in front of it.", answer: "Bring 3 bombers", fell: "stuck at the gate" },
   traps: { name: "Pits and traps", danger: "Nobody sees them coming unless scouts go first.", answer: "4 scouts among the first 6", fell: "caught in a trap" },
   elite: { name: "Elite guard", danger: "They hunt your guards and carriers.", answer: "Bring 7 soldiers", fell: "cut down by the elite guard" },
@@ -57,11 +60,13 @@ export function dealFort(level: RaidLevelId, id: string, random: () => number = 
 export function shownFort({ secret: _s, ...f }: Fort): Fort { return f; }
 export const allSigns = (f: Fort): SignId[] => (f.secret ? [...f.signs, f.secret] : f.signs);
 
+/** archers that count: behind the first places, at most 4 */
+export const archersIn = (squad: AntRole[]): number => Math.min(ARCHERS.most, squad.filter((r, i) => r === "archer" && i >= NEED.front).length);
 /** how much a sign takes from the ant in place i */
 export function signCost(squad: AntRole[], sign: SignId, i: number): number {
   const r = squad[i], n = (x: AntRole) => squad.filter((q) => q === x).length; if (r === "bomber") return 0;
   switch (sign) {
-    case "archers": return r === "guard" || squad[i - 1] === "guard" || squad[i + 1] === "guard" ? 0 : 0.26;
+    case "archers": return r === "guard" || squad[i - 1] === "guard" || squad[i + 1] === "guard" ? 0 : 0.26 * (1 - archersIn(squad) / ARCHERS.most);
     case "gate": return r === "scout" ? 0 : Math.max(0, NEED.bombers - n("bomber")) * 0.09;
     case "traps": return r === "scout" ? 0 : Math.max(0, NEED.scouts - squad.slice(0, NEED.front).filter((q) => q === "scout").length) * 0.06;
     case "elite": return r === "carrier" || r === "guard" ? Math.min(0.3, Math.max(0, NEED.soldiers - n("soldier")) * 0.05) : 0;
@@ -73,11 +78,13 @@ export function signCost(squad: AntRole[], sign: SignId, i: number): number {
 
 /** each ant's chance to come home. again = the same squad as last time, which they were waiting for */
 export function chances(squad: AntRole[], signs: SignId[], level: RaidLevel, faction: string, again = false): { p: number; boosted: boolean; why?: SignId }[] {
-  const ronin = faction === "ronin", lead = squad.slice(0, 4).filter((r) => r === "scout").length * SCOUT_LEAD; let boost = 0;
+  const ronin = faction === "ronin", lead = squad.slice(0, 4).filter((r) => r === "scout").length * SCOUT_LEAD, cover = archersIn(squad) * ARCHERS.help; let boost = 0;
   return squad.map((r, i) => {
     if (r === "bomber") { boost = 3; return { p: 0, boosted: false }; }
     const boosted = boost > 0; boost = Math.max(0, boost - 1);
     let p = BASE_SURVIVAL[r] + lead + level.luck + (ronin ? RONIN_BONUS : 0) + (boosted ? BOMB : 0);
+    if (r === "soldier" || r === "guard" || (r === "carrier" && !ronin)) p += cover;
+    if (r === "archer" && i < NEED.front) p -= ARCHERS.close;
     if (r === "carrier" && !ronin) p += (squad[i - 1] === "guard" ? SHIELD : 0) + (squad[i + 1] === "guard" ? SHIELD : 0);
     let worst = 0, why: SignId | undefined; for (const s of signs) { const c = signCost(squad, s, i); p -= c; if (c > worst) { worst = c; why = s; } }
     return { p: Math.max(LEAST, Math.min(MOST, p)) * (again ? 0.9 : 1), boosted, why };
