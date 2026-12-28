@@ -1,215 +1,122 @@
-// components/BountyHunters/BountyHunters.tsx
-// Bounty Hunters — lobby → pick a board → run-and-gun → results. Entry costs REBEL; kills + the boss bounty pay out.
+// components/BountyHunters/BountyHunters.tsx — the start page (fighter, how he fights, whom he hunts, all on one screen), the hunt
+// and the result. The entry costs REBEL; kills and the target's bounty pay out, half of it if the hunt fails.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { usePoints } from "../../lib/usePoints";
 import { loadProfile, getEffectivePlayerId } from "../../lib/profile";
 import { pointsConfig as defaultPointsConfig } from "../../lib/pointsConfig";
-import { BOARDS, BOUNTY_DEATH_KEEP, BOUNTY_DEFAULT_COST, BOUNTY_HP, BOUNTY_LIVES, KILL_BOUNTY, type Board } from "../../lib/bountyConfig";
-import { preloadBoard } from "./game";
-import GameBoards, { recordBoardRun } from "../GameBoards";
+import { BOARDS, BOUNTY_DEATH_KEEP, BOUNTY_DEFAULT_COST, BOUNTY_HP, BOUNTY_LIVES, KILL_BOUNTY } from "../../lib/bountyConfig";
+import { FACTION_PAINT, GP_POWER } from "../../lib/rgpConfig";
 import { DESCENT_FACTIONS } from "../../lib/descentConfig";
+import type { FactionId } from "../../lib/factionWarsSoloRules";
+import GameBoards, { recordBoardRun } from "../GameBoards";
+import MyRebels from "../arena/MyRebels";
+import { useOwnRebels } from "../useOwnRebels";
+import { TITLE, TEXT } from "../HiveDescent/CardFace";
+import { GIFT, type Style } from "./sim";
+import type { End } from "./HuntPlay";
 
-// If the game chunk fails to load (stale HTML referencing an old build, flaky in-app browsers), reload once with a cache-buster instead of crashing to a blank page.
-function retryChunk(e: any): never {
-  try {
-    const key = "ra:bh:chunkRetry"; const last = Number(sessionStorage.getItem(key) || 0);
-    if (Date.now() - last > 30000) { sessionStorage.setItem(key, String(Date.now())); const u = new URL(location.href); u.searchParams.set("r", String(Date.now())); location.replace(u.toString()); }
-  } catch {}
-  throw e;
-}
-const BountyGameView = dynamic(() => import("./BountyGame").catch(retryChunk), { ssr: false, loading: () => <div style={{ position: "fixed", inset: 0, background: "#000", color: "#a78bfa", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Noto Serif JP', serif", letterSpacing: "0.3em", fontSize: 12 }}>LOADING THE HUNT…</div> });
+// If the game chunk fails to load (stale page after a new build), reload once instead of showing a blank page.
+function retryChunk(e: any): never { try { const key = "ra:bh:chunkRetry", last = Number(sessionStorage.getItem(key) || 0); if (Date.now() - last > 30000) { sessionStorage.setItem(key, String(Date.now())); const u = new URL(location.href); u.searchParams.set("r", String(Date.now())); location.replace(u.toString()); } } catch { /* */ } throw e; }
+const HuntPlay = dynamic(() => import("./HuntPlay").catch(retryChunk), { ssr: false, loading: () => <div style={{ position: "fixed", inset: 0, background: "#07060a" }} /> });
 
-type Phase = "lobby" | "playing" | "result";
-const FONT = "'Noto Serif JP', 'Hiragino Mincho ProN', serif";
-const BEST_KEY = "ra:bounty:best";
+const OPEN = typeof location !== "undefined" && /testing|localhost/.test(location.hostname);   // on Testing every board can be tried
 type Best = Record<number, { cleared: boolean; bounty: number }>;
-function loadBest(): Best { try { return JSON.parse(localStorage.getItem(BEST_KEY) || "{}"); } catch { return {}; } }
+const BEST = "ra:bounty:best";
+function loadBest(): Best { try { return JSON.parse(localStorage.getItem(BEST) || "{}"); } catch { return {}; } }
+const get = (k: string, d: string) => { try { return localStorage.getItem(k) || d; } catch { return d; } }, put = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* */ } };
+const pic = (n: number) => `/bounty/b${n}.webp`, low = (s: string) => s.split(" ").map((w) => w[0] + w.slice(1).toLowerCase()).join(" "), pure = (s: string) => s.split(": ")[1];
+const Blade = () => <svg viewBox="0 0 64 64" aria-hidden><path d="M54 6C40 14 26 28 17 42l5 5C36 38 50 24 58 10z" fill="#f4ead6" stroke="#ffd77a" strokeWidth="1.5" /><path d="M11 40l13 13-3 3-13-13z" fill="#ffd77a" /><path d="M13 48l3 3L8 60l-4-4z" fill="#b3482a" /></svg>;
+const Gun = () => <svg viewBox="0 0 64 64" aria-hidden><path d="M4 44l10-14h12l4-5h32v6H34l-4 6h-8l-4 11z" fill="#a0683a" stroke="#ffd77a" strokeWidth="1.5" /><path d="M28 24h34v4H28z" fill="#dfe4ea" /><path d="M29 38c0 5 6 5 6 0" fill="none" stroke="#ffd77a" strokeWidth="2.4" /></svg>;
 
-const BountyHunters: React.FC = () => {
-  const [pid, setPid] = useState("guest");
-  useEffect(() => { const u = () => { try { setPid(getEffectivePlayerId(loadProfile()) || "guest"); } catch { setPid("guest"); } }; u(); window.addEventListener("ra:identity-changed", u); return () => window.removeEventListener("ra:identity-changed", u); }, []);
-  const { balance, spend, earn, refresh, runOf } = usePoints(pid);
-  const [cfg, setCfg] = useState<any>(defaultPointsConfig);
-  useEffect(() => { (async () => { try { const r = await fetch("/api/config", { cache: "no-store" }); const j = await r.json().catch(() => null); if (r.ok && j?.pointsConfig) setCfg((p: any) => ({ ...p, ...j.pointsConfig })); } catch {} })(); }, []);
-  const cost = Number(cfg?.bountyCost ?? BOUNTY_DEFAULT_COST);
+const CSS = `#rebel-support{display:none!important}
+.bq{position:fixed;inset:0;z-index:40;color:#f7f1e8;font:500 15.5px/1.4 ${TEXT};overflow:hidden;background:radial-gradient(ellipse 60% 62% at 50% 44%,color-mix(in srgb,var(--c) 26%,#16121c),#0a080d 72%)}.bq *{box-sizing:border-box}.bq button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0;text-align:left}.bq button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.bq h1{margin:0;font:800 30px/1 ${TITLE};color:#ffe3ab}.bq h2{margin:0;font:800 clamp(34px,3.7vw,54px)/1 ${TITLE}}.bq h3{margin:0 0 8px;font:800 18px/1.1 ${TITLE};color:#ffe3ab}
+.bq .top{position:absolute;left:26px;right:26px;top:16px;display:flex;align-items:center;gap:14px;z-index:4}.bq .top>i{flex:1}.bq .b{min-height:42px;padding:0 16px!important;border-radius:10px;border:1px solid rgba(255,255,255,.22)!important;background:rgba(12,9,15,.7)!important;font-weight:700!important;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.bq canvas{position:absolute;left:0;top:58px;height:calc(100% - 330px);width:100%;cursor:grab;touch-action:pan-y}
+.bq .l{position:absolute;left:26px;top:78px;width:282px;z-index:2}.bq .fs{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}.bq .f{border-radius:10px;overflow:hidden;border:2px solid rgba(255,255,255,.14)!important;background:linear-gradient(#2a2430,#120e16)!important;text-align:center!important;position:relative;font-size:12px!important;font-weight:700!important;padding-bottom:3px!important}.bq .f span{display:block;height:58px;padding-top:4px}.bq .f img{height:100%;width:100%;object-fit:contain;object-position:50% 100%}.bq .f.th img{object-fit:cover}.bq .f[aria-pressed=true]{border-color:#ffd77a!important;background:linear-gradient(#5a4526,#1d1610)!important}.bq .f mark{position:absolute;left:0;right:0;top:0;background:#b3231c;color:#fff;font-size:10.5px;line-height:15px}
+.bq .own{margin-top:9px;width:100%;justify-content:center;border-color:#ffd77a!important;color:#ffd77a!important}.bq .ds{margin-top:11px;font-size:15px}.bq .ds b{color:#fff}.bq .ro{margin-top:9px;padding:8px 12px;border-left:4px solid #ff5a50;background:rgba(120,14,18,.45);border-radius:0 9px 9px 0;font-size:14.5px}
+.bq .r{position:absolute;right:26px;top:78px;width:282px;z-index:2}.bq .cs{display:grid;gap:6px}.bq .c{display:flex!important;align-items:center;gap:10px;min-height:44px;padding:0 13px!important;border-radius:10px;border:2px solid rgba(255,255,255,.14)!important;background:rgba(12,9,15,.62)!important;font-weight:700!important}.bq .c small{margin-left:auto;font-size:13px;opacity:.75;font-weight:500}.bq .c[aria-pressed=true]{border-color:#ffd77a!important;background:rgba(96,72,34,.6)!important}
+.bq .st{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center;margin-top:12px;font-size:14px}.bq .st i{height:8px;border-radius:4px;background:rgba(255,255,255,.14);overflow:hidden;display:block}.bq .st i::after{content:"";display:block;height:100%;width:var(--w);background:#ffd77a;border-radius:4px;transition:width .3s}
+.bq .nm{position:absolute;left:0;right:0;bottom:262px;text-align:center;pointer-events:none;z-index:2;text-shadow:0 3px 16px #000}.bq .nm p{margin:5px 0 0;font-size:16px}
+.bq .bt{position:absolute;left:0;right:0;bottom:0;height:244px;padding:14px 26px 18px;display:grid;grid-template-rows:auto 1fr;gap:11px;z-index:3}.bq .cu{display:flex;gap:7px;overflow-x:auto;scrollbar-width:none;justify-content:center}.bq .cu button{flex:0 0 auto;min-height:38px;padding:0 13px;border-radius:9px;border:2px solid transparent;background:rgba(255,255,255,.08);font-weight:700;font-size:14.5px}.bq .cu button[aria-pressed=true]{border-color:var(--k);color:var(--k);background:rgba(0,0,0,.5)}.bq .cu button.x{opacity:.5}
+.bq .ts{display:flex;gap:12px;justify-content:center;align-items:stretch;min-height:0}.bq .t{position:relative;width:236px;border-radius:13px;overflow:hidden;border:2px solid rgba(255,255,255,.16)!important;background:#14101a center/cover;padding:11px 13px!important;display:flex!important;flex-direction:column;justify-content:flex-end}.bq .t::before{content:"";position:absolute;inset:0;background:linear-gradient(rgba(6,4,9,.12),rgba(6,4,9,.9) 78%)}.bq .t>*{position:relative}.bq .t b{font:800 19px/1.1 ${TITLE}}.bq .t small{font-size:13.5px;opacity:.9}.bq .t svg{position:absolute;right:9px;top:8px;width:66px;height:66px;filter:drop-shadow(0 1px 4px #000)}.bq .t[aria-pressed=true]{border-color:var(--k)!important;box-shadow:0 0 0 2px var(--k)}
+.bq .go{border-radius:14px!important;min-width:262px;padding:0 26px!important;background:linear-gradient(#ffd77a,#e0901c)!important;color:#1b1204!important;font:800 30px/1.05 ${TITLE}!important;text-align:center!important}.bq .go small{display:block;font:700 15px/1.3 ${TEXT};margin-top:6px}.bq .go:disabled{filter:grayscale(.85) brightness(.6);cursor:not-allowed}
+.bq .ov{position:absolute;inset:0;z-index:20;background:rgba(8,6,12,.98);overflow:auto;padding:26px}.bq .in{max-width:940px;margin:0 auto}.bq .hw{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:22px 30px;margin-top:20px}.bq .hw p{margin:0 0 6px}.bq .li{display:grid;grid-template-columns:34px 1fr;gap:9px 12px;align-items:center}.bq .py{display:grid;grid-template-columns:auto auto;gap:4px 18px;justify-content:start}
+.bq .rs{position:absolute;inset:0;display:grid;grid-template-columns:1fr min(480px,44vw);align-items:center}.bq .rs canvas{left:-16%;width:100%;top:11%;height:78%;-webkit-mask:linear-gradient(90deg,#000 80%,transparent 98%);mask:linear-gradient(90deg,#000 80%,transparent 98%)}.bq .rs .q{grid-column:2;padding-right:44px;z-index:2}.bq .rs h2{font-size:clamp(70px,9vw,132px)}.bq .rs dl{display:grid;grid-template-columns:auto 1fr;gap:7px 20px;font-size:18px;margin:20px 0}.bq .rs dt{opacity:.75}.bq .rs dd{margin:0;font-weight:800}
+@media(max-width:1180px) and (min-width:821px) and (min-height:561px){.bq .t{width:200px}.bq .go{min-width:200px;font-size:24px!important}.bq .l,.bq .r{width:236px}}
+@media(max-height:720px) and (min-width:821px) and (min-height:561px){.bq .f span{height:44px}.bq .ds,.bq .st{display:none}.bq .bt{height:206px}.bq .nm{bottom:212px}.bq canvas{height:calc(100% - 270px)}.bq .t svg{width:52px;height:52px}.bq .c{min-height:37px}}
+@media(max-width:820px),(max-height:560px){.bq .f{font-size:10.5px!important}.bq{overflow-y:auto;position:relative;min-height:100vh;inset:auto}.bq .top{position:relative;left:0;right:0;top:0;padding:12px 14px;flex-wrap:wrap;gap:8px}.bq h1{font-size:23px;flex:1 1 100%;order:-1}.bq canvas,.bq .rs canvas{-webkit-mask:none;mask:none;position:relative;left:0;width:100%;height:210px;top:0}.bq .nm{position:relative;bottom:0;margin-top:16px}.bq .l,.bq .r{position:relative;left:0;right:0;top:0;width:auto;padding:12px 14px 0}.bq .fs{grid-template-columns:repeat(6,1fr)}.bq .f span{height:46px}.bq .cs{grid-template-columns:1fr 1fr}.bq .c small{display:none}.bq .bt{position:relative;height:auto;padding:16px 14px 104px;background:none}.bq .cu{justify-content:flex-start}.bq .ts{flex-wrap:wrap}.bq .t{width:100%;height:92px}.bq .go{position:fixed;left:14px;right:14px;bottom:calc(12px + env(safe-area-inset-bottom));min-height:70px;z-index:9;font-size:24px!important}.bq .rs{position:relative;display:block}.bq .rs .q{padding:0 18px 30px}}
+.bq>canvas{-webkit-mask:linear-gradient(#000 78%,transparent);mask:linear-gradient(#000 78%,transparent)}.bq .c2{display:grid;gap:9px}.bq .wy{display:grid!important;grid-template-columns:58px 1fr;gap:2px 13px;align-items:center;padding:12px 13px!important;border-radius:12px;border:2px solid rgba(255,255,255,.16)!important;background:rgba(12,9,15,.62)!important}.bq .wy svg{grid-row:1/3;width:58px;height:58px}.bq .wy b{font:800 22px/1 ${TITLE};align-self:end}.bq .wy span{font-size:14px;line-height:1.3;align-self:start}.bq .wy[aria-pressed=true]{border-color:#ffd77a!important;background:rgba(96,72,34,.6)!important}
+.bq .ky{display:grid;grid-template-columns:auto 1fr;gap:5px 12px;margin-top:12px;font-size:14px;align-items:center}.bq kbd{font:700 13px ${TEXT};padding:2px 8px;border-radius:5px;background:#fff;color:#111;justify-self:start}.bq .t em{position:absolute;right:10px;top:9px;font:700 13px ${TEXT};background:#ffd77a;color:#1b1204;border-radius:6px;padding:2px 8px}
+@media(max-height:720px) and (min-width:821px) and (min-height:561px){.bq .ky{display:none}.bq .wy{padding:9px 11px!important}}@media(max-width:820px),(max-height:560px){.bq .ky{display:none}.bq .c2{grid-template-columns:1fr 1fr}.bq .wy{grid-template-columns:40px 1fr}.bq .wy svg{width:40px;height:40px}}`;
 
-  const [phase, setPhase] = useState<Phase>("lobby");
-  const [board, setBoard] = useState<Board>(BOARDS[0]);
-  const [faction, setFaction] = useState<string>(() => { try { return localStorage.getItem("ra:bh:faction") || "samurai"; } catch { return "samurai"; } });
-  useEffect(() => { try { localStorage.setItem("ra:bh:faction", faction); } catch {} }, [faction]);
-  const [best, setBest] = useState<Best>({});
-  const [starting, setStarting] = useState(false);
-  const [err, setErr] = useState("");
-  const [result, setResult] = useState<{ cleared: boolean; bounty: number; kills: number; boardN: number; paid: number } | null>(null);
-  useEffect(() => { setBest(loadBest()); }, []);
-  const [narrow, setNarrow] = useState(false);
-  // iPhone Safari has no Fullscreen API for pages — the only way to lose the browser bars is "Add to Home Screen" (the site runs standalone). Show the tip once.
-  const [fsTip, setFsTip] = useState(false);
-  useEffect(() => {
-    try {
-      const ua = navigator.userAgent; const iOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-      const standalone = (navigator as any).standalone === true || window.matchMedia("(display-mode: standalone)").matches;
-      const noFsApi = !((document.documentElement as any).requestFullscreen || (document.documentElement as any).webkitRequestFullscreen);
-      setFsTip(iOS && !standalone && noFsApi && localStorage.getItem("ra:bh:fstip") !== "1");
-    } catch {}
-  }, []);
-  useEffect(() => { const f = () => setNarrow(window.innerWidth < 720); f(); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
-  useEffect(() => { preloadBoard(board, faction); }, [board, faction]);
-  const unlockedN = useMemo(() => { let n = 1; for (const b of BOARDS) if (best[b.n]?.cleared) n = Math.max(n, b.n + 1); return Math.min(n, BOARDS.length); }, [best]);
-  const canStart = balance >= cost && !starting && board.n <= unlockedN;
+/** your fighter with what he hunts with; drag him round */
+function Stand({ faction, style, own }: { faction: string; style: Style; own: any }) {
+  const cv = useRef<HTMLCanvasElement>(null), g = useRef<any>(null), want = useRef<any>(null); want.current = [faction, style, own];
+  useEffect(() => { let dead = false, raf = 0, last = performance.now(); const lite = matchMedia("(pointer:coarse)").matches || innerWidth < 760; void import("./stand").then(({ HunterStand }) => { if (dead || !cv.current) return; try { g.current = new (HunterStand as any)(cv.current, lite); } catch { return; } void g.current.show(...want.current); const loop = (n: number) => { if (dead) return; raf = requestAnimationFrame(loop); if (!document.hidden) g.current.frame(Math.min(0.05, (n - last) / 1000)); last = n; }; raf = requestAnimationFrame(loop); }); return () => { dead = true; cancelAnimationFrame(raf); g.current?.dispose(); g.current = null; }; }, []);
+  useEffect(() => { void g.current?.show(faction, style, own); }, [faction, style, own]);
+  const x = useRef<number | null>(null), end = () => { x.current = null; if (g.current) g.current.drag = false; }; return <canvas ref={cv} aria-label="Your fighter" onPointerDown={(e) => { x.current = e.clientX; (e.target as HTMLElement).setPointerCapture(e.pointerId); if (g.current) g.current.drag = true; }} onPointerMove={(e) => { if (x.current === null || !g.current) return; const d = e.clientX - x.current; x.current = e.clientX; g.current.a += d * 0.01; g.current.v = d * 0.2; }} onPointerUp={end} onPointerCancel={end} />;
+}
+
+export default function BountyHunters() {
+  const [pid, setPid] = useState("guest"); useEffect(() => { const u = () => { try { setPid(getEffectivePlayerId(loadProfile()) || "guest"); } catch { setPid("guest"); } }; u(); window.addEventListener("ra:identity-changed", u); return () => window.removeEventListener("ra:identity-changed", u); }, []);
+  const { balance, spend, earn, refresh, runOf } = usePoints(pid), [cfg, setCfg] = useState<any>(defaultPointsConfig);
+  useEffect(() => { void (async () => { try { const r = await fetch("/api/config", { cache: "no-store" }), j = await r.json().catch(() => null); if (r.ok && j?.pointsConfig) setCfg((p: any) => ({ ...p, ...j.pointsConfig })); } catch { /* */ } })(); }, []);
+  const cost = Number(cfg?.bountyCost ?? BOUNTY_DEFAULT_COST), [phase, setPhase] = useState<"lobby" | "hunt" | "result">("lobby"), [go, setGo] = useState(0);
+  const [faction, setFaction] = useState(() => { const f = get("ra:bh:faction", "samurai"); return FACTION_PAINT[f] ? f : "samurai"; }), [style, setStyle] = useState<Style>(() => (get("ra:bh:style", "blade") === "gun" ? "gun" : "blade")), [n, setN] = useState(() => { const v = Number(get("ra:bh:board", "1")); return BOARDS.some((b) => b.n === v) ? v : 1; });
+  useEffect(() => { put("ra:bh:faction", faction); put("ra:bh:style", style); put("ra:bh:board", String(n)); }, [faction, style, n]);
+  const { own, keepOwn, arrived, chooseOwn } = useOwnRebels(); useEffect(() => { if (arrived) setFaction(arrived.f); }, [arrived]); const me = own[faction as FactionId] || null, mine = useMemo(() => (me ? { token: me.token, body: me.body, sword: me.sword } : null), [me]);
+  const [best, setBest] = useState<Best>({}); useEffect(() => { setBest(loadBest()); }, []); const upTo = useMemo(() => { let k = 1; for (const b of BOARDS) if (best[b.n]?.cleared) k = Math.max(k, b.n + 1); return OPEN ? BOARDS.length : Math.min(k, BOARDS.length); }, [best]);
+  const [busy, setBusy] = useState(false), [err, setErr] = useState(""), [res, setRes] = useState<(End & { paid: number }) | null>(null), [ov, setOv] = useState<"" | "how" | "boards" | "rebels">("");
+  const board = BOARDS.find((b) => b.n === n)!, f = DESCENT_FACTIONS.find((x) => x.id === faction) || DESCENT_FACTIONS[0], next = BOARDS.find((b) => b.n === n + 1), locked = n > upTo, poor = balance < cost;
 
   async function start() {
-    if (!canStart) return; setStarting(true); setErr("");
-    // phones: go full screen inside the tap gesture (must be synchronous — before the await). iOS Safari 16.4+ supports it; Android Chrome too.
-    try { if ("ontouchstart" in window || navigator.maxTouchPoints > 0) { const el: any = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI: "hide" })?.catch?.(() => {}); } } catch {}
-    const s = await spend(cost, "bounty");
-    if (!s?.ok) { setStarting(false); setErr("Couldn't charge the entry fee — check your REBEL balance."); try { if (document.fullscreenElement || (document as any).webkitFullscreenElement) (document.exitFullscreen || (document as any).webkitExitFullscreen)?.call(document); } catch {} return; }
-    setStarting(false); try { window.scrollTo(0, 0); } catch {} setPhase("playing");
+    if (busy || poor || locked) return; setBusy(true); setErr(""); try { if (matchMedia("(pointer:coarse)").matches) { const el: any = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI: "hide" })?.catch?.(() => {}); } } catch { /* */ }
+    const s = await spend(cost, "bounty"); setBusy(false); if (!s?.ok) { setErr("The entry fee could not be paid. Check your REBEL and try again."); setPhase("lobby"); return; } try { window.scrollTo(0, 0); } catch { /* */ } setGo((k) => k + 1); setPhase("hunt");
   }
-
-  const finishedRef = useRef(0);
-  const onEnd = useCallback(async (r: { cleared: boolean; bounty: number; kills: number; boardN: number }) => {
-    const paid = Math.max(0, Math.round(r.cleared ? r.bounty : r.bounty * BOUNTY_DEATH_KEEP));
-    setResult({ ...r, paid }); setPhase("result");
-    try { if (document.fullscreenElement || (document as any).webkitFullscreenElement) (document.exitFullscreen || (document as any).webkitExitFullscreen)?.call(document); } catch {}
-    const key = Date.now(); finishedRef.current = key;
-    if (paid > 0) { try { await earn(paid, "bounty"); } catch {} }
-    try {
-      const prof = loadProfile(); const pname = (prof?.discordName || prof?.name || "guest").trim() || "guest";
-      await recordBoardRun({ game: "bounty", playerId: pid, playerName: pname, runId: runOf("bounty"), stats: { boardN: r.boardN, cleared: r.cleared, kills: r.kills } });
-      await fetch("/api/wins/add", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: `${key}-${Math.random().toString(36).slice(2, 7)}`, ts: key, game: "bounty", runId: runOf("bounty"), playerId: pid, playerName: pname, rarity: r.cleared ? (r.boardN >= 4 ? "ultra" : r.boardN >= 2 ? "rare" : "common") : "none", pointsAwarded: paid, survivors: r.kills, prize: null }) });
-    } catch {}
-    try { const b = loadBest(); const prev = b[r.boardN]; b[r.boardN] = { cleared: (prev?.cleared || false) || r.cleared, bounty: Math.max(prev?.bounty || 0, paid) }; localStorage.setItem(BEST_KEY, JSON.stringify(b)); setBest(b); } catch {}
-    window.dispatchEvent(new Event("ra:leaderboards-refresh"));
-    await refresh().catch(() => {});
+  const onEnd = useCallback(async (r: End) => {
+    const paid = Math.max(0, Math.round(r.cleared ? r.bounty : r.bounty * BOUNTY_DEATH_KEEP)), ts = Date.now(), runId = runOf("bounty"); setRes({ ...r, paid }); setPhase("result");
+    try { if (document.fullscreenElement || (document as any).webkitFullscreenElement) (document.exitFullscreen || (document as any).webkitExitFullscreen)?.call(document); } catch { /* */ }
+    if (paid > 0) { try { await earn(paid, "bounty"); } catch { /* */ } }
+    try { const prof = loadProfile(), pname = (prof?.discordName || prof?.name || "guest").trim() || "guest"; await recordBoardRun({ game: "bounty", playerId: pid, playerName: pname, runId, stats: { boardN: r.boardN, cleared: r.cleared, kills: r.kills } });
+      await fetch("/api/wins/add", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: `${ts}-${Math.random().toString(36).slice(2, 7)}`, ts, game: "bounty", runId, playerId: pid, playerName: pname, rarity: r.cleared ? (r.boardN >= 4 ? "ultra" : r.boardN >= 2 ? "rare" : "common") : "none", pointsAwarded: paid, survivors: r.kills, prize: null }) });
+    } catch { /* */ }
+    const b = loadBest(), was = b[r.boardN]; b[r.boardN] = { cleared: !!was?.cleared || r.cleared, bounty: Math.max(was?.bounty || 0, paid) }; put(BEST, JSON.stringify(b)); setBest(b);
+    window.dispatchEvent(new Event("ra:leaderboards-refresh")); await refresh().catch(() => {});
   }, [earn, pid, refresh, runOf]);
 
-  if (phase === "playing") return <BountyGameView board={board} faction={faction} onEnd={onEnd} onQuit={() => onEnd({ cleared: false, bounty: 0, kills: 0, boardN: board.n })} />;
+  if (phase === "hunt") return <HuntPlay key={go} board={board} faction={faction} style={style} own={mine} image={pic(n)} onEnd={onEnd} onQuit={() => void onEnd({ cleared: false, bounty: 0, kills: 0, boardN: n })} />;
+  const vars = { ["--c" as any]: FACTION_PAINT[faction].paint, ["--k" as any]: board.accent } as React.CSSProperties;
+  if (phase === "result" && res) return <div className="bq" style={vars}><style dangerouslySetInnerHTML={{ __html: CSS }} /><div className="rs"><Stand faction={faction} style={style} own={mine} />
+    <div className="q"><div style={{ color: board.accent, fontSize: 19, fontWeight: 700 }}>{pure(board.name)}</div><h2 style={{ color: res.cleared ? "#ffd77a" : "#fff", fontSize: "clamp(44px,5.6vw,84px)" }}>{res.cleared ? `${low(board.boss.name)} is down` : res.bounty ? "He got away" : "You left"}</h2>
+      <dl><dt>You won</dt><dd style={{ color: res.paid > cost ? "#8ff07a" : undefined }}>{res.paid.toLocaleString()} REBEL</dd>{!res.cleared && res.bounty > 0 && <><dt>Collected</dt><dd>{res.bounty}, and you keep half when the hunt fails</dd></>}<dt>Entry was</dt><dd>{cost} REBEL</dd><dt>Enemies down</dt><dd>{res.kills}</dd></dl>
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>{res.cleared && next && next.n <= upTo ? <button type="button" className="go" style={{ minHeight: 74 }} onClick={() => { setN(next.n); setPhase("lobby"); }}>Next hunt<small>{pure(next.name)}</small></button> : <button type="button" className="go" style={{ minHeight: 74 }} onClick={() => void start()} disabled={busy || poor}>Hunt again<small>{cost} REBEL</small></button>}{res.cleared && <button type="button" className="b" style={{ minHeight: 74 }} onClick={() => void start()} disabled={busy || poor}>Again, {cost} REBEL</button>}<button type="button" className="b" style={{ minHeight: 74 }} onClick={() => setPhase("lobby")}>Change fighter or hunt</button></div>{err && <p style={{ color: "#ff9d8f" }}>{err}</p>}</div></div></div>;
 
-  if (phase === "result" && result) {
-    const b = BOARDS.find((x) => x.n === result.boardN) || board; const next = BOARDS.find((x) => x.n === result.boardN + 1);
-    return (
-      <div style={{ minHeight: "100vh", color: "#fff", fontFamily: FONT, background: `radial-gradient(ellipse at center, ${result.cleared ? "#3a2a00" : "#2a0010"} 0%, #05000a 60%, #000 100%)`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 20, textAlign: "center" }}>
-        <div style={{ fontSize: 12, color: result.cleared ? "#fbbf24" : "#ff3366", letterSpacing: "0.5em", marginBottom: 14 }}>{result.cleared ? "⚑ BOUNTY COLLECTED ⚑" : "☠ HUNT FAILED ☠"}</div>
-        <h1 style={{ fontSize: "clamp(30px, 7vw, 72px)", margin: 0, fontWeight: 900, letterSpacing: "0.06em", color: result.cleared ? "#ffd700" : "#ff3366", textShadow: `0 0 40px ${result.cleared ? "#ffd70088" : "#ff336688"}` }}>{result.cleared ? `${b.boss.name} IS DOWN` : "THE HIVE COLLECTS"}</h1>
-        <div style={{ fontSize: 15, color: "rgba(255,255,255,0.8)", marginTop: 12, fontStyle: "italic", maxWidth: 520 }}>{result.cleared ? `${b.name} cleared. The whole bounty is yours.` : `You fell on ${b.name}. Half the tags you collected made it back.`}</div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10, marginTop: 28, width: "100%", maxWidth: 480 }}>
-          {[{ l: "PAID OUT", v: `+${result.paid}`, c: "#fbbf24" }, { l: "COLLECTED", v: String(result.bounty), c: "#ff99dd" }, { l: "KILLS", v: String(result.kills), c: "#f87171" }].map((s) => (<div key={s.l} style={{ background: "rgba(0,0,0,0.45)", border: `1px solid ${s.c}33`, borderRadius: 12, padding: "12px 8px" }}><div style={{ fontSize: 22, fontWeight: 900, color: s.c }}>{s.v}</div><div style={{ fontSize: 9, letterSpacing: "0.25em", opacity: 0.55, marginTop: 4 }}>{s.l}</div></div>))}
-        </div>
-        <div style={{ display: "flex", gap: 10, marginTop: 26, flexWrap: "wrap", justifyContent: "center" }}>
-          <button type="button" onClick={() => setPhase("lobby")} style={{ fontFamily: FONT, padding: "14px 28px", border: "1px solid rgba(255,255,255,0.2)", borderRadius: 12, background: "rgba(255,255,255,0.06)", color: "#fff", fontWeight: 900, fontSize: 13, letterSpacing: "0.15em", cursor: "pointer" }}>↻ LOBBY</button>
-          {result.cleared && next && <button type="button" onClick={() => { setBoard(next); setPhase("lobby"); }} style={{ fontFamily: FONT, padding: "14px 28px", border: "none", borderRadius: 12, background: "linear-gradient(180deg, #ffd700 0%, #aa6600 100%)", color: "#000", fontWeight: 900, fontSize: 13, letterSpacing: "0.15em", cursor: "pointer" }}>NEXT: {next.world}-{next.stage} {next.name.split(": ")[1].toUpperCase()} →</button>}
-          {!result.cleared && <button type="button" onClick={() => setPhase("lobby")} style={{ fontFamily: FONT, padding: "14px 28px", border: "none", borderRadius: 12, background: "linear-gradient(180deg, #a78bfa 0%, #5b3fb0 100%)", color: "#fff", fontWeight: 900, fontSize: 13, letterSpacing: "0.15em", cursor: "pointer" }}>⚔ HUNT AGAIN</button>}
-        </div>
-        <div style={{ width: "100%", maxWidth: 520, marginTop: 26, textAlign: "left" }}><GameBoards game="bounty" playerId={pid} accent={result.cleared ? "#fbbf24" : "#ff3366"} font={FONT} compact /></div>
-      </div>
-    );
-  }
-
-  // ── lobby
+  const worlds = [1, 2, 3, 4].map((w) => BOARDS.filter((b) => b.world === w)), gifts = (["spread", "laser", "flame"] as const).map((w) => GIFT[style][w]);
   return (
-    <div style={{ minHeight: "100vh", color: "#fff", overflowX: "hidden", fontFamily: FONT, background: "radial-gradient(ellipse at 50% 0%, #1e1240 0%, #0a0616 50%, #000 100%)", position: "relative" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 18px" }}>
-        <a href="/" style={{ color: "rgba(255,255,255,0.65)", textDecoration: "none", fontSize: 12, fontWeight: 700, letterSpacing: "0.15em" }}>← PLAYGROUND</a>
-        <div style={{ background: "rgba(0,0,0,0.5)", border: "1px solid rgba(251,191,36,0.35)", borderRadius: 999, padding: "6px 14px", fontSize: 13, fontWeight: 800, color: "#fbbf24" }}>⚡ {(balance || 0).toLocaleString()} <span style={{ fontSize: 10, opacity: 0.7 }}>REBEL</span></div>
-      </div>
-      <div style={{ textAlign: "center", padding: "20px 16px 8px" }}>
-        <div style={{ fontSize: 11, color: "#a78bfa", letterSpacing: "0.45em", fontWeight: 700 }}>◆ RUN & GUN ◆</div>
-        <h1 style={{ fontSize: "clamp(40px, 8vw, 88px)", margin: "8px 0 0", fontWeight: 900, letterSpacing: "0.04em", lineHeight: 0.95, background: "linear-gradient(180deg, #fff 0%, #c4b5fd 55%, #6d4ec9 100%)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>BOUNTY<br />HUNTERS</h1>
-        <div style={{ fontSize: "clamp(13px, 1.8vw, 16px)", color: "rgba(255,255,255,0.75)", marginTop: 16, maxWidth: 560, marginLeft: "auto", marginRight: "auto", lineHeight: 1.55 }}>
-          Four worlds, twelve boards, {BOUNTY_LIVES} lives. Run, jump and shoot your way through the corrupted hive, collect bounty tags off everything you drop, and take the boss's head for the big payout.
-        </div>
-      </div>
-
-      {/* hunter select */}
-      <div style={{ maxWidth: 1000, margin: "22px auto 0", padding: "0 16px" }}>
-        <div style={{ fontSize: 11, color: "#a78bfa", letterSpacing: "0.4em", textAlign: "center", marginBottom: 10 }}>◆ YOUR HUNTER ◆</div>
-        <div style={narrow ? { display: "flex", gap: 6, overflowX: "auto", padding: "6px 2px 4px", WebkitOverflowScrolling: "touch", scrollbarWidth: "none" } as React.CSSProperties : { display: "flex", gap: 6, justifyContent: "center", flexWrap: "wrap" }}>
-          {DESCENT_FACTIONS.map((f) => {
-            const on = f.id === faction;
-            return (
-              <button key={f.id} type="button" onClick={() => setFaction(f.id)} title={f.name} style={{ fontFamily: FONT, width: 68, flex: "0 0 auto", padding: 0, background: on ? "rgba(167,139,250,0.2)" : "rgba(0,0,0,0.5)", border: on ? "1px solid #a78bfa" : "1px solid rgba(255,255,255,0.12)", borderRadius: 10, color: "#fff", cursor: "pointer", overflow: "hidden", boxShadow: on ? "0 0 16px rgba(167,139,250,0.5)" : "none", transform: on ? "translateY(-4px)" : "none", transition: "all .15s" }}>
-                <div style={{ height: 60, display: "flex", alignItems: "flex-end", justifyContent: "center", paddingTop: 4 }}><img src={`/descent/portraits/${f.id}.png`} alt={f.name} style={{ height: "94%", objectFit: "contain", filter: on ? "none" : "brightness(0.6) saturate(0.6)" }} /></div>
-                <div style={{ fontSize: 7, fontWeight: 800, letterSpacing: "0.08em", padding: "4px 2px 6px", color: on ? "#c4b5fd" : "rgba(255,255,255,0.7)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{f.name.toUpperCase()}</div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* board select — 4 worlds × 3 stages */}
-      <div style={{ maxWidth: 1000, margin: "26px auto 0", padding: "0 16px" }}>
-        <div style={{ fontSize: 11, color: "#a78bfa", letterSpacing: "0.4em", textAlign: "center", marginBottom: 12 }}>◆ PICK YOUR HUNT · {BOARDS.length} BOARDS ◆</div>
-        {[1, 2, 3, 4].map((w) => {
-          const stages = BOARDS.filter((b) => b.world === w); const first = stages[0];
-          return (
-            <div key={w} style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "150px 1fr", gap: narrow ? 6 : 10, alignItems: "stretch", marginBottom: narrow ? 16 : 10 }}>
-              <div style={{ borderRadius: 14, overflow: "hidden", position: "relative", minHeight: narrow ? 64 : 96, backgroundImage: `url(/bounty/bg_${first.biome}_far.png)`, backgroundSize: "cover", backgroundPosition: "center 60%" }}>
-                <div style={{ position: "absolute", inset: 0, backgroundImage: `url(/bounty/bg_${first.biome}_mid.png)`, backgroundSize: "cover", backgroundPosition: "center 100%" }} />
-                <div style={{ position: "absolute", inset: 0, background: "linear-gradient(180deg, rgba(0,0,0,0.1), rgba(0,0,0,0.75))" }} />
-                <div style={{ position: "absolute", left: 10, bottom: 8 }}><div style={{ fontSize: 9, letterSpacing: "0.3em", color: first.accent, fontWeight: 800 }}>WORLD {w}</div><div style={{ fontSize: 15, fontWeight: 900, letterSpacing: "0.06em", textShadow: "0 1px 4px #000" }}>{first.name.split(" ")[0].toUpperCase()}</div></div>
-                <img src={`/bounty/boss_${stages[2].boss.id}.png`} alt="" style={{ position: "absolute", right: 2, top: 6, width: 64, height: 64, objectFit: "none", objectPosition: "0 0", imageRendering: "pixelated", filter: stages[2].n > unlockedN ? "brightness(0.25)" : "drop-shadow(0 2px 4px #000)" }} />
-              </div>
-              <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "repeat(3, minmax(0, 1fr))", gap: narrow ? 6 : 8 }}>
-                {stages.map((b) => {
-                  const locked = b.n > unlockedN; const on = board.n === b.n; const bb = best[b.n];
-                  return (
-                    <button key={b.id} type="button" disabled={locked} onClick={() => setBoard(b)} style={{ fontFamily: FONT, textAlign: "left", padding: "10px 12px", borderRadius: 12, border: on ? `2px solid ${b.accent}` : "1px solid rgba(255,255,255,0.12)", background: on ? `linear-gradient(180deg, ${b.accent}22, rgba(10,8,16,0.9))` : "rgba(10,8,16,0.8)", color: "#fff", cursor: locked ? "not-allowed" : "pointer", opacity: locked ? 0.4 : 1, boxShadow: on ? `0 0 22px ${b.accent}55` : "none", transition: "all .15s" }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
-                        <div style={{ fontSize: 9, letterSpacing: "0.25em", fontWeight: 800, color: b.accent }}>{w}-{b.stage}{locked ? " · LOCKED" : bb?.cleared ? " · CLEARED" : ""}</div>
-                        {narrow && <div style={{ fontSize: 9, color: "#fbbf24", fontWeight: 800, whiteSpace: "nowrap" }}>{b.boss.captain ? "CAPTAIN" : "☠ BOSS"} · {b.boss.bounty}</div>}
-                      </div>
-                      <div style={{ fontSize: narrow ? 13 : 12, fontWeight: 900, letterSpacing: "0.04em", marginTop: 4 }}>{b.name.split(": ")[1].toUpperCase()}</div>
-                      <div style={{ fontSize: 9, opacity: 0.6, fontStyle: "italic", marginTop: 2, minHeight: narrow ? 0 : 12 }}>{b.subtitle}{narrow && !b.boss.captain ? ` · ${b.boss.name}` : ""}</div>
-                      {!narrow && <div style={{ fontSize: 9, marginTop: 6, color: "#fbbf24", fontWeight: 800 }}>{b.boss.captain ? "CAPTAIN" : "☠ BOSS"} · {b.boss.name} · {b.boss.bounty}</div>}
-                      {bb && <div style={{ fontSize: 8, opacity: 0.5, marginTop: 3 }}>best +{bb.bounty}</div>}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {fsTip && (
-        <div style={{ maxWidth: 640, margin: "18px auto 0", padding: "0 16px" }}>
-          <div style={{ display: "flex", gap: 10, alignItems: "center", background: "rgba(167,139,250,0.1)", border: "1px solid rgba(167,139,250,0.35)", borderRadius: 12, padding: "10px 12px", fontSize: 12, lineHeight: 1.45 }}>
-            <div style={{ fontSize: 20 }}>⛶</div>
-            <div style={{ flex: 1 }}><b>Want full screen?</b> Safari on iPhone can't hide its bars for games. Tap <b>Share</b> (the box with the arrow) → <b>Add to Home Screen</b>, then launch Rebel Ants from there — no address bar, no tabs. Landscape gives the widest view.</div>
-            <button type="button" onClick={() => { setFsTip(false); try { localStorage.setItem("ra:bh:fstip", "1"); } catch {} }} style={{ background: "none", border: "none", color: "rgba(255,255,255,0.6)", fontSize: 16, cursor: "pointer", padding: 4 }}>✕</button>
-          </div>
-        </div>
-      )}
-
-      {/* start */}
-      <div style={{ maxWidth: 640, margin: "26px auto 0", padding: "0 16px", textAlign: "center", ...(narrow ? { position: "sticky", bottom: 0, zIndex: 5, background: "linear-gradient(180deg, rgba(5,2,12,0) 0%, rgba(5,2,12,0.96) 30%)", paddingTop: 14, paddingBottom: "max(12px, env(safe-area-inset-bottom))" } : {}) }}>
-        <button type="button" onClick={start} disabled={!canStart} style={{ fontFamily: FONT, width: "100%", padding: narrow ? "16px 18px" : "20px 24px", fontSize: "clamp(15px, 3.5vw, 21px)", fontWeight: 900, letterSpacing: "0.15em", color: "#fff", border: "none", borderRadius: 14, background: canStart ? "linear-gradient(180deg, #a78bfa 0%, #6d4ec9 55%, #3b2a70 100%)" : "linear-gradient(180deg, rgba(60,50,90,0.5) 0%, rgba(30,20,50,0.7) 100%)", cursor: canStart ? "pointer" : "not-allowed", boxShadow: canStart ? "0 0 40px rgba(167,139,250,0.45), inset 0 1px 0 rgba(255,255,255,0.2)" : "none", opacity: canStart ? 1 : 0.6 }}>
-          🏹 HUNT {board.world}-{board.stage} · {board.name.split(": ")[1].toUpperCase()} · {cost} REBEL
-        </button>
-        {!canStart && !starting && balance < cost && <div style={{ marginTop: 10, fontSize: 12, color: "#ff99aa" }}>⚠ Need {cost} REBEL to hunt. You have {balance}.</div>}
-        {err && <div style={{ marginTop: 10, fontSize: 12, color: "#ff99aa" }}>{err}</div>}
-        {!narrow && <div style={{ marginTop: 14, fontSize: 11, color: "rgba(255,255,255,0.5)", lineHeight: 1.7 }}>
-          Tags: grunt {KILL_BOUNTY.grunt} · elite {KILL_BOUNTY.elite} · wasp {KILL_BOUNTY.wasp} · turret {KILL_BOUNTY.turret} · crates drop guns and tags<br />
-          Clear the board and bank everything · die {BOUNTY_LIVES} times and you keep {Math.round(BOUNTY_DEATH_KEEP * 100)}% · clearing a board unlocks the next
-        </div>}
-      </div>
-
-      {/* how to */}
-      <div style={{ maxWidth: 1000, margin: "30px auto 0", padding: "0 16px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 10 }}>
-        {[
-          { t: "CONTROLS", c: "#c4b5fd", d: "← → run · Z / Space jump · X / Shift fire · ↑ aim up · ↓ crouch, or drop through a platform. Touch pads on phones." },
-          { t: "HEALTH", c: "#f87171", d: `${BOUNTY_HP} hits per life, ${BOUNTY_LIVES} lives. Bullets and bugs take 1, spikes take 2, liquids, pits and crushers take the whole bar. Honey drops heal 1, hearts add a life. You respawn at the last checkpoint with a plain rifle.` },
-          { t: "GUNS", c: "#7ad4ff", d: "Crates drop capsules. S = spread (3 shots), L = laser (fast, goes through), F = flame (short, rapid). Dying puts you back on the rifle." },
-          { t: "THE TARGET", c: "#fbbf24", d: "Every board ends in a locked arena: a captain on stages 1–2, the world boss on stage 3. Its bounty is the real money — kills on the way are tips." },
-          { t: "THE HIVE FIGHTS BACK", c: "#a78bfa", d: "Deeper boards add moving and crumbling platforms, crushers, timed spikes, cannons, springs, brick walls and hopping spiders. Watch the rhythm, then go." },
-        ].map((x) => (<div key={x.t} style={{ background: "rgba(0,0,0,0.4)", border: `1px solid ${x.c}33`, borderRadius: 12, padding: "12px 14px" }}><div style={{ fontSize: 10, letterSpacing: "0.25em", color: x.c, fontWeight: 700 }}>{x.t}</div><div style={{ fontSize: 12, opacity: 0.8, marginTop: 6, lineHeight: 1.5 }}>{x.d}</div></div>))}
-      </div>
-      <GameBoards game="bounty" playerId={pid} accent="#a78bfa" font={FONT} title="WANTED · HALL OF FAME" />
-      <div style={{ textAlign: "center", padding: "30px 16px", fontSize: 10, color: "rgba(255,255,255,0.25)", letterSpacing: "0.1em" }}>© 2026 Rebel Ants Playground · Bounty Hunters</div>
+    <div className="bq" style={vars}><style dangerouslySetInnerHTML={{ __html: CSS }} />
+      <div className="top"><a href="/" className="b" style={{ color: "inherit", textDecoration: "none" }}>Playground</a><h1>Bounty Hunters</h1><i /><button type="button" className="b" onClick={() => setOv("how")}>How to hunt</button><button type="button" className="b" onClick={() => setOv("boards")}>Best hunters</button><span className="b" style={{ color: "#ffd77a" }}>{(balance || 0).toLocaleString()} REBEL</span></div>
+      <Stand faction={faction} style={style} own={mine} />
+      <div className="l"><h3>Your fighter</h3><div className="fs">{DESCENT_FACTIONS.map((x) => { const o = own[x.id as FactionId]; return <button key={x.id} type="button" className={`f${o?.thumb ? " th" : ""}`} aria-pressed={x.id === faction} onClick={() => setFaction(x.id)}>{x.id === "ronin" && <mark>Strongest</mark>}<span><img src={o?.thumb || `/descent/portraits/${x.id}.png`} alt="" /></span>{o ? `#${o.token}` : x.name}</button>; })}</div>
+        <button type="button" className="b own" onClick={() => setOv("rebels")}>Bring your own Rebel</button>{me && <button type="button" className="b" style={{ marginTop: 7, width: "100%", justifyContent: "center" }} onClick={() => { const o = { ...own }; delete o[faction as FactionId]; keepOwn(o); }}>Send #{me.token} home</button>}
+        <div className="ds">Power: <b>{GP_POWER[faction].name}</b>. It fills as you fight and falls on the thickest crowd.</div>
+        {faction === "ronin" && <div className="ro"><b>He hits a third harder, but nothing heals him.</b> Honey only gives him 5 REBEL.</div>}</div>
+      <div className="r"><h3>How do you fight?</h3><div className="c2"><button type="button" className="wy" aria-pressed={style === "blade"} onClick={() => setStyle("blade")}><Blade /><b>Blade</b><span>His own weapon up close, a bow for far away</span></button><button type="button" className="wy" aria-pressed={style === "gun"} onClick={() => setStyle("gun")}><Gun /><b>Gun</b><span>Shoot on the run, keep them away from you</span></button></div>
+        <div className="ky"><kbd>X</kbd><span>{style === "blade" ? "strike, hold for three cuts" : "shoot"}</span>{style === "blade" && <><kbd>C</kbd><span>bow</span></>}<kbd>SPACE</kbd><span>jump</span><kbd>SHIFT</kbd><span>dodge, nothing hurts you</span><kbd>Q</kbd><span>power, when it is full</span></div></div>
+      <div className="nm"><h2>{me ? `Rebel #${me.token}` : f.name}</h2><p>{style === "blade" ? "With blade and bow" : "With a gun"}</p></div>
+      <div className="bt"><div className="cu">{worlds.map((l) => <button key={l[0].world} type="button" className={l[0].n <= upTo ? "" : "x"} aria-pressed={l[0].world === board.world} style={{ ["--k" as any]: l[0].accent }} onClick={() => setN(l[0].n)}>{l[0].name.split(" ")[0]}</button>)}</div>
+        <div className="ts">{worlds[board.world - 1].map((b) => { const w = best[b.n]; return <button key={b.n} type="button" className="t" aria-pressed={b.n === n} onClick={() => setN(b.n)} style={{ backgroundImage: `url(${pic(b.n)})`, ...(b.n > upTo ? { filter: "grayscale(.8) brightness(.6)" } : {}) }}>{w?.cleared && <em>Done</em>}<b>{pure(b.name)}</b><small>{low(b.boss.name)}: {b.boss.bounty} REBEL{w?.bounty ? `. Best ${w.bounty}` : ""}</small></button>; })}
+          <button type="button" className="go" onClick={() => void start()} disabled={busy || poor || locked}>{busy ? "Setting out…" : locked ? "Locked" : "Hunt"}<small>{err || (locked ? `Take down ${low(BOARDS[n - 2].boss.name)} first` : poor ? `You need ${cost} REBEL` : `${cost} REBEL. Bounty ${board.boss.bounty} + kills`)}</small></button></div></div>
+      {ov === "rebels" && <MyRebels go="Send him hunting" onClose={() => setOv("")} onPick={async (t) => { const e = await chooseOwn(t); if (!e) setOv(""); return e; }} powers={(id) => GP_POWER[id]?.name || ""} />}
+      {ov === "boards" && <div className="ov"><div className="in"><button type="button" className="b" onClick={() => setOv("")}>Close</button><GameBoards game="bounty" playerId={pid} accent="#ffd77a" font={TEXT} title="BOUNTY HUNTERS" /></div></div>}
+      {ov === "how" && <div className="ov"><div className="in"><div style={{ display: "flex", gap: 16, alignItems: "center" }}><h2 style={{ flex: 1 }}>How to hunt</h2><button type="button" className="b" onClick={() => setOv("")}>Close</button></div><div className="hw">
+        <div><h3>The hunt</h3><p>Run to the right, fight your way to the wanted one and take him down.</p><p>You have <b>{BOUNTY_LIVES} lives</b> of {BOUNTY_HP} hits each. Falling into a pit or under a crusher costs a whole life.</p></div>
+        <div><h3>Blade</h3><p><b>X</b> strikes: hold it for three cuts, the third is the hardest. With <b>Up</b> he cuts upwards, with <b>Down</b> in the air he comes down on them.</p><p>His weapon also cuts shots out of the air.</p><p><b>C</b> is the bow.</p></div>
+        <div><h3>Gun</h3><p><b>X</b> shoots, hold it. <b>Up</b> aims up, together with left or right at a slant.</p><p>You can shoot while running, jumping and ducking.</p></div>
+        <div><h3>Always</h3><p><b>Shift</b>: dodge. Nothing can hurt you while you roll, not even a boss.</p><p><b>Q</b>: your power, when the ring is full. It hits everybody around.</p><p><b>Down + Space</b>: drop through a ledge.</p></div>
+        <div><h3>In the crates</h3>{gifts.map((g) => <p key={g[0]}><b>{low(g[0])}.</b> {g[1]}.</p>)}<p><b>Honey</b> heals one hit, but not the Ronin. <b>A heart</b> is one more life.</p></div>
+        <div><h3>What it pays</h3><div className="py"><span>Ash warrior</span><b>{KILL_BOUNTY.grunt}</b><span>Red ash warrior</span><b>{KILL_BOUNTY.elite}</b><span>Spider</span><b>{KILL_BOUNTY.hopper}</b><span>Wasp</span><b>{KILL_BOUNTY.wasp}</b><span>Fire idol</span><b>{KILL_BOUNTY.turret}</b><span>Gold tag</span><b>5</b><span>The wanted one</span><b>{BOARDS[0].boss.bounty} to {BOARDS[11].boss.bounty}</b></div><p style={{ marginTop: 8 }}>If the hunt fails you keep half.</p></div></div></div></div>}
     </div>
   );
-};
-
-export default BountyHunters;
+}
