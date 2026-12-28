@@ -13,7 +13,7 @@ import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { loader, normSword, slim } from "../SiegeWar/rig";
 import { makeArm } from "../SiegeWar/arms";
 import { buildWorld, groundY, U } from "../SiegeWar/world";
-import { castleTex } from "../SiegeWar/castle";
+import { castleTex, TOWERS } from "../SiegeWar/castle";
 import { Weather, roll, wetSnow } from "../SiegeWar/weather";
 import { Steps } from "../SiegeWar/steps";
 import { SKIES } from "../SiegeWar/stage";
@@ -45,7 +45,9 @@ async function banner(f) {
 }
 
 // men in a block, files wide, how far apart, how fast
-const KIND = { soldier: { n: MEN.soldier, w: 6, gx: 0.95, gz: 1.05, sp: 6.4 }, guard: { n: MEN.guard, w: 5, gx: 0.98, gz: 1.1, sp: 5.6 }, archer: { n: MEN.archer, w: 6, gx: 1.05, gz: 1.35, sp: 5.8 }, scout: { n: MEN.scout, w: 5, gx: 1.35, gz: 1.5, sp: 7.8 }, carrier: { n: MEN.carrier, w: 4, gx: 1.15, gz: 1.25, sp: 6.8 }, bomber: { n: MEN.bomber, w: 4, gx: 1.35, gz: 1.5, sp: 7 } };
+const KIND = { soldier: { n: MEN.soldier, w: 6, gx: 0.95, gz: 1.05, sp: 6.4 }, guard: { n: MEN.guard, w: 5, gx: 0.98, gz: 1.1, sp: 5.6 }, archer: { n: MEN.archer, w: 6, gx: 1.05, gz: 1.35, sp: 5.8 }, scout: { n: MEN.scout, w: 5, gx: 1.35, gz: 1.5, sp: 7.8 }, carrier: { n: MEN.carrier, w: 4, gx: 1.15, gz: 1.25, sp: 6.8 }, bomber: { n: MEN.bomber, w: 2, gx: 1.3, gz: 1.35, sp: 7 } };
+/** where block q of n stands, left to right. The middle stays open: the road to the gate */
+const across = (q, n, gap = 7) => { const x = (q - (n - 1) / 2 + (n % 2 ? 0.5 : 0)) * gap; return x + Math.sign(x) * 1.9; };
 const ROWS = [6, 5, 4, 5], FRONTS = [-16, -10.5, -5.5, -1]; // the four waves (lib/raidRules.ts: the first 6, the last 5) · where each one meets the enemy
 
 /** @param o slots, faction, enemy, signs, captains, sky, on(event) — events: hud, units, feed, unit, title, done, sfx, bed, step */
@@ -100,10 +102,12 @@ export async function createBattle(canvas, o) {
   { let i = 0; ROWS.forEach((n, r) => { for (let q = 0; q < n && i < N; q++, i++) mkUnit("ally", o.slots[i].role, i, (q - (n - 1) / 2) * 7.1, -26 - r * 6.6); }); }
   const A = units.slice(), E = new Array(N);
   // theirs: one block against each of yours, the first wave's furthest out, the last one's under the wall
-  for (const p of plan) { const n = p.ids.length; p.ids.forEach((i, q) => { E[i] = mkUnit("enemy", o.slots[i].role === "archer" ? "archer" : q % 2 ? "guard" : "soldier", i, (q - (n - 1) / 2) * 7.1, [-5.5, -1, 3.3, 7.2][p.w]); }); }
+  for (const p of plan) { const n = p.ids.length; p.ids.forEach((i, q) => { E[i] = mkUnit("enemy", o.slots[i].role === "archer" ? "archer" : q % 2 ? "guard" : "soldier", i, across(q, n), [-9.8, -5.4, -1, 3.4][p.w]); }); }
   A.forEach((u, i) => { u.mate = E[i]; E[i].mate = u; });
   // their archers stand on the wall in every raid; twice as many when the fortress is known for them
-  const deck = Array.from({ length: (low ? 10 : 24) * (signs.includes("archers") ? 2 : 1) }, (_, i) => { const n = low ? 10 : 24, back = i >= n, q = i % n, x = (q % 2 ? 1 : -1) * (3.4 + Math.floor(q / 2) * 1.25 + (back ? 0.6 : 0)); const m = { u: { role: "archer", mode: "deck" }, side: "enemy", deck: true, p: V(x, back ? 10.05 : 10.7, back ? 14.6 : 13.3), v: V(), g: V(x, 0, 13.4), yaw: Math.PI, clip: "bidle", t: R() * 5, until: 0, alive: true, dead: 0, k: 1.04, seed: R() * 10 }; men.push(m); return m; });
+  // they stand on the walk behind the battlements: over the gate, beside it, and beyond the two big towers
+  const POST = [0, 1.45, -1.45, 2.9, -2.9, ...[7.7, 8.8, 9.9, 11].flatMap((x) => [x, -x]), ...[23.4, 24.7, 26, 27.3, 28.6, 29.9].flatMap((x) => [x, -x])];
+  const deck = (signs.includes("archers") ? [...POST.map((x) => [x, 13.72]), ...POST.map((x) => [x + (x < 0 ? -0.6 : 0.6), 15.1])] : POST.map((x) => [x, 13.72])).filter((_, i) => !low || i % 2 === 0).map(([x, z]) => { const m = { u: { role: "archer", mode: "deck" }, side: "enemy", deck: true, p: V(x, 10.1, z), v: V(), g: V(x, 0, z), yaw: Math.PI, clip: "bidle", t: R() * 5, until: 0, alive: true, dead: 0, k: 1.04, seed: R() * 10 }; men.push(m); return m; });
 
   const steel = (m) => { m = m.clone(); m.material = m.material.clone(); Object.assign(m.material, { metalness: 0.75, roughness: 0.26, envMapIntensity: 1.5 }); return m; };
   for (const c of caps) { const u = A[c.i], m = u.men[Math.floor(u.w / 2)], q = c.q, sw = c.weapon && blades[q] ? steel(slim(normSword(blades[q], 1.12))) : CHAMPS[c.faction || o.faction.id] ? makeArm(CHAMPS[c.faction || o.faction.id].s) : steel(normSword(swd, 1.05)); if (!sw.userData.len) sw.userData = { len: 1.12, base: 0.2 }; m.cap = new Captain(scene, c.body, moves, sw, !low, false); m.k = 1.06; m.capt = c; if (!c.plain) u.capt = c; u.capm = m; if (u.role === "archer") { m.bow = true; m.cap.hung = 1; m.cap.sw.visible = false; m.cap.back.visible = true; } /* his own weapon on his back, a bow in his hands */ place(m); m.p.copy(m.g); m.p.y = groundY(m.p.x, m.p.z); }
@@ -143,7 +147,7 @@ export async function createBattle(canvas, o) {
   const lastBomb = o.slots.reduce((a, x, i) => (x.role === "bomber" ? i : a), -1);
   // ── one block's moment
   const settle = (i) => { const u = A[i], win = !!o.slots[i].survived; if (u.done) return; u.done = true; doneN++; const f = u.mate, why = o.slots[i].why;
-    if (u.role === "bomber") { const c = V(u.goal.x, 0.2, u.goal.z + 1.6); boom(c, 1.25); later(0.18, () => boom(V(c.x + 1.8, 0.2, c.z - 0.8), 0.8)); breaks(f, 1.7); breaks(u, 1.4); feed(`${label(u)} blew a hole in ${elabel(f)}`, "boom"); if (i === lastBomb) later(0.5, openGate); }
+    if (u.role === "bomber") { const c = V(u.goal.x, 0.2, u.goal.z + (i === lastBomb ? 3.2 : 2.6)); boom(c, 1.25); later(0.18, () => boom(V(c.x + 1.8, 0.2, c.z - 0.8), 0.8)); breaks(f, 1.7); breaks(u, 1.4); feed(`${label(u)} blew a hole in ${elabel(f)}`, "boom"); if (i === lastBomb) later(0.5, openGate); }
     else if (win) { if (f.alive) breaks(f); feed(u.role === "carrier" ? `${label(u)} grabbed the loot` : u.role === "guard" ? `${label(u)} held the shield wall` : u.role === "scout" ? `${label(u)} slipped through ${elabel(f)}` : u.role === "archer" ? `${label(u)} silenced ${elabel(f)}` : `${label(u)} broke ${elabel(f)}`, "good"); if (u.mode === "melee") u.mode = "form"; u.goal.copy(u.c); if (u.role !== "carrier") { for (const m of alive(u)) if (R() < 0.7) later(0.3 + R() * 0.7, () => { if (m.alive && !m.until) play(m, "rally", 1.8, 0, 1.1); }); } else { homeN++; for (const m of u.men) m.gold = true; } }
     else { breaks(u); feed(u.capt ? `${u.capt.name} is knocked out, but he'll be back` : why ? `${label(u)}: ${SIGNS[why].fell}` : `${label(u)} fell to ${elabel(f)}`, "bad"); if (f.alive && f.mode === "melee") { f.mode = "form"; f.goal.copy(f.c); } }
     if (/soldier|scout|guard/.test(u.role)) { sfx("slash_hit_" + (1 + Math.floor(R() * 2)), 0.8); shake = Math.max(shake, 0.2); } hud({ current: doneN }); o.on({ k: "unit", i, survived: win }); };
@@ -156,9 +160,12 @@ export async function createBattle(canvas, o) {
     theirs(); later(5.4, () => T < p.end && theirs());
     // whoever has not gone yet closes up behind them
     for (const q of plan) if (q.w > w) for (const i of q.ids) { const u = A[i]; if (u.alive) go(u, u.home.x, F - 15 - 6.4 * (q.w - w - 1), 3.4); }
-    us.forEach((u, q) => { const x = (q - (n - 1) / 2) * 6.9, f = u.mate, bow = u.role === "archer", bomb = u.role === "bomber", z0 = F - (bow ? 10 : 8.5); u.line = V(x, 0, F); go(u, x, z0, Math.max(3.6, Math.hypot(u.c.x - x, u.c.z - z0) / 2.1));
+    us.forEach((u, q) => { const x = across(q, n), f = u.mate, bow = u.role === "archer", bomb = u.role === "bomber", z0 = F - (bow ? 10 : 8.5); u.line = V(x, 0, F); go(u, x, z0, Math.max(3.6, Math.hypot(u.c.x - x, u.c.z - z0) / 2.1));
       if (bow) { const shoot = () => u.alive && volley(alive(u), [f, ...E.filter((e) => e.alive && e.mode !== "melee").slice(0, 3)].filter((e) => e.alive)); later(1.3, shoot); later(3.5, shoot); return; }
-      if (bomb) { const last = u.i === lastBomb, gx = last ? 0 : x, gz = last ? 7.6 : F + 0.4, far = Math.hypot(gx - x, gz - z0); later(Math.max(1.4, start[u.i] + STEP * 0.5 - p.t0 - far / 8 - 0.4), () => { go(u, gx, gz, 8.6); if (f.alive) go(f, gx + (last ? 3.4 : 0), gz + 3, 4); }); return; }
+      if (bomb) { // up to the enemy's front rank with the kegs; the last bombers run up the open road to the gate
+        const last = u.i === lastBomb, gz = last ? 8.2 : F - 2.4, at = start[u.i] + STEP * 0.5 - p.t0; u.goal.x = u.c.x; if (last) { const run = (gz - z0) / 8.4; go(u, 0, z0 - 1, Math.max(4.5, Math.hypot(u.c.x, u.c.z - z0) / 2)); later(Math.max(1.6, at - run - 0.3), () => go(u, 0, gz, 8.8)); }
+        else { later(1.5, () => f.alive && go(f, x, F + 1.5, 6)); later(Math.max(1.8, at - 1.3), () => go(u, x, gz, 8.4)); } return; }
+
       const fast = u.role === "scout" ? 0.5 : 0; later(1.5 - fast, () => f.alive && go(f, x, F + 1.5, 6)); later(2.4 - fast + R() * 0.12, () => u.alive && go(u, x, F - 1.5, 7.8)); later(3.7 - fast, () => u.alive && f.alive && !u.done && meet(u, f, V(x, 0, F))); });
     later(2.25, () => { sfx("roar", 1); sfx("taiko", 0.8); }); later(2.9, () => sfx("roar_foe", 0.7)); later(3.7, () => { sfx("block_1", 1); sfx("block_2", 0.9); sfx("explosion_1", 0.35, 0.7); shake = Math.max(shake, 0.6); if (w === 0) slowmo(0.35, 0.9); for (const u of us) if (u.mode === "melee") { dust(V(u.line.x, groundY(u.line.x, F), F), 6, 1.5); for (let q = 0; q < 3; q++) spark(V(u.line.x + (R() - 0.5) * 5, 1.4, F), V(0, 0, 1), 0.7); } });
     // archers who went before keep shooting over their heads
@@ -173,7 +180,7 @@ export async function createBattle(canvas, o) {
 
   // ── the ending: whoever is left, together, each in his own way
   const won = o.slots.filter((s) => s.survived).length >= N * 0.4, WIN = ["bow", "cheer", "look", "nod", "rally", "no", "clap", "bow", "look", "cheer", "nod"], LOSE = ["no", "look", "bow", "nod"], G = V(0, 0, won ? -3 : -24);
-  const ending = () => { fin = true; hud({ phase: "FINALE", done: true }); title(null); sfx(won ? "cheer" : "horn_boss", 0.9, won ? 0.94 : 1); if (!gateDown && won) openGate(); if (won) for (const m of flying) m.map = own; slow = 1; slowT = 0; waits.length = 0;
+  const ending = () => { fin = true; hud({ phase: "FINALE", done: true }); title(null); sfx(won ? "cheer" : "horn_boss", 0.9, won ? 0.94 : 1); if (!gateDown && won) openGate(); if (won) for (const m of flying) m.map = own; slow = 1; slowT = 0; waits.length = 0; swords.clear(G.x, G.z + 2, 15);
     const L = [], rest = []; for (const u of A) { const l = u.men.filter((m) => (m.alive && !m.fled && u.alive) || (m.cap && !m.capt.plain)); l.sort((a, b) => (b.cap ? 1 : 0) - (a.cap ? 1 : 0) || a.rank - b.rank); L.push(...l.slice(0, 1 + (u.role === "carrier" ? 1 : 0))); rest.push(...l.slice(1 + (u.role === "carrier" ? 1 : 0))); }
     for (const m of men) if (m.side === "ally" && !m.deck && !L.includes(m) && !rest.includes(m) && (m.alive || !won)) m.gone = true;
     for (const m of men) if (!m.alive && !m.cap && Math.hypot(m.p.x, m.p.z - G.z - 5) < 12) m.gone = true; // nobody stands on the fallen
@@ -203,8 +210,13 @@ export async function createBattle(canvas, o) {
   /** the loops: loud where the camera is, and only while there is something to hear */
   let bedT = 0; const bed = { fight_loop: 0, march_loop: 0, drums_loop: 0 };
   const beds = () => { if (quiet || T - bedT < 0.2) return; bedT = T; let f = 0, mv = 0; for (const u of units) { if (!u.alive) continue; const k = cl(1.15 - u.c.distanceTo(cam.position) / 62, 0.12, 1); if (u.mode === "melee" && u.foe) f += k * 0.16; else if (u.goal.distanceTo(u.c) > 1) mv += k * 0.12; } bed.fight_loop = fin ? 0 : Math.min(1, f); bed.march_loop = fin ? 0 : Math.min(0.75, mv); bed.drums_loop = fin || T < 3 ? 0 : T >= TS ? 0.55 : 0.4; for (const [n, v] of Object.entries(bed)) o.on({ k: "bed", n, v }); };
+  /** nobody stands inside anybody: living neighbours push each other aside */
+  const grid = new Map(), elbows = (dt) => { grid.clear(); const k = Math.min(0.5, dt * 9); for (const m of men) { if (!m.alive || m.gone || m.deck) continue; const c = Math.floor(m.p.x * 1.4) * 4096 + Math.floor(m.p.z * 1.4); let l = grid.get(c); if (!l) grid.set(c, (l = [])); l.push(m); m.cell = c; }
+    // stone is solid: the towers, and the wall beside the gate
+    const stone = (m) => { for (const t of TOWERS) { const dx = m.p.x - t.x, dz = m.p.z - t.z, d = Math.hypot(dx, dz), r = t.r + 0.55; if (d < r) { m.p.x = t.x + (dx / (d || 1)) * r; m.p.z = t.z + (dz / (d || 1)) * r; } } if (m.p.z > 11.5 && Math.abs(m.p.x) > 2.9) m.p.z = 11.5; };
+    for (const [c, l] of grid) for (const o of [0, 1, 4096, 4097, 4095]) { const l2 = o ? grid.get(c + o) : l; if (!l2) continue; for (let i = 0; i < l.length; i++) for (let j = o ? 0 : i + 1; j < l2.length; j++) { const a = l[i], b = l2[j], dx = b.p.x - a.p.x, dz = b.p.z - a.p.z, d2 = dx * dx + dz * dz, w = a.side === b.side ? 0.56 : 0.68; if (d2 >= w * w) continue; const d = Math.sqrt(d2) || 0.01, q = ((w - d) / d) * k * 0.5, x = d2 ? dx * q : 0.02, z = d2 ? dz * q : 0.02; a.p.x -= x; a.p.z -= z; b.p.x += x; b.p.z += z; } } for (const m of men) if (m.alive && !m.gone && !m.deck && m.p.z > 3) stone(m); };
   const step = (dt) => { T += dt;
-    once("horn", 0.2, () => sfx("horn", 0.8)); once("d1", 3.4, () => sfx("taiko", 0.7)); once("d2", 4.3, () => sfx("taiko", 0.8)); once("d3", 5.2, () => sfx("taiko", 0.9)); once("d4", 6.1, () => sfx("horn_boss", 0.5));
+    once("horn", 0.2, () => sfx("horn", 0.8)); if (o.taunt) once("taunt", 0.5, () => title(o.taunt, `The ${o.enemy.name} commander`, true)); once("d1", 3.4, () => sfx("taiko", 0.7)); once("d2", 4.3, () => sfx("taiko", 0.8)); once("d3", 5.2, () => sfx("taiko", 0.9)); once("d4", 6.1, () => sfx("horn_boss", 0.5));
     for (const p of plan) { if (T < p.t0) break; once("w" + p.w, p.t0, () => begin(p)); }
     once("storm", TS, storm);
     for (const i of order) { if (T < start[i] + STEP * 0.5) break; if (!A[i].done) settle(i); }
@@ -213,7 +225,7 @@ export async function createBattle(canvas, o) {
         const wins = u.side === "ally" ? o.slots[u.i].survived : !o.slots[u.i].survived, left = 1 - cl(u.hot / Math.max(2, u.span ||= Math.max(2, start[u.i] + STEP * 0.5 - T)), 0, 1) * (u.extra ? (u.side === "ally" ? 0.4 : 0.65) : wins ? 0.3 : 0.55); u.bleed = (u.bleed || 0) - dt; if (u.n > u.n0 * left && u.bleed <= 0) { u.bleed = 0.12 + R() * 0.2; const m = front(u); if (m) { fall(m, back(u), 0.7); if (R() < 0.3) sfx("slash_hit_" + (1 + Math.floor(R() * 2)), 0.35); } } } }
     if (Math.floor(T) !== Math.floor(T - dt) && T < TS) mingle();
     for (let i = lost.length - 1; i >= 0; i--) { const l = lost[i]; l.t += dt; l.y = 3.1 + Math.sin(Math.min(1, l.t * 3) * Math.PI) * 0.8 - Math.max(0, l.t - 1.6) * 1.3; if (l.t > 3.2) lost.splice(i, 1); }
-    for (const m of men) if (!m.gone) mind(m, dt);
+    for (const m of men) if (!m.gone) mind(m, dt); if (!quiet && !fin) elbows(dt);
     if (T > END && !fin) ending(); if (T > END + FIN && !completed) { completed = true; o.on({ k: "done" }); }
     if (gateDown) for (const b of planks) { if (b.v.lengthSq() < 0.01) continue; b.v.y -= 12 * dt; b.m.position.addScaledVector(b.v, dt); b.m.rotation.x += b.w.x * dt; b.m.rotation.y += b.w.y * dt; b.m.rotation.z += b.w.z * dt; if (b.m.position.y < 0.12) { b.m.position.y = 0.12; b.v.set(b.v.x * 0.4, b.v.y < -3 ? 1.6 : 0, b.v.z * 0.4); b.w.multiplyScalar(0.35); if (Math.abs(b.v.y) < 0.1 && b.v.length() < 0.6) { b.v.set(0, 0, 0); b.m.rotation.set(Math.PI / 2, b.m.rotation.y, 0); } } }
     for (let i = waits.length - 1; i >= 0; i--) { waits[i].t -= dt; if (waits[i].t <= 0) { const w = waits.splice(i, 1)[0]; w.fn(); } }
@@ -259,7 +271,7 @@ export async function createBattle(canvas, o) {
     flags.begin(); if (!fin && !/^(s0|s1|low|st1|wall)/.test(shot || "")) for (const u of units) { if (!u.alive ) continue; const c = u.c; flags.put(c.x, groundY(c.x, c.z) + 3.1, c.z, u.role, u.side === "enemy", u.n / u.n0, watch === u.i && u.side === "ally"); } if (!fin && !/^(wall|st1)/.test(shot || "")) for (const l of lost) flags.put(l.x, groundY(l.x, l.z) + l.y, l.z, "lost", l.e, cl(3.2 - l.t, 0, 1), false); flags.end(cam);
     for (const s of ["ally", "enemy"]) for (const a of army[s]) a.end(); for (const g of Object.values(gear)) g.instanceMatrix.needsUpdate = true; comp.render(); };
   const size = (w, h) => { W = w; H = h; const pr = Math.min(devicePixelRatio || 1, low ? 1.4 : 1.6); ren.setPixelRatio(pr); ren.setSize(w, h, false); comp.setPixelRatio(pr); comp.setSize(w, h); cam.aspect = w / h; cam.updateProjectionMatrix(); };
-  const update = (ms) => { const raw = Math.min(0.05, ms / 1000); let left = raw; if (slowT > 0) { slowT -= raw; left *= slow; } const f = left; while (left > 1e-5) { const d = Math.min(0.034, left); step(d); left -= d; } world.update(f, look); sparks.update(f); smoke.update(f); rings.update(f); arrows.update(f, (p) => { if (R() < 0.25) dust(p, 1, 0.4); }); blast.intensity *= Math.exp(-raw * 9); camera(raw); cam.updateMatrixWorld(); wx.update(f, cam, look); if (wx.cur.bolts && R() < f * 0.16) { U.flash.value = 0.35 + R() * 0.6; sfx("thunder_1", 0.35, 0.8); } if (!fin) walk(f); };
+  const update = (ms) => { const raw = Math.max(0, Math.min(0.05, ms / 1000)); /* the first frame can be stamped before the clock was read */ let left = raw; if (slowT > 0) { slowT -= raw; left *= slow; } const f = left; while (left > 1e-5) { const d = Math.min(0.034, left); step(d); left -= d; } world.update(f, look); sparks.update(f); smoke.update(f); rings.update(f); arrows.update(f, (p) => { if (R() < 0.25) dust(p, 1, 0.4); }); blast.intensity *= Math.exp(-raw * 9); camera(raw); cam.updateMatrixWorld(); wx.update(f, cam, look); if (wx.cur.bolts && R() < f * 0.16) { U.flash.value = 0.35 + R() * 0.6; sfx("thunder_1", 0.35, 0.8); } if (!fin) walk(f); };
   // ── footsteps of whoever is near: read from the feet, so sound and print come where and when a foot lands
   const foot = V(), toe = V(), FM = new THREE.Matrix4(), FEET = ["Left", "Right"], FOOT = {}; let tramp = 0;
   const walk = (dt) => { let n = 0; for (const m of men) { if (m.gone || !m.alive || m.deck || m.v.lengthSq() < 0.25 || n > 22) continue; if (m.p.distanceTo(cam.position) > 13) continue; n++; m.ft ||= [{ up: 0, at: 0 }, { up: 0, at: 0 }]; const a = army[m.side][0]; if (!m.cap) FM.compose(m.p, Q.setFromAxisAngle(Up, m.yaw), Sc.setScalar(m.k)); FEET.forEach((s, q) => { const x = m.ft[q], get = (b, out) => { if (m.cap) m.cap.strap(b, O0, S); else { a.strap(b, m.clip, m.t, O0, S); S.premultiply(FM); } return out.setFromMatrixPosition(S); }; get(s + "Foot", foot); const key = m.side + (m.cap ? "c" + m.u.i : ""), hf = (FOOT[key] ||= m.cap ? V().setFromMatrixPosition(m.cap.binds.mixamorig_LeftFoot).y : Math.min(...FEET.map((g) => { a.strap(g + "Foot", "idle", 0.2, O0, S); return S.elements[13]; }))), h = foot.y - m.p.y - hf * m.k; x.at += dt; if (h > 0.085) { x.up = 1; return; } if (!x.up || h > 0.04 || x.at < 0.13) return; x.up = 0; x.at = 0; get(s + "ToeBase", toe); steps.step({ root: { position: m.p }, vel: m.v, scale: m.k, mud: 0 }, foot, toe, q ? -1 : 1, cam.position, { hero: !!m.cap }); }); }
@@ -267,5 +279,5 @@ export async function createBattle(canvas, o) {
   /** straight to the ending: everything still happens, unseen */
   const skip = () => { if (fin) return; quiet = mute = true; let g = 0; while (T < END + 0.02 && g++ < 6000) step(0.034); quiet = mute = false; slowT = 0; };
   hud({ phase: "MARCH", current: 0 });
-  return { size, update, draw, skip, /** follow one of your blocks; null = the film */ watch: (i) => { watch = i; }, times: { END, FIN, TS, plan: plan.map((p) => [p.w, p.t0, p.fight, p.end]) }, sky: () => SKIES[wx.id].n, info: () => ({ T, shot, sky: wx.id, calls: ren.info.render.calls, tris: ren.info.render.triangles, homeN, men: men.length, ally: A.map((u) => u.alive), fov: cam.fov }), dispose() { men.forEach((m) => m.cap?.dispose()); for (const s of ["ally", "enemy"]) army[s].forEach((a) => a.dispose()); scene.traverse((m) => { if (m.isMesh || m.isInstancedMesh) { m.geometry?.dispose?.(); for (const x of [].concat(m.material || [])) { for (const k of ["map", "normalMap", "roughnessMap"]) x[k]?.dispose?.(); x.dispose?.(); } } }); comp.dispose?.(); ren.dispose(); ren.forceContextLoss?.(); } };
+  return { dbg: { scene, men, units, THREE }, size, update, draw, skip, /** follow one of your blocks; null = the film */ watch: (i) => { watch = i; }, times: { END, FIN, TS, plan: plan.map((p) => [p.w, p.t0, p.fight, p.end]) }, sky: () => SKIES[wx.id].n, info: () => ({ T, shot, sky: wx.id, calls: ren.info.render.calls, tris: ren.info.render.triangles, homeN, men: men.length, ally: A.map((u) => u.alive), fov: cam.fov }), dispose() { men.forEach((m) => m.cap?.dispose()); for (const s of ["ally", "enemy"]) army[s].forEach((a) => a.dispose()); scene.traverse((m) => { if (m.isMesh || m.isInstancedMesh) { m.geometry?.dispose?.(); for (const x of [].concat(m.material || [])) { for (const k of ["map", "normalMap", "roughnessMap"]) x[k]?.dispose?.(); x.dispose?.(); } } }); comp.dispose?.(); ren.dispose(); ren.forceContextLoss?.(); } };
 }

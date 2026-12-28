@@ -36,6 +36,8 @@ export class Arrows {
 export class Swords {
   constructor(scene, n, a, e, blade) { this.n = n; this.i = 0; const M = (color, m, r, x = {}) => new THREE.MeshStandardMaterial({ color, metalness: m, roughness: r, ...x }), I = (g, m) => { const k = new THREE.InstancedMesh(g, m, n); k.frustumCulled = false; k.count = 0; scene.add(k); return k; };
     this.b = I(blade, M("#b9bec6", 0.6, 0.35)); this.r = I(new THREE.PlaneGeometry(0.26, 0.11).translate(0.14, -0.1, 0), M("#ffffff", 0, 0.9, { side: THREE.DoubleSide})); this.cA = new THREE.Color(a); this.cE = new THREE.Color(e); this.X = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.u = new THREE.Euler(); }
+  /** none left within r of a place */
+  clear(x, z, r) { const e = this.b.instanceMatrix.array, no = new THREE.Matrix4().makeScale(0, 0, 0); for (let i = 0; i < this.b.count; i++) if (Math.hypot(e[i * 16 + 12] - x, e[i * 16 + 14] - z) < r) { this.b.setMatrixAt(i, no); this.r.setMatrixAt(i, no); } this.b.instanceMatrix.needsUpdate = this.r.instanceMatrix.needsUpdate = true; }
   add(p, enemy) { const i = this.i; this.i = (i + 1) % this.n; this.q.setFromEuler(this.u.set(Math.PI + (Math.random() - 0.5) * 0.7, Math.random() * 6.28, (Math.random() - 0.5) * 0.7)); this.X.compose(new THREE.Vector3(p.x, p.y + 0.82, p.z), this.q, new THREE.Vector3(1.15, 1.15, 1.15)); this.b.setMatrixAt(i, this.X); this.r.setMatrixAt(i, this.X); this.r.setColorAt(i, enemy ? this.cE : this.cA); this.b.count = this.r.count = Math.max(this.b.count, i + 1); this.b.instanceMatrix.needsUpdate = this.r.instanceMatrix.needsUpdate = this.r.instanceColor.needsUpdate = true; }
 }
 

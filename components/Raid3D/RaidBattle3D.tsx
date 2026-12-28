@@ -5,7 +5,7 @@ import RaidBattleCanvas from "../RaidBattleCanvas";
 import type { BattleCaptain } from "./CaptainPicker";
 import { SIGN } from "./signs";
 
-type Props = React.ComponentProps<typeof RaidBattleCanvas> & { captains?: BattleCaptain[]; /** the crate they bring home, for the words at the end */ crate?: string; /** the fortress's signs, for what is seen of them */ signs?: string[] };
+type Props = React.ComponentProps<typeof RaidBattleCanvas> & { captains?: BattleCaptain[]; /** the crate they bring home, for the words at the end */ crate?: string; /** the fortress's signs, for what is seen of them */ signs?: string[]; /** what their commander calls out before the fight */ taunt?: string };
 type Block = { i: number; role: string; left: number; on: boolean; done: boolean; capt: boolean };
 type Feed = { id: number; text: string; tone: "good" | "bad" | "boom" };
 const alphaOf = (rgba: string, a: number) => rgba.replace(/[\d.]+\)$/, `${a})`);
@@ -33,7 +33,7 @@ export default function RaidBattle3D(props: Props) {
   return flat ? <RaidBattleCanvas {...props} /> : <Battle {...props} onFail={() => setFlat(true)} />;
 }
 
-function Battle({ slots, faction, enemy, stepMs = 1150, onUnitResolved, onComplete, height, captains, crate, signs, onFail }: Props & { onFail: () => void }) {
+function Battle({ slots, faction, enemy, stepMs = 1150, onUnitResolved, onComplete, height, captains, crate, signs, taunt, onFail }: Props & { onFail: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null), wrapRef = useRef<HTMLDivElement | null>(null);
   const [feed, setFeed] = useState<Feed[]>([]), [ready, setReady] = useState(false);
   const [hud, setHud] = useState({ allyAlive: slots.length, enemyAlive: slots.length, carriersHome: 0, current: 0, wave: "", done: false, phase: "MARCH" as "MARCH" | "BATTLE" | "FINALE" });
@@ -62,7 +62,7 @@ function Battle({ slots, faction, enemy, stepMs = 1150, onUnitResolved, onComple
       else if (e.k === "hud") setHud((h) => ({ ...h, allyAlive: e.ally, enemyAlive: e.enemy, carriersHome: e.home, ...(e.current != null ? { current: e.current } : {}), ...(e.phase ? { phase: e.phase } : {}), ...(e.wave ? { wave: e.wave } : {}), ...(e.done ? { done: true } : {}) }));
     };
     const size = () => B?.size(canvas.clientWidth || 900, canvas.clientHeight || H); const watch = typeof ResizeObserver === "function" ? new ResizeObserver(size) : null; watch?.observe(canvas); window.addEventListener("resize", size); // the picture always has the shape of its box
-    import("./war").then((m: any) => m.createBattle(canvas, { slots, faction, enemy, captains, signs, on })).then((b: any) => {
+    import("./war").then((m: any) => m.createBattle(canvas, { slots, faction, enemy, captains, signs, taunt, on })).then((b: any) => {
       if (dead) { b.dispose(); return; }
       clearTimeout(timer); started = true; B = b; battle.current = b; size(); setReady(true); let last = performance.now();
       const loop = (now: number) => { if (dead) return; raf = requestAnimationFrame(loop); const ms = Math.min(50, now - last); last = now; b.update(ms); b.draw(); }; raf = requestAnimationFrame(loop);
@@ -126,7 +126,7 @@ function Battle({ slots, faction, enemy, stepMs = 1150, onUnitResolved, onComple
           {blocks.map((b) => { const lost = b.done && b.left <= 0, on = follow === b.i; return (
             <button key={b.i} type="button" title={`${b.i + 1}. ${b.role}: tap to follow`} aria-label={`Block ${b.i + 1}, ${b.role}, ${lost ? "lost" : `${Math.round(b.left * 100)}% standing`}`} aria-pressed={on} disabled={lost} onClick={() => watchBlock(on ? null : b.i)}
               style={{ position: "relative", padding: "4px 0 0", height: isMobile ? 36 : 44, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", borderRadius: 6, overflow: "hidden", cursor: lost ? "default" : "pointer", background: lost ? "rgba(70,12,8,.8)" : on ? "#fff" : "rgba(14,14,18,.86)", border: `2px solid ${on ? "#fff" : b.capt ? "#fbbf24" : b.on ? "#ff7a3c" : lost ? "rgba(120,30,20,.8)" : faction.colors.primary}`, opacity: lost ? 0.6 : 1 }}>
-              <i aria-hidden="true" style={{ position: "absolute", top: 1, left: 3, fontStyle: "normal", fontSize: 11, fontWeight: 800, color: on ? "#111" : "#fff", opacity: 0.85 }}>{b.i + 1}</i>
+              {!isMobile && <i aria-hidden="true" style={{ position: "absolute", top: 1, left: 3, fontStyle: "normal", fontSize: 11, fontWeight: 800, color: on ? "#111" : "#fff", opacity: 0.85 }}>{b.i + 1}</i>}
               <svg viewBox="0 0 100 100" width={isMobile ? 18 : 25} height={isMobile ? 18 : 25} aria-hidden="true"><path d={lost ? "M20 8L50 38L80 8L92 20L62 50L92 80L80 92L50 62L20 92L8 80L38 50L8 20Z" : SIGN[b.role]} fillRule="evenodd" fill={lost ? "#ff9a86" : on ? "#111" : "#fff"} /></svg>
               <span style={{ alignSelf: "stretch", height: 5, background: "#000" }}><span style={{ display: "block", height: "100%", width: `${b.left * 100}%`, background: b.left > 0.6 ? "#5fd36a" : b.left > 0.35 ? "#f5b52e" : "#ff5a3c", transition: "width .3s" }} /></span>
             </button>); })}
