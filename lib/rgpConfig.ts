@@ -1,50 +1,56 @@
 // lib/rgpConfig.ts
-// Rebel Grand Prix — SNES-style Mode 7 kart racer. Entry costs REBEL (admin key `gpCost`), finishing position pays out.
+// Rebel Grand Prix. Entry costs REBEL (admin key `gpCost`), the finishing place pays out. Layouts: components/RebelGP/tracks.ts.
 
 export const GP_DEFAULT_COST = 100;
 export const GP_LAPS = 3;
 export const GP_RACERS = 8;
 /** payout multipliers of the entry cost by finishing place (1st..8th) */
 export const GP_PAYOUT = [3.0, 2.0, 1.4, 1.0, 0.6, 0.3, 0.15, 0];
-/** cup bonus: sum of place points (1st 10 … 8th 1) over the 3 tracks; ≥ 24 pays the cup bounty */
-export const GP_PLACE_POINTS = [10, 8, 6, 5, 4, 3, 2, 1];
 
-export type ChassisId = "scout" | "soldier" | "tank" | "drone" | "royal";
+export type ChassisId = "scout" | "soldier" | "tank" | "drone" | "royal" | "knight";
 export type Chassis = { id: ChassisId; name: string; blurb: string; top: number; accel: number; handling: number; weight: number };
+/** five open war cars with Formula lines, and one Knight's Car */
 export const CHASSIS: Chassis[] = [
-  { id: "scout",   name: "Scout",   blurb: "Needle nose, tiny wings. Fast off the line, turns on a dime, gets bullied.",      top: 0.94, accel: 1.25, handling: 1.25, weight: 0.7 },
-  { id: "soldier", name: "Soldier", blurb: "The classic open-wheeler. Nothing special, nothing wrong.",                       top: 1.0,  accel: 1.0,  handling: 1.0,  weight: 1.0 },
-  { id: "tank",    name: "Tank",    blurb: "Fat rear tyres, huge wing. Slow to wind up, top speed king, shoves everyone.",     top: 1.08, accel: 0.78, handling: 0.82, weight: 1.45 },
-  { id: "drone",   name: "Drone",   blurb: "Long, low and slippery. Best drifts on the grid, weak in a shoving match.",        top: 1.03, accel: 0.95, handling: 1.15, weight: 0.85 },
-  { id: "royal",   name: "Royal",   blurb: "Gold trim, tall airbox. Strong everywhere, brakes like a queen — slowly.",          top: 1.05, accel: 1.05, handling: 0.9,  weight: 1.2 },
+  { id: "scout",   name: "Scout",        blurb: "Quickest away and sharpest in corners. Easy to push around.", top: 0.955, accel: 1.25, handling: 1.18, weight: 0.7 },
+  { id: "soldier", name: "Soldier",      blurb: "Good at everything. The easy one to start with.",             top: 1.0,   accel: 1.0,  handling: 1.0,  weight: 1.0 },
+  { id: "tank",    name: "Tank",         blurb: "Slow to wake up, then very fast. Shoves everyone aside.",     top: 1.045, accel: 0.8,  handling: 0.86, weight: 1.5 },
+  { id: "drone",   name: "Drone",        blurb: "Long and low. Slides best, so it earns the most turbos.",     top: 1.01,  accel: 0.95, handling: 1.1,  weight: 0.85 },
+  { id: "royal",   name: "Royal",        blurb: "Fast and heavy, with gold on it. Wide in tight corners.",     top: 1.025, accel: 1.02, handling: 0.9,  weight: 1.25 },
+  { id: "knight",  name: "Knight's Car", blurb: "A supercar in plate armour. Pulls hardest out of corners.",   top: 1.02,  accel: 1.15, handling: 0.95, weight: 1.1 },
 ];
 
-export type CupId = 1 | 2 | 3 | 4 | 5;
-export type TrackMeta = { id: string; n: number; cup: CupId; name: string; biome: string; diff: number };
-export const CUPS: { id: CupId; name: string; biome: string; accent: string; bounty: number }[] = [
-  { id: 1, name: "Jungle Cup",   biome: "jungle",   accent: "#7ad27a", bounty: 300 },
-  { id: 2, name: "Sewer Cup",    biome: "sewers",   accent: "#5ff0b4", bounty: 450 },
-  { id: 3, name: "Fortress Cup", biome: "fortress", accent: "#ffa03c", bounty: 600 },
-  { id: 4, name: "Throne Cup",   biome: "throne",   accent: "#ff50c8", bounty: 800 },
-  { id: 5, name: "Garden Cup",   biome: "garden",   accent: "#ffe066", bounty: 1000 },
+export type CupId = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
+export type Biome = "jungle" | "sewers" | "fortress" | "throne" | "garden" | "harbor" | "snow" | "sky" | "volcano" | "city";
+export type TrackMeta = { id: string; n: number; cup: CupId; name: string; biome: Biome; diff: number };
+export const CUPS: { id: CupId; name: string; biome: Biome; accent: string; where: string }[] = [
+  { id: 1, name: "Jungle Cup", biome: "jungle", accent: "#7ad27a", where: "Rivers and giant trees" },
+  { id: 2, name: "Sewer Cup", biome: "sewers", accent: "#5ff0b4", where: "Pipes and green acid" },
+  { id: 3, name: "Fortress Cup", biome: "fortress", accent: "#ffa03c", where: "Castle walls at sunset" },
+  { id: 4, name: "Throne Cup", biome: "throne", accent: "#ff50c8", where: "The Queen's hive" },
+  { id: 5, name: "Garden Cup", biome: "garden", accent: "#ffe066", where: "Ant size, giant flowers" },
+  { id: 6, name: "Harbor Cup", biome: "harbor", accent: "#4fd0e8", where: "Ships, piers and open sea" },
+  { id: 7, name: "Snow Cup", biome: "snow", accent: "#bfe4ff", where: "Ice peaks in a snowstorm" },
+  { id: 8, name: "Sky Cup", biome: "sky", accent: "#ffd6a0", where: "Temples above the clouds" },
+  { id: 9, name: "Volcano Cup", biome: "volcano", accent: "#ff5a2a", where: "Lava, ash and fire" },
+  { id: 10, name: "Midnight Cup", biome: "city", accent: "#a98bff", where: "Lantern city in the rain" },
 ];
+const T = (cup: CupId, biome: Biome, k: string, names: string[]): TrackMeta[] => names.map((name, i) => ({ id: k + (i + 1), n: (cup - 1) * 3 + i + 1, cup, name, biome, diff: (cup - 1) * 1.5 + i * 0.5 + 1 }));
+/** the first fifteen are the ones the badges of the Rebel Economy know */
 export const TRACKS: TrackMeta[] = [
-  { id: "j1", n: 1,  cup: 1, name: "Canopy Loop",       biome: "jungle",   diff: 1 },
-  { id: "j2", n: 2,  cup: 1, name: "River Bend",        biome: "jungle",   diff: 2 },
-  { id: "j3", n: 3,  cup: 1, name: "Grub Hollow GP",    biome: "jungle",   diff: 3 },
-  { id: "s1", n: 4,  cup: 2, name: "Drain Circuit",     biome: "sewers",   diff: 4 },
-  { id: "s2", n: 5,  cup: 2, name: "Acid Run",          biome: "sewers",   diff: 5 },
-  { id: "s3", n: 6,  cup: 2, name: "The Sump 500",      biome: "sewers",   diff: 6 },
-  { id: "f1", n: 7,  cup: 3, name: "Outer Wall Sprint", biome: "fortress", diff: 7 },
-  { id: "f2", n: 8,  cup: 3, name: "Cannon Gallery",    biome: "fortress", diff: 8 },
-  { id: "f3", n: 9,  cup: 3, name: "Warden's Keep",     biome: "fortress", diff: 9 },
-  { id: "t1", n: 10, cup: 4, name: "Brood Chambers",    biome: "throne",   diff: 10 },
-  { id: "t2", n: 11, cup: 4, name: "Royal Gauntlet",    biome: "throne",   diff: 11 },
-  { id: "t3", n: 12, cup: 4, name: "Corrupted Throne",  biome: "throne",   diff: 12 },
-  { id: "g1", n: 13, cup: 5, name: "Picnic Table",      biome: "garden",   diff: 13 },
-  { id: "g2", n: 14, cup: 5, name: "Lawnmower Alley",   biome: "garden",   diff: 14 },
-  { id: "g3", n: 15, cup: 5, name: "Rebel Grand Prix",  biome: "garden",   diff: 15 },
+  ...T(1, "jungle", "j", ["Canopy Loop", "River Bend", "Grub Hollow GP"]), ...T(2, "sewers", "s", ["Drain Circuit", "Acid Run", "The Sump 500"]),
+  ...T(3, "fortress", "f", ["Outer Wall Sprint", "Cannon Gallery", "Warden's Keep"]), ...T(4, "throne", "t", ["Brood Chambers", "Royal Gauntlet", "Corrupted Throne"]),
+  ...T(5, "garden", "g", ["Picnic Table", "Lawnmower Alley", "Rebel Grand Prix"]), ...T(6, "harbor", "h", ["Smuggler's Pier", "Tidebreaker", "Ghost Ship Leap"]),
+  ...T(7, "snow", "w", ["Frozen Pass", "Avalanche Run", "White Dragon"]), ...T(8, "sky", "k", ["Cloud Gate", "Thousand Steps", "Heaven's Drop"]),
+  ...T(9, "volcano", "v", ["Ash Road", "Magma Leap", "Mouth of Fire"]), ...T(10, "city", "c", ["Lantern Street", "Rooftop Run", "Midnight Rebellion"]),
 ];
+
+/** the power each faction races with: which of its four mythic powers (SiegeWar/mythic.ts), and its name */
+export const GP_POWER: Record<string, { n: number; name: string }> = {
+  ronin: { n: 1, name: "Storm Dragon" }, samurai: { n: 3, name: "Phoenix" }, kenshi: { n: 3, name: "Black Moon" }, shogun: { n: 3, name: "Wrath of the Sun" }, ashigaru: { n: 1, name: "Thorn Wall" },
+  sohei: { n: 3, name: "Palm of Heaven" }, wokou: { n: 2, name: "Kraken" }, buke: { n: 1, name: "Great Wind" }, bushi: { n: 0, name: "Frost Ring" }, warrior: { n: 3, name: "Titan's Fist" }, yamabushi: { n: 1, name: "Falling Mountain" },
+};
+/** Ronin: the fastest on the grid, but shields do nothing for him and a hit costs him longer */
+export const RONIN = { top: 1.06, accel: 1.08, spin: 1.7 };
 
 export type ItemId = "slick" | "shell" | "wasp" | "spore" | "nectar" | "shield" | "wrath";
 export const ITEMS: Record<ItemId, { name: string; blurb: string; icon: number }> = {
@@ -68,7 +74,7 @@ export const ITEM_TABLE: Record<number, Partial<Record<ItemId, number>>> = {
   8: { nectar: 40, wrath: 40, wasp: 20 },
 };
 
-/** kart paint per faction (matches the pre-rendered sheets in public/rgp/karts) */
+/** paint and accent of each faction */
 export const FACTION_PAINT: Record<string, { paint: string; accent: string }> = {
   ashigaru: { paint: "#2e7d32", accent: "#ffd166" }, ronin: { paint: "#37474f", accent: "#ff5252" }, samurai: { paint: "#c0392b", accent: "#ffd166" },
   bushi: { paint: "#1565c0", accent: "#ffffff" }, warrior: { paint: "#6d1b1b", accent: "#ffb300" }, shogun: { paint: "#6a1b9a", accent: "#ffd700" },
