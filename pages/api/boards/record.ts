@@ -97,10 +97,10 @@ async function boardBadges(game: "siege" | "descent" | "bounty" | "gp", userId: 
         await redis.sadd(wonKey, track);
         const won = new Set(((await redis.smembers(wonKey)) as string[]) || []);
         if (TRACKS.filter((t) => t.cup === meta.cup).every((t) => won.has(t.id))) award.push("gp.cup");
-        if (TRACKS.every((t) => won.has(t.id))) award.push("gp.slam");
+        if (TRACKS.filter((t) => t.n <= 15).every((t) => won.has(t.id))) award.push("gp.slam");
       }
     }
-    if (meta && (await isTop("ra:gb:gp:track:" + track, pid))) {
+    if (meta && (await isTop("ra:gb:gp2:track:" + track, pid))) {
       const recKey = "ra:badge:gprecords:" + userId;
       await redis.sadd(recKey, track);
       counters.push({ key: "gp.records", op: "max", by: Number(await redis.scard(recKey)) || 1 });
