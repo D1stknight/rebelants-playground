@@ -2,11 +2,11 @@
 // components/EggShuffle/view.ts — a round in the throne room: the Queen marks an egg, the beetles trade places, your fighter breaks the egg you picked.
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { Captain } from "../Raid3D/captain";
+import { Captain, forgeArm } from "../Raid3D/captain";
 import { CHAMPS } from "../SiegeWar/kits";
 import { makeArm } from "../SiegeWar/arms";
 import { Particles, Rings } from "../SiegeWar/fx";
-import { loader, normSword } from "../SiegeWar/rig";
+import { loader } from "../SiegeWar/rig";
 import { COL } from "../SiegeWar/mythic";
 import { modelOf } from "../RebelGP/driver";
 import { V, cyl } from "../RebelGP/geo";
@@ -32,7 +32,7 @@ export class ShuffleView {
     this.bits = [...Array(164)].map((_, i) => ({ m: i < 34 ? this.shards : this.coins, i: i < 34 ? i : i - 34, on: false, p: V(), v: V(), r: V(), w: V(), s: 1 })); this.halo = this.hall.glow(0, 0.6, 0, "#ffc04a", 4, 0); this.core = this.hall.glow(0, 0.6, 0, "#ffffff", 2, 0); this.flash = new THREE.PointLight("#ffc050", 0, 9, 1.6); s.add(this.flash); this.reset(); await this.fighter(this.f || "samurai", this.own || null); tell(0.9); this.fixed = true; this.halo.material.opacity = 0.01; this.cup.visible = true; this.bolt(V(0, 3, -3), V(0, 1, 0), "#fff", 0.1); for (const b of this.bits) b.on = true; this.spark.emit(0, 1, 0, 0, 0, 0, 1, 1, 1, 1, 0.1, 0.2, {}); this.frame(0.016); this.frame(0.016); this.cup.visible = false; for (const b of this.bits) b.on = false; this.fixed = false; tell(1);
   }
   async fighter(f, own) {
-    this.f = f; this.own = own; const key = f + (own?.token || ""); this.key = key; const [g, a] = await Promise.all([load(modelOf(f, this.low ? 1 : 2, own?.body)), Promise.all([load("/raid3d/army_clips.glb"), load(modelOf("samurai", 2))])]); let arm; try { arm = own?.sword ? normSword(await load(`/siege-war/m/${own.sword}_back.glb`).catch(() => load(`/siege-war/m/${own.sword}_drawn.glb`)), 1.02) : makeArm(CHAMPS[f].s); } catch { arm = makeArm(CHAMPS[f].s); } if (this.key !== key || this.gone) return; const seen = new Set(), all = [...g.animations, ...a.flatMap((x) => x.animations)].filter((c) => !seen.has(c.name) && seen.add(c.name)), c = new Captain(this.scene, g, all, arm, !this.low, false, MORE); this.me?.dispose(); this.me = c; this.col = COL[f]; if (!this.man || this.mode === "lobby") this.man = this.home(); this.show = { t: 0 };
+    this.f = f; this.own = own; const key = f + (own?.token || ""); this.key = key; const [g, a] = await Promise.all([load(modelOf(f, this.low ? 1 : 2, own?.body)), Promise.all([load("/raid3d/army_clips.glb"), load(modelOf("samurai", 2))])]); let arm; try { arm = own?.sword ? await forgeArm(own.sword, load) : makeArm(CHAMPS[f].s); } catch { arm = makeArm(CHAMPS[f].s); } if (this.key !== key || this.gone) return; const seen = new Set(), all = [...g.animations, ...a.flatMap((x) => x.animations)].filter((c) => !seen.has(c.name) && seen.add(c.name)), c = new Captain(this.scene, g, all, arm, !this.low, false, MORE); this.me?.dispose(); this.me = c; this.col = COL[f]; if (!this.man || this.mode === "lobby") this.man = this.home(); this.show = { t: 0 };
   }
   tall() { return this.w / Math.max(1, this.h) < 1; }
   /** where a lane is; on a narrow screen the eggs stand in two staggered rows */
