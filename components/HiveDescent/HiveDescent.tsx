@@ -10,6 +10,8 @@ import { DESCENT_LEVELS, descentLevel, floorPrize, type DescentLevelId } from ".
 import { BIOMES } from "./biomes";
 import { newRun, rarityForRun, totalPossibleRebel, type Run } from "./descentEngine";
 import GameBoards, { recordBoardRun } from "../GameBoards";
+import PlayerBar from "../arena/PlayerBar";
+import { GameLegends } from "../arena/Legends";
 import { TEXT, TITLE } from "./CardFace";
 import { GLORY, SORROW } from "../arena/celebrate";
 import type { DescentOwn } from "./FactionPicker";
@@ -31,7 +33,7 @@ const HiveDescent: React.FC = () => {
     const u = () => { try { setPid(getEffectivePlayerId(loadProfile()) || "guest"); } catch { setPid("guest"); } };
     u(); window.addEventListener("ra:identity-changed", u); return () => window.removeEventListener("ra:identity-changed", u);
   }, []);
-  const { balance, spend, earn, refresh, runOf } = usePoints(pid);
+  const pts = usePoints(pid), { balance, spend, earn, refresh, runOf } = pts;
 
   const [cfg, setCfg] = useState<any>(defaultPointsConfig);
   useEffect(() => { (async () => { try { const r = await fetch("/api/config", { cache: "no-store" }); const j = await r.json().catch(() => null); if (r.ok && j?.pointsConfig) setCfg((p: any) => ({ ...p, ...j.pointsConfig })); } catch {} })(); }, []);
@@ -132,7 +134,7 @@ const HiveDescent: React.FC = () => {
   return (
     <div className="hd"><Style />
       <div className="hd-hero">
-        <div className="hd-top"><a href="/">Playground</a><b>{(balance || 0).toLocaleString()} REBEL</b></div>
+        <div className="hd-top"><a href="/">Playground</a><span style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}><a href="#boards" className="hd-lb">Leaderboards</a><PlayerBar pts={pts} /></span></div>
         <div className="hd-say">
           <h1>The Hive Descent</h1>
           <p>Ten floors, one life. Build your deck on the way down, and get your REBEL out before the hive takes it back.</p>
@@ -148,7 +150,7 @@ const HiveDescent: React.FC = () => {
         <div className="hd-way">{BIOMES.map((b) => { const boss = b.kind !== "combat", exit = [3, 6, 9].includes(b.floor); return (
           <div key={b.floor} style={{ background: `linear-gradient(170deg, ${b.particleColor}33, ${b.skyBottom} 70%)`, borderColor: boss ? b.particleColor : undefined }}><b>{b.floor}</b><span>{b.name === b.name.toUpperCase() ? "The Corrupted Queen" : b.name}</span><i>+{floorPrize(L, b.floor, b.rebelReward)}</i>{(boss || exit) && <em className={boss ? "x" : ""}>{b.kind === "final_boss" ? "Queen" : boss ? "Boss" : "Way out"}</em>}</div>); })}</div>
       </div>
-      <GameBoards game="descent" playerId={pid} accent="#ffd76b" font={TEXT} title="Hall of the Deep" />
+      <div id="boards" style={{ maxWidth: 1240, margin: "0 auto", padding: "0 14px" }}><GameLegends game="descent" title="Hall of the Deep" art="/descent/lobby-hero.jpg" families={["descent"]} /></div>
       <div style={{ textAlign: "center", padding: "36px 16px 30px", fontSize: 13, opacity: 0.5 }}>© 2026 Rebel Ants Playground</div>
     </div>
   );
@@ -157,7 +159,7 @@ const HiveDescent: React.FC = () => {
 const css = `
 .hd{min-height:100vh;background:#07050a;color:#f7f1e8;font:500 17px/1.5 ${TEXT};overflow-x:hidden}.hd h1,.hd h2{font-family:${TITLE};font-weight:800;margin:0;text-wrap:balance}.hd p{margin:0}.hd a{color:inherit;text-decoration:none}
 .hd-hero{position:relative;min-height:min(100vh,820px);display:flex;flex-direction:column;background:linear-gradient(90deg,rgba(7,5,10,0) 38%,rgba(7,5,10,.86) 64%),linear-gradient(transparent 70%,#07050a),url(/descent/lobby-hero.jpg) 30% 40%/cover}
-.hd-top{display:flex;justify-content:space-between;padding:18px 24px;font-weight:700}.hd-top b{font:800 20px/1 ${TITLE};color:#ffd76b}
+.hd-lb{padding:11px 17px;border-radius:11px;border:1px solid rgba(255,255,255,.28);background:rgba(10,8,13,.7)}.hd-top{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:18px 24px;font-weight:700}.hd-top b{font:800 20px/1 ${TITLE};color:#ffd76b}
 .hd-say{margin:auto 5vw auto auto;width:min(520px,46vw);display:grid;gap:18px;justify-items:start}.hd-say h1{font-size:clamp(46px,6.6vw,92px);line-height:.98}.hd-say p{font-size:20px}.hd-say .sm{font-size:16px;opacity:.75}.hd-say .bad{color:#ff9d8f;font-size:17px}
 .hd-lv{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%}.hd-lv button{font:inherit;color:inherit;cursor:pointer;text-align:left;padding:10px 11px;border-radius:12px;border:2px solid rgba(255,255,255,.2);background:rgba(12,8,14,.75);display:grid;gap:1px}.hd-lv b{font:800 19px/1.15 ${TITLE};color:var(--c)}.hd-lv span{font-size:14px;opacity:.85}.hd-lv i{font-style:normal;font-size:14px;font-weight:700;color:#ffd76b}.hd-lv button[aria-checked=true]{border-color:var(--c);box-shadow:0 0 20px color-mix(in srgb,var(--c) 50%,transparent);background:color-mix(in srgb,var(--c) 16%,#0c080e)}.hd-say .lt{font-size:17px;margin-top:-8px}
 .hd-go{border:0;border-radius:14px;min-height:70px;padding:0 34px;background:linear-gradient(#ffd77a,#e09a1c);color:#1b1204;font:800 26px/1.1 ${TITLE};cursor:pointer;box-shadow:0 10px 34px rgba(0,0,0,.6)}.hd-go:disabled{filter:grayscale(.8) brightness(.6);cursor:default}.hd-go:not(:disabled):hover{filter:brightness(1.08)}
