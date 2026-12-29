@@ -8,12 +8,14 @@ import { AdditiveBlending, BackSide, HalfFloatType, Color, CylinderGeometry, Dou
 import ArenaCharacter, { type ArenaAnim } from "../arena/ArenaCharacter";
 import QueenBoss from "./QueenBoss";
 import UniverseCharacter, { hasChampion, StandIn } from "../arena/UniverseCharacter";
+import BlockAura, { auraOf } from "../arena/BlockAura";
+import { ELEMENTS } from "../fight/elements";
 import { makeSafe } from "../fight/safePass";
 import { Bloom, EffectComposer, ToneMapping, Vignette } from "@react-three/postprocessing";
 import { ShaderPass, ToneMappingMode } from "postprocessing";
 import type { Biome } from "./biomes";
 
-export type StageActor = { id: number; factionId: string; anim: ArenaAnim; animKey: number; dead: boolean; scale: number; flashKey: number; pos: [number, number, number]; dissolveAt?: number | null; boss?: boolean; queen?: boolean; stage?: number; look?: number };
+export type StageActor = { id: number; factionId: string; anim: ArenaAnim; animKey: number; dead: boolean; scale: number; flashKey: number; pos: [number, number, number]; dissolveAt?: number | null; boss?: boolean; queen?: boolean; stage?: number; look?: number; /** Block now, and how often it was charged */ block?: number; burst?: number };
 export type StageFx = { id: number; kind: "sparks" | "slash" | "glyph" | "dome" | "poison" | "dust" | "dissolve" | "aura" | "clash"; x: number; z: number; color: string; t0: number; life: number };
 
 type Props = {
@@ -56,7 +58,7 @@ export function enemySlots(n: number): [number, number, number][] {
   return [[-1.6, 0, -1.2], [-0.25, 0, -2.3], [0.85, 0, -1.9]];
 }
 /** the older bodies (and the Queen) know one guard only */
-const plain = (a: ArenaAnim): ArenaAnim => (a === "guard" || a === "guardHit" ? "defend" : a);
+const plain = (a: ArenaAnim): ArenaAnim => (a === "combo" ? "attack" : a === "guard" || a === "guardHit" || a === "charge" ? "defend" : a);
 export const FX_LIFE: Record<StageFx["kind"], number> = { sparks: 450, slash: 280, glyph: 900, dome: 700, poison: 800, dust: 900, dissolve: 1400, aura: 1200, clash: 420 };
 
 export function Atmosphere({ biome }: { biome: Biome }) {
@@ -199,7 +201,7 @@ function FxNode({ fx }: { fx: StageFx }) {
       case "sparks": G.children.forEach((m, i) => { const s = seeds[i]; m.position.set(x + Math.cos(s.a) * e * s.r * 1.2, 1.05 + Math.sin(s.a) * e * s.r - e * e * 0.4, z + 0.3 + Math.sin(i) * 0.1); m.scale.setScalar(0.035 * (1 - k) * s.v); }); break;
       // steel on steel: a white star where the blades meet, sparks thrown out of it
       case "clash": { const side = z > -0.6 ? -0.62 : 0.62; G.children.forEach((m, i) => { if (i > 1) { const s = seeds[i - 2], u = Math.min(1, k * 1.25); m.position.set(x + Math.cos(s.a) * u * s.r * 1.5, 1.32 + Math.sin(s.a) * u * s.r * 1.2 - u * u * 0.75, z + side + Math.sin(i * 5) * u * 0.5); m.rotation.z = s.a - u * 0.6; m.scale.set(0.13 * (1 - u) * s.v, 0.017 * (1 - u * 0.5), 0.017); } else { m.position.set(x, 1.32, z + side); m.rotation.z = 0.5 + i * 1.2; const q = Math.max(0, 1 - k * 3.2); m.scale.set(1.5 * q + 0.001, 0.075 * q + 0.001, 0.075 * q + 0.001); } }); break; }
-      case "slash": { const m = G.children[0] as Mesh; m.position.set(x, 1.0, z + 0.35); m.rotation.z = 0.6 + e * 1.4; m.scale.setScalar(0.55 + e * 0.5); (m.material as any).opacity = 0.85 * (1 - k); break; }
+      case "slash": { const tilt = fx.id % 2 ? 0.75 : 2.35, u = Math.min(1, k * 2.6), q = Math.max(0, 1 - k * 1.15); G.children.forEach((m, i) => { m.position.set(x + Math.cos(tilt) * (u - 0.5) * 0.5, 1.12 + Math.sin(tilt) * (u - 0.5) * 0.5, z + 0.42); m.rotation.z = tilt; m.scale.set((i ? 0.8 : 0.95) * (0.35 + u * 0.65), (i ? 0.014 : 0.05) * q, 0.02); }); break; }
       case "glyph": { const m = G.children[0] as Mesh; m.position.set(x, 0.035, z); m.rotation.z = e * 2.5; m.scale.setScalar(0.6 + e * 0.5); (m.material as any).opacity = 0.9 * (1 - k * k); break; }
       case "dome": { const m = G.children[0] as Mesh; m.position.set(x, 0.85, z); m.scale.setScalar(0.9 + Math.sin(k * Math.PI) * 0.12); (m.material as any).opacity = 0.2 * Math.sin(k * Math.PI); break; }
       case "poison": G.children.forEach((m, i) => { const s = seeds[i]; m.position.set(x + Math.cos(s.a) * s.r * 0.6, 0.2 + e * (1.2 + s.v * 0.6), z + Math.sin(s.a) * s.r * 0.4); m.scale.setScalar(0.03 * (1 - k)); }); break;
@@ -212,7 +214,7 @@ function FxNode({ fx }: { fx: StageFx }) {
     <group ref={g}>
       {fx.kind === "sparks" && seeds.map((_, i) => (<mesh key={i}><sphereGeometry args={[1, 5, 5]} /><meshBasicMaterial color={i % 3 ? fx.color : "#ffffff"} transparent blending={AdditiveBlending} depthWrite={false} /></mesh>))}
       {fx.kind === "clash" && [0, 1, ...seeds].map((_, i) => (<mesh key={i}><sphereGeometry args={[1, 8, 6]} /><meshBasicMaterial color={i < 2 ? "#ffffff" : i % 3 ? "#ffd77a" : fx.color} transparent blending={AdditiveBlending} depthWrite={false} depthTest={i > 1} /></mesh>))}
-      {fx.kind === "slash" && (<mesh><ringGeometry args={[0.62, 0.8, 32, 1, 0, 1.9]} /><meshBasicMaterial color="#ffffff" transparent opacity={0.85} side={DoubleSide} blending={AdditiveBlending} depthWrite={false} /></mesh>)}
+      {fx.kind === "slash" && [0, 1].map((i) => (<mesh key={i}><sphereGeometry args={[1, 14, 8]} /><meshBasicMaterial color={i ? "#ffffff" : fx.color} transparent opacity={i ? 1 : 0.55} blending={AdditiveBlending} depthWrite={false} depthTest={false} /></mesh>))}
       {fx.kind === "glyph" && (<mesh rotation={[-Math.PI / 2, 0, 0]}><ringGeometry args={[0.45, 0.62, 6, 1]} /><meshBasicMaterial color={fx.color} transparent opacity={0.9} side={DoubleSide} blending={AdditiveBlending} depthWrite={false} /></mesh>)}
       {fx.kind === "dome" && (<mesh><sphereGeometry args={[0.75, 24, 16]} /><meshBasicMaterial color={fx.color} transparent opacity={0.2} side={DoubleSide} blending={AdditiveBlending} depthWrite={false} /></mesh>)}
       {fx.kind === "poison" && seeds.map((_, i) => (<mesh key={i}><sphereGeometry args={[1, 5, 5]} /><meshBasicMaterial color={fx.color} transparent blending={AdditiveBlending} depthWrite={false} /></mesh>))}
@@ -236,7 +238,7 @@ function TargetRing({ pos, color }: { pos: [number, number, number]; color: stri
 
 export default function DescentStage({ biome, own = null, player, enemies, targetId, paused = false, cheer = false, impact, onPickTarget, shake, speedRef, fx, renderEnemyLabel, renderEnemyFloats }: Props) {
   const pImp = { attack: impact["player:attack"], magic: impact["player:magic"], trick: impact["player:trick"] }, eImp = { attack: impact["enemy:attack"], magic: impact["enemy:magic"], trick: impact["enemy:trick"] };
-  const safe = useMemo(makeSafe, []);
+  const safe = useMemo(makeSafe, []), mine = { level: player.dead || cheer ? 0 : auraOf(player.block || 0), burst: player.burst || 0, color: ELEMENTS[player.factionId]?.c || "#7fd8ff" };
   const shakeRef = useRef(0); useEffect(() => { if (shake > 0) shakeRef.current = Math.max(shakeRef.current, shake); }, [shake]);
   const focus = useRef<[number, number, number] | null>(null);
   const target = enemies.find((e) => e.id === targetId) || null; focus.current = target ? target.pos : null;
@@ -257,13 +259,13 @@ export default function DescentStage({ biome, own = null, player, enemies, targe
         {target && !target.dead && <TargetRing pos={target.pos} color="#ffd166" />}
         <Suspense fallback={<Html center zIndexRange={[5, 0]} style={{ pointerEvents: "none" }}><div style={{ fontFamily: "'Noto Serif JP', serif", letterSpacing: "0.4em", fontSize: 12, color: biome.particleColor, whiteSpace: "nowrap", textShadow: "0 0 20px #000", animation: "hdPulse 1.2s ease-in-out infinite" }}>◆ THE HIVE STIRS ◆</div><style>{`@keyframes hdPulse{0%,100%{opacity:.35}50%{opacity:1}}`}</style></Html>}>
           {hasChampion(player.factionId)
-            ? <StandIn key={own?.body || "champion"} instead={<UniverseCharacter factionId={player.factionId} anim={player.anim} animKey={player.animKey} position={PLAYER_POS} rotationY={cheer ? 2 * Math.PI - 0.22 : Math.PI - 0.15} speedRef={speedRef} flashKey={player.flashKey} impactMs={pImp} lungeTo={player.anim === "attack" && target ? target.pos : null} />}><UniverseCharacter own={own} factionId={player.factionId} anim={player.anim} animKey={player.animKey} position={PLAYER_POS} rotationY={cheer ? 2 * Math.PI - 0.22 : Math.PI - 0.15} speedRef={speedRef} flashKey={player.flashKey} impactMs={pImp} lungeTo={player.anim === "attack" && target ? target.pos : null} /></StandIn>
+            ? <StandIn key={own?.body || "champion"} instead={<UniverseCharacter factionId={player.factionId} anim={player.anim} animKey={player.animKey} aura={mine} position={PLAYER_POS} rotationY={cheer ? 2 * Math.PI - 0.22 : Math.PI - 0.15} speedRef={speedRef} flashKey={player.flashKey} impactMs={pImp} lungeTo={(player.anim === "attack" || player.anim === "combo") && target ? target.pos : null} />}><UniverseCharacter own={own} factionId={player.factionId} anim={player.anim} animKey={player.animKey} aura={mine} position={PLAYER_POS} rotationY={cheer ? 2 * Math.PI - 0.22 : Math.PI - 0.15} speedRef={speedRef} flashKey={player.flashKey} impactMs={pImp} lungeTo={(player.anim === "attack" || player.anim === "combo") && target ? target.pos : null} /></StandIn>
             : <ArenaCharacter scale={0.86} factionId={player.factionId} anim={plain(player.anim)} animKey={player.animKey} position={PLAYER_POS} rotationY={Math.PI - 0.15} dead={player.dead} speedRef={speedRef} flashKey={player.flashKey} holdOn={["lose"]} actionSpeed={1.25} clipOffsets={CLIP_OFFSETS} />}
           {enemies.map((e) => (
             <group key={e.id}>
               {e.queen
-                ? <QueenBoss anim={plain(e.anim)} animKey={e.animKey} position={e.pos} rotationY={-e.pos[0] * 0.25} stage={e.stage} speedRef={speedRef} flashKey={e.flashKey} dissolveAt={e.dissolveAt ?? null} impactMs={eImp} lungeTo={e.anim === "attack" || e.anim === "trick" ? PLAYER_POS : null} />
-                : <UniverseCharacter factionId={e.factionId} anim={e.anim} animKey={e.animKey} position={e.pos} rotationY={-e.pos[0] * 0.25} scale={e.scale} corrupted corruptColor={biome.particleColor} speedRef={speedRef} flashKey={e.flashKey} dissolveAt={e.dissolveAt ?? null} actionSpeed={1.05} impactMs={eImp} boss={e.boss} look={e.look ?? 0} lungeTo={e.anim === "attack" || e.anim === "magic" || e.anim === "trick" ? PLAYER_POS : null} />}
+                ? <><BlockAura level={e.dead ? 0 : auraOf(e.block || 0)} burst={e.burst || 0} color="#ff5fb0" at={e.pos} scale={1.45} /><QueenBoss anim={plain(e.anim)} animKey={e.animKey} position={e.pos} rotationY={-e.pos[0] * 0.25} stage={e.stage} speedRef={speedRef} flashKey={e.flashKey} dissolveAt={e.dissolveAt ?? null} impactMs={eImp} lungeTo={e.anim === "attack" || e.anim === "combo" || e.anim === "trick" ? PLAYER_POS : null} /></>
+                : <UniverseCharacter aura={{ level: e.dead ? 0 : auraOf(e.block || 0), burst: e.burst || 0, color: biome.particleColor }} factionId={e.factionId} anim={e.anim} animKey={e.animKey} position={e.pos} rotationY={-e.pos[0] * 0.25} scale={e.scale} corrupted corruptColor={biome.particleColor} speedRef={speedRef} flashKey={e.flashKey} dissolveAt={e.dissolveAt ?? null} actionSpeed={1.05} impactMs={eImp} boss={e.boss} look={e.look ?? 0} lungeTo={e.anim === "attack" || e.anim === "combo" || e.anim === "magic" || e.anim === "trick" ? PLAYER_POS : null} />}
               {!e.dead && (
                 <mesh position={[e.pos[0], 0.95 * e.scale, e.pos[2]]} onClick={(ev) => { ev.stopPropagation(); onPickTarget(e.id); }}>
                   <boxGeometry args={[0.9, 1.9 * e.scale, 0.6]} />
@@ -279,6 +281,8 @@ export default function DescentStage({ biome, own = null, player, enemies, targe
             </group>
           ))}
         </Suspense>
+        {/* what is left of his Block, on him: it drops with every blow it stops */}
+        {!cheer && !player.dead && (player.block || 0) > 0 && !["attack", "combo", "magic", "trick"].includes(player.anim) && <Html position={[PLAYER_POS[0], 1.13, PLAYER_POS[2] + 0.2]} center zIndexRange={[19, 10]} style={{ pointerEvents: "none" }}><div className="hb-shield" key={player.block} style={{ ["--a" as any]: mine.color }}><svg viewBox="0 0 24 28" aria-hidden="true"><path d="M12 1.5 22 5v8.5c0 6-4.2 10.4-10 13-5.8-2.6-10-7-10-13V5Z" /></svg><b>{player.block}</b></div></Html>}
         {fx.map((f) => <FxNode key={f.id} fx={f} />)}
         <EffectComposer multisampling={4} frameBufferType={HalfFloatType}>
           <primitive object={safe} />
