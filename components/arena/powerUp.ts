@@ -16,8 +16,6 @@ const ROAR = { ...OPEN, chest: -0.42, head: -0.5, arm: [0.78, -0.6, -0.2], fore:
 const PLAN = [[0, READY, 0], [0.24, GATHER, 0], [0.36, GATHER, 0.7], [0.46, OPEN, 0.4], [0.85, STRAIN, 1], [1.15, ROAR, 1], [1.55, STRAIN, 1], [1.75, READY, 0]];
 export const POWER_UP = "power_up", POWER_UP_END = 1.62;
 
-/** the forearms are turned until the closed fingers look at him */
-const TWIST = 1.1;
 const clips = new WeakMap();
 /** scene: a body that is not animated (its rest pose is measured); fists: a clip in which both hands are closed */
 export function powerUp(scene, fists) {
@@ -25,13 +23,21 @@ export function powerUp(scene, fists) {
   const B = {}, rest = {}; scene.traverse((o) => { if (o.isBone && o.name.startsWith("mixamorig_")) { B[o.name.slice(10)] = o; rest[o.name.slice(10)] = [o.position.clone(), o.quaternion.clone()]; } });
   scene.updateMatrixWorld(true);
   const at = (n) => B[n].getWorldPosition(V()), wq = (o) => o.getWorldQuaternion(new THREE.Quaternion());
-  const names = Object.keys(B), hip0 = at("Hips"), leg = at("LeftUpLeg").y - at("LeftFoot").y, foot0 = { Left: wq(B.LeftFoot), Right: wq(B.RightFoot) }, floor = at("LeftFoot").y;
+  const names = Object.keys(B), hip0 = at("Hips"), leg = at("LeftUpLeg").y - at("LeftFoot").y, foot0 = { Left: wq(B.LeftFoot), Right: wq(B.RightFoot) }, floor = at("LeftFoot").y, armQ = { Left: wq(B.LeftArm), Right: wq(B.RightArm) };
   // the closed hands, from a recorded frame
   const shut = {}; if (fists) for (const t of fists.tracks) { const m = /mixamorig_((?:Left|Right)Hand(?:Index|Middle|Ring|Pinky|Thumb)\d)\.quaternion$/.exec(t.name); if (m) shut[m[1]] = new THREE.Quaternion().fromArray(t.values, 0); }
   // clenched: further than a hand closes round a hilt
   for (const n in shut) if (!/Thumb/.test(n) && rest[n]) { const r = rest[n][1], d = r.clone().invert().multiply(shut[n]), a = 2 * Math.acos(Math.min(1, Math.abs(d.w))); if (a > 0.2) { const ax = V(d.x, d.y, d.z).multiplyScalar(d.w < 0 ? -1 : 1).normalize(); shut[n].multiply(new THREE.Quaternion().setFromAxisAngle(ax, 0.38)); } }
   const turn = (n, q) => { const o = B[n]; if (!o) return; o.parent.updateWorldMatrix(true, false); const pw = wq(o.parent), w = q.clone().multiply(pw.clone().multiply(o.quaternion)); o.quaternion.copy(pw.invert().multiply(w)); o.updateMatrixWorld(true); };
   const aim = (n, child, d) => turn(n, new THREE.Quaternion().setFromUnitVectors(at(child).sub(at(n)).normalize(), D(d)));
+  // fists like in a biceps curl: the closed fingers look at his own face, the thumbs outwards. Measured on the hand itself; the
+  // forearm takes most of the turn, the wrist the rest
+  const curl = (s, x) => { const h = at(s + "Hand"), d = h.clone().sub(at(s + "ForeArm")).normalize(), flat = (v) => v.addScaledVector(d, -v.dot(d)).normalize();
+    const palm = flat(at(s + "HandMiddle3").sub(at(s + "HandMiddle1"))), want = flat(at("Head").sub(h));
+    const a = Math.atan2(V().crossVectors(palm, want).dot(d), palm.dot(want));
+    turn(s + "ForeArm", new THREE.Quaternion().setFromAxisAngle(d, a * 0.6)); turn(s + "Hand", new THREE.Quaternion().setFromAxisAngle(d, a * 0.4)); };
+  // an elbow only bends one way (ahead, when the arms are stretched out): the upper arm rolls until that way is where the forearm goes
+  const roll = (s, d, f) => { const was = armQ[s].clone().invert(), n = V(0, 0, 1).applyQuaternion(wq(B[s + "Arm"]).multiply(was)), flat = (v) => v.addScaledVector(d, -v.dot(d)).normalize(), u = flat(n), w = flat(f.clone()); turn(s + "Arm", new THREE.Quaternion().setFromAxisAngle(d, Math.atan2(V().crossVectors(u, w).dot(d), u.dot(w)) * 0.75)); };
   const X = V(1, 0, 0), Y = V(0, 1, 0), pitch = (n, a) => turn(n, new THREE.Quaternion().setFromAxisAngle(X, a));
   const pose = (p, j) => {
     for (const n of names) { B[n].position.copy(rest[n][0]); B[n].quaternion.copy(rest[n][1]); } for (const n in shut) B[n]?.quaternion.copy(shut[n]); scene.updateMatrixWorld(true);
@@ -39,7 +45,7 @@ export function powerUp(scene, fists) {
     for (const [s, x] of [["Left", 1], ["Right", -1]]) { const m = (d, a = 0) => [d[0] * x + j(3 + x) * a, d[1] + j(5 + x) * a, d[2]];
       aim(s + "UpLeg", s + "Leg", m(p.thigh)); aim(s + "Leg", s + "Foot", m(p.shin));
       const f = B[s + "Foot"]; f.quaternion.copy(wq(f.parent).invert().multiply(new THREE.Quaternion().setFromAxisAngle(Y, p.toe * x).multiply(foot0[s]))); f.updateMatrixWorld(true);
-      aim(s + "Arm", s + "ForeArm", m(p.arm, 0.025)); aim(s + "ForeArm", s + "Hand", m(p.fore, 0.04)); const d = at(s + "Hand").sub(at(s + "ForeArm")).normalize(); if (p !== READY) turn(s + "ForeArm", new THREE.Quaternion().setFromAxisAngle(d, x * TWIST)); }
+      aim(s + "Arm", s + "ForeArm", m(p.arm, 0.025)); if (p !== READY) roll(s, D(p.arm.map((q, i) => (i ? q : q * x))), D(p.fore.map((q, i) => (i ? q : q * x)))); aim(s + "ForeArm", s + "Hand", m(p.fore, 0.04)); if (p !== READY) curl(s, x); }
     // both feet stand on the floor: the hips come down as far as the legs are bent
     const low = Math.min(at("LeftFoot").y, at("RightFoot").y), h = V(hip0.x, hip0.y - (low - floor), hip0.z - p.lean * leg * 0.12); B.Hips.parent.worldToLocal(h); B.Hips.position.copy(h);
   };
