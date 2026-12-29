@@ -6,6 +6,7 @@
 //    were already paid within the run (points/earn), and a battle the server did not see wins no NFT or merch.
 //  - only the admin page and the server's own code (RAAP's solo campaign) may name the rarity (?force=).
 // An NFT or merch prize is saved as won (lib/server/prizesWon.ts); a claim takes the prize from there.
+import { recordBoards } from "../../../lib/server/gameBoards";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { redis } from "../../../lib/server/redis";
 import { pointsConfig as defaultConfig } from "../../../lib/pointsConfig";
@@ -191,6 +192,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     rolling = null; // rolled: a repeat answers this result
     if (run.game !== "shuffle") return res.status(200).json({ ...result, credited: 0 });
     await shuffleBadges(run.userId, result).catch(() => undefined);
+    await shuffleBoards(run, result, String(body.playerName || "")).catch(() => undefined);
     const pay = await payRoll(run, result);
     if (!pay.ok) return res.status(502).json({ ok: false, error: "Economy credit failed: pick again in a moment." });
     if (pay.credited > 0) {
@@ -204,6 +206,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     console.error("prizes/roll error:", err);
     return res.status(500).json({ ok: false, error: "Server error" });
   }
+}
+
+/** The Egg Shuffle's own boards, from what was decided above. */
+async function shuffleBoards(run: Run, r: any, name: string) {
+  const pid = run.playerId, k = `ra:shuffle:streak:${pid}`, streak = r.tracked ? await redis.incr(k) : (await redis.del(k), 0);
+  const names = (await redis.hget("ra:player_names_v1", pid).catch(() => null)) as string | null, pts = (r.prize?.type === "points" ? Number(r.prize.points || 0) : 0) + Number(r.follow || 0);
+  await recordBoards({ game: "shuffle", playerId: pid, playerName: name.trim().slice(0, 40) || names || pid.replace(/^(discord|name|wallet):/, "").slice(0, 18), values: { right: r.tracked ? 1 : 0, ultras: r.rarity === "ultra" ? 1 : 0, earned: pts }, best: { streak }, summary: r.rarity === "ultra" ? "opened an ultra egg" : r.rarity === "rare" ? "opened a rare egg" : r.tracked ? "followed the right egg" : r.rarity === "none" ? "got an empty egg" : "got a good egg" });
 }
 
 /** Badges from a Shuffle roll (decided on the server above). */
