@@ -7,6 +7,7 @@ const nextConfig = {
     return [
       { source: "/badges", destination: "/hall?tab=badges", permanent: false },
       { source: "/missions", destination: "/hall?tab=missions", permanent: false },
+      { source: "/siege", destination: "/siege/war", permanent: false },
       { source: "/admin", destination: "https://economy.rebelants.io/admin/playground", permanent: false },
     ];
   },
