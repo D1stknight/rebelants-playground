@@ -1,5 +1,6 @@
 // components/Raid.tsx — THE RAID (Epic Edition v3)
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { GoBack, MainMenu } from "./arena/GameNav";
 // components/Raid.tsx — THE RAID (Epic Edition v2)
 
 import Link from "next/link";
@@ -379,8 +380,9 @@ function RaidResultModal({ slots, rarity, prize, onClose, fort, knew,
               onClose();
             }}
             style={{ width:"100%", padding:13, fontSize:18, fontWeight:900, background:`linear-gradient(135deg, ${titleColor}22, rgba(15,23,42,.8))`, border:`1px solid ${titleColor}55`, color:titleColor, opacity:prizeShipBusy?0.6:1, cursor:prizeShipBusy?"default":"pointer", marginTop:13, fontFamily:"inherit", borderRadius:12 }}>
-            {prizeShipBusy ? "Saving…" : isWin ? "Take the loot" : "Back to camp"}
+            {prizeShipBusy ? "Saving…" : prizeObj?.type === "nft" || prizeNeedShipping ? "Take the loot" : "Raid again"}
           </button>
+          {!(prizeObj?.type === "nft" || prizeNeedShipping) && <div style={{ display: "grid", placeItems: "center", marginTop: 10 }}><GoBack lobby={onClose} /></div>}
       </div>
       <style>{`.rr-line{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px}.rr-p{position:relative;border-radius:9px;padding:5px 2px 4px;display:grid;justify-items:center;gap:2px}.rr-n{position:absolute;top:2px;left:5px;font-size:13px;line-height:1.2}.rr-i{width:30px;height:30px}.rr-l{font-size:13px;line-height:1.2;font-weight:700}.rr-crate{height:104px}.rr-two{display:grid;grid-template-columns:minmax(0,270px) minmax(0,1fr);gap:12px}@media(max-width:700px){.rr-line{gap:3px}.rr-l{display:none}.rr-p{padding:15px 0 4px;border-radius:7px}.rr-n{left:0;right:0;text-align:center;font-size:12.5px;top:1px}.rr-i{width:19px;height:19px}.rr-crate{height:58px}.rr-two{grid-template-columns:1fr}}@keyframes pmSpark{0%{transform:scale(0.3);opacity:0}20%{opacity:1}55%{transform:scale(1.15);opacity:.9}85%{transform:scale(0.6);opacity:.6}100%{transform:scale(0.2);opacity:0}}`}</style>
     </div>
@@ -781,14 +783,11 @@ export default function Raid() {
       <div style={{ position:'fixed', inset:0, zIndex:1, pointerEvents:'none', background:'radial-gradient(ellipse at 50% 20%, rgba(6,182,212,0.08) 0%, transparent 60%)' }} />
 
       {/* ── HEADER ── */}
-      <header style={{ position:'relative', zIndex:20, maxWidth:1120, margin:'0 auto', padding:'10px 16px 0', display:'flex', alignItems:'center', justifyContent:'space-between', fontFamily: "'Noto Serif JP', 'Hiragino Mincho ProN', serif" }}>
-        <Link href="/" style={{ display:'flex', alignItems:'center', gap:10, textDecoration:'none', color:'white' }}>
-          <span style={{ fontSize:20, filter:'drop-shadow(0 0 8px rgba(34,211,238,0.6))' }}>←</span>
-          <span style={{ fontSize:11, fontWeight:900, letterSpacing:'0.2em', textTransform:'uppercase', color:'rgba(255,255,255,0.7)' }} className="rd-home">REBEL ANTS</span>
-        </Link>
-        <h1 style={{ margin:0, whiteSpace:'nowrap', fontSize:'clamp(20px,3.2vw,32px)', fontWeight:900, letterSpacing:'0.08em', color:'#7fe3ff', textShadow:'0 0 22px rgba(34,211,238,.55)' }}>THE RAID</h1>
+      <header style={{ position:'relative', zIndex:20, maxWidth:1120, margin:'0 auto', padding:'10px 14px 0', display:'flex', flexWrap:'wrap', gap:'8px 12px', alignItems:'center', justifyContent:'space-between', fontFamily: "'Noto Serif JP', 'Hiragino Mincho ProN', serif" }}>
+        <MainMenu />
+        <h1 className="rd-h1" style={{ margin:0, whiteSpace:'nowrap', fontSize:'clamp(20px,3.2vw,32px)', fontWeight:900, letterSpacing:'0.08em', color:'#7fe3ff', textShadow:'0 0 22px rgba(34,211,238,.55)' }}>THE RAID</h1>
         <div style={{ display:'flex', alignItems:'center', gap:12 }}>
-          <style>{"@media(max-width:900px){.lb-go{display:none}}"}</style><a href="#boards" className="lb-go" style={{ fontWeight: 700, fontSize: 14, color: "#fff", textDecoration: "none", padding: "11px 15px", borderRadius: 999, border: "1px solid rgba(255,255,255,.28)", background: "rgba(0,0,0,.55)", fontFamily: "'Zen Kaku Gothic New',system-ui,sans-serif" }}>Leaderboards</a>
+          <style>{"@media(max-width:900px){.lb-go{display:none}}@media(max-width:700px){.rd-h1{order:3;flex:1 0 100%;text-align:center}}"}</style><a href="#boards" className="lb-go" style={{ fontWeight: 700, fontSize: 14, color: "#fff", textDecoration: "none", padding: "11px 15px", borderRadius: 999, border: "1px solid rgba(255,255,255,.28)", background: "rgba(0,0,0,.55)", fontFamily: "'Zen Kaku Gothic New',system-ui,sans-serif" }}>Leaderboards</a>
           <PlayerBar pts={pts} link={false} small />
           <button onPointerDown={e=>{e.preventDefault();toggleRaidMute();}}
             style={{ background:'rgba(0,0,0,0.4)', border:'1px solid rgba(255,255,255,0.15)', borderRadius:20, padding:'6px 12px', cursor:'pointer', fontSize:15, color:'rgba(255,255,255,0.8)', minWidth:40, minHeight:40, touchAction:'manipulation' }}>

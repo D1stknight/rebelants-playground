@@ -1,5 +1,6 @@
 // components/FactionWars.tsx — FACTION WARS
 import React, { useState, useEffect, useRef, useCallback } from "react";
+import { GameLobby, GoBack, Leave, LeaveSheet, MainMenu } from "./arena/GameNav";
 import { fightAudio } from "./fight/audio";
 import { playExchange } from "./fight/exchange";
 import { useMovePeek, noTouchSelect } from "./fight/useMovePeek";
@@ -973,6 +974,7 @@ if (over) {
     if (verified && share) void solo.shareCompletion();
   };
 
+ const [leaving, setLeaving] = useState(false);
  const resetGame = async () => {
    if (solo.session) {
      try { await solo.abandon(); } catch (error) { setRunMessage((error as Error).message); return; }
@@ -1162,13 +1164,11 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
       )}
 
       {/* ── HEADER (cleaned up Shuffle-style) ── */}
-      <header style={{ position:'relative', zIndex:20, maxWidth:980, margin:'0 auto', padding:'16px 20px 0', display:'flex', alignItems:'center', justifyContent:'space-between', fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif" }}>
-        <Link href="/" style={{ display:'flex', alignItems:'center', gap:10, textDecoration:'none', color:'white' }}>
-          <span style={{ fontSize:20, filter:'drop-shadow(0 0 8px rgba(251,191,36,0.6))' }}>←</span>
-          <span style={{ fontSize:11, fontWeight:900, letterSpacing:'0.2em', textTransform:'uppercase', color:'rgba(255,255,255,0.5)' }} className="fw-home">REBEL ANTS</span>
-        </Link>
+      <header style={{ position:'relative', zIndex:20, maxWidth:980, margin:'0 auto', padding:'16px 14px 0', flexWrap:'wrap', gap:'10px 12px', display:'flex', alignItems:'center', justifyContent:'space-between', fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif" }}>
+        {phase === "idle" || phase === "final_result" ? <MainMenu /> : <Leave onClick={() => setLeaving(true)} />}
+        {leaving && <LeaveSheet text={solo.session ? "Your campaign is saved. You can go on with it any time." : "This campaign ends here."} onStay={() => setLeaving(false)}><GameLobby to="/faction-wars" /><MainMenu /></LeaveSheet>}
         <div style={{ display:'flex', alignItems:'center', gap:12 }}>
-          <style>{"@media(max-width:700px){.fw-home{display:none}}"}</style><a href="#boards" className="lb-go" style={{ fontWeight: 700, fontSize: 14, color: "#fff", textDecoration: "none", padding: "11px 15px", borderRadius: 999, border: "1px solid rgba(255,255,255,.28)", background: "rgba(0,0,0,.55)", fontFamily: "'Zen Kaku Gothic New',system-ui,sans-serif" }}>Leaderboards</a>
+          {phase === "idle" && <a href="#boards" className="lb-go" style={{ fontWeight: 700, fontSize: 14, color: "#fff", textDecoration: "none", padding: "11px 15px", borderRadius: 999, border: "1px solid rgba(255,255,255,.28)", background: "rgba(0,0,0,.55)", fontFamily: "'Zen Kaku Gothic New',system-ui,sans-serif" }}>Leaderboards</a>}
           <PlayerBar pts={pts} link={false} small />
           <button onPointerDown={e=>{e.preventDefault();toggleMute();}} title={muted?"Unmute":"Mute"}
             style={{ background:'rgba(0,0,0,0.4)', border:'1px solid rgba(255,255,255,0.15)', borderRadius:20, padding:'6px 12px', cursor:'pointer', fontSize:15, color:'rgba(255,255,255,0.8)', minWidth:40 }}>
@@ -1427,6 +1427,7 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
                 ))}
               </div>
               <button onClick={resetGame} style={{ padding:"12px 28px", borderRadius:12, border:"none", cursor:"pointer", background:"linear-gradient(135deg,#fbbf24,#f59e0b)", color:"#000", fontWeight:900, fontSize:15 }}>⚔️ New Campaign</button>
+              <div style={{ display:"grid", placeItems:"center", marginTop:12 }}><GoBack lobby={resetGame} /></div>
             </div>
             <FWLeaderboardPanel lb={lb} />
           </div>

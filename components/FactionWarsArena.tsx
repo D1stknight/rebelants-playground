@@ -13,6 +13,7 @@ import { createPortal } from "react-dom";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { uniKit, hasChampion, championUrl, forgeSword } from "./fight/mocap";
 import { useGLTF, PerformanceMonitor } from "@react-three/drei";
+import { makeSafe } from "./fight/safePass";
 import { EffectComposer, Bloom, ChromaticAberration, SMAA, ToneMapping, Vignette } from "@react-three/postprocessing";
 import { BlendFunction, ToneMappingMode, type ChromaticAberrationEffect } from "postprocessing";
 import { Color, Fog, HalfFloatType, Object3D as Object3DCtor, Vector2, type PerspectiveCamera, type PointLight, type SpotLight } from "three";
@@ -239,13 +240,14 @@ function RimLights({ playerColor, enemyColor, dir }: { playerColor: string; enem
 /** glow, film tone, soft vignette, and a colour-split kick on big hits; switches itself off on devices that can't keep up */
 function ArenaPost({ dir, stage, on }: { dir: React.MutableRefObject<Director>; stage: FightStage; on: boolean }) {
   const ca = useRef<ChromaticAberrationEffect | null>(null);
-  const off = useMemo(() => new Vector2(0, 0), []);
+  const off = useMemo(() => new Vector2(0, 0), []), safe = useMemo(makeSafe, [on]);
   useEffect(() => { stage.fx.hdr = on ? 2.4 : 1; return () => { stage.fx.hdr = 1; }; }, [on, stage]);
   useFrame(() => { const s = Math.min(1, dir.current.shake * 0.5); off.set(0.0022 * s, 0.0012 * s); if (ca.current) (ca.current as any).offset = off; });
   // too slow for the glow: only the film tone stays. (Leaving the composer altogether would rebuild every surface, a freeze at the worst moment)
-  if (!on) return <EffectComposer key="plain" multisampling={0} frameBufferType={HalfFloatType} enableNormalPass={false}><ToneMapping mode={ToneMappingMode.ACES_FILMIC} /></EffectComposer>;
+  if (!on) return <EffectComposer key="plain" multisampling={0} frameBufferType={HalfFloatType} enableNormalPass={false}><primitive object={safe} /><ToneMapping mode={ToneMappingMode.ACES_FILMIC} /></EffectComposer>;
   return (
     <EffectComposer key="full" multisampling={0} frameBufferType={HalfFloatType} enableNormalPass={false}>
+      <primitive object={safe} />
       <Bloom mipmapBlur intensity={0.8} luminanceThreshold={1.35} luminanceSmoothing={0.25} radius={0.72} />
       <ChromaticAberration ref={ca as any} offset={off} radialModulation={false} modulationOffset={0} blendFunction={BlendFunction.NORMAL} />
       <Vignette offset={0.32} darkness={0.55} />
@@ -328,6 +330,8 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
   const box = useRef<HTMLDivElement>(null), [area, setArea] = useState(500000), [step, setStep] = useState(0);
   useEffect(() => { const el = box.current; if (!el || typeof ResizeObserver === "undefined") return; const o = new ResizeObserver(() => setArea(Math.max(1, el.clientWidth * el.clientHeight))); o.observe(el); return () => o.disconnect(); }, []);
   const dpr = Math.max(0.8, Math.min(typeof window === "undefined" ? 1 : window.devicePixelRatio || 1, [1.5, 1.2, 1, 1][step], Math.sqrt(2.1e6 / area)));
+  // (a finishing move is one film: changing the picture under it would show black for a moment, so that waits until it is over)
+  const slowed = useRef(false), decline = useCallback(() => setStep((n) => { if (n >= 2) setFxOn(false); return Math.min(3, n + 1); }), []);
   const [floats, setFloats] = useState<Float[]>([]);
   const [banner, setBanner] = useState<string | null>(null);
   const [whiteFlash, setWhiteFlash] = useState<{ n: number; color: string; a: number }>({ n: 0, color: "#fff", a: 0.75 });
@@ -511,7 +515,7 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
   const pal = useMemo(() => { const p0 = palette(enemy.color, player.color); if (own) return { ...p0, skyTop: own.fog, skyBottom: "#000", fog: own.fog, ambient: own.ambient, key: own.key, motes: own.motes }; const th = THEMES[place]; return { ...p0, skyTop: th.fog, skyBottom: "#05070c", fog: th.fog, ambient: th.ambient, key: th.key, motes: th.wc }; }, [enemy.color, player.color, place, own?.fog, own?.key]);
   const low = useMemo(() => typeof window !== "undefined" && (window.matchMedia?.("(pointer: coarse)").matches || (navigator.hardwareConcurrency || 8) <= 4), []);
   const [bars, setBars] = useState(false);
-  useEffect(() => stage.on((ev) => { if (ev.type === "finisherStart") setBars(true); if (ev.type === "finisherEnd") setBars(false); }), [stage]);
+  useEffect(() => stage.on((ev) => { if (ev.type === "finisherStart") setBars(true); if (ev.type === "finisherEnd") { setBars(false); if (slowed.current) { slowed.current = false; decline(); } } }), [stage, decline]);
   const clash = battleAnim === "clash";
   const playerLost = battleAnim === "lose", enemyLost = battleAnim === "win";
 
@@ -543,7 +547,7 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
       background: `radial-gradient(ellipse at 50% 15%, ${pal.skyTop} 0%, ${pal.skyBottom} 60%, #000 100%)` }}>
       <div style={{ position: "absolute", inset: 0, background: `radial-gradient(ellipse at 22% 55%, ${player.color}33 0%, transparent 55%), radial-gradient(ellipse at 78% 55%, ${enemy.color}33 0%, transparent 55%)`, transition: "background .5s" }} />
       <Canvas dpr={dpr} shadows gl={{ alpha: false, antialias: true, powerPreference: "high-performance" }} camera={{ position: [0, CAM_BASE.y, CAM_BASE.z], fov: CAM_BASE.fov, near: 0.1, far: 60 }} style={{ position: "absolute", inset: 0 }}>
-        <PerformanceMonitor onDecline={() => setStep((n) => { if (n >= 2) setFxOn(false); return Math.min(3, n + 1); })} />
+        <PerformanceMonitor onDecline={() => { if (stage.fin || stage.koSide) { slowed.current = true; return; } decline(); }} />
         <Borrowed />
         {own ? own.node(stage) : <><ArenaPlace stage={stage} low={low} home={place} /><Suspense fallback={null}><Guardians home={place} low={low} /></Suspense></>}
         <Atmosphere fog={pal.fog} dir={dir} deep />
