@@ -21,7 +21,7 @@ export type Spider = Mover & { id: number; kind: SpiderKind; camp: [number, numb
 /** 0 crumb, 1 sugar, 2 crystal, 3 claw, 4 decoy, 5 freeze, 6 rush, 7 heart (it may sit inside a wall) */
 export type Pick = { r: number; c: number; kind: number; taken: boolean };
 export type Ev = { k: "pick" | "swing" | "hit" | "kill" | "crack" | "wall" | "nowall" | "hurt" | "dead" | "cast" | "strike" | "floor" | "go" | "over" | "spawn" | "low" | "ready"; x: number; y: number; n?: number; d?: Dir; id?: number };
-export type End = { points: number; floors: number; crystals: number; clearMs: number | null; kills: number; caught: boolean };
+export type End = { points: number; floors: number; crystals: number; clearMs: number | null; kills: number; caught: boolean; left?: boolean };
 
 const START: [number, number] = [2, 2], NEST: [number, number] = [1, 10], RUN = 4.6, HUNT = 3.1;
 export const SWING = 0.4, REACH = 1.35, POINTS = [1, 5, 20], KILL = 15;
@@ -57,7 +57,7 @@ export class Run {
   start() { this.state = "play"; this.wait = 3.2; }
   step(dt: number) {
     this.t += dt; if (this.hurt > 0) this.hurt -= dt; if (this.safe > 0) this.safe -= dt; if (this.swing > 0) this.swing -= dt; this.swingT += dt;
-    if (this.state === "over") { this.endT += dt; if (this.endT > 2.6 && !this.done) { this.done = true; this.onEnd({ points: this.points, floors: this.floor - 1, crystals: this.crystals, clearMs: this.firstClear, kills: this.kills, caught: this.caught }); } return; }
+    if (this.state === "over") { this.endT += dt; if (this.endT > 2.6 && !this.done) { this.done = true; this.onEnd({ points: this.points, floors: this.floor - 1, crystals: this.crystals, clearMs: this.firstClear, kills: this.kills, caught: this.caught, left: this.left }); } return; }
     if (this.state !== "play") return; if (this.wait > 0) { this.wait -= dt; if (this.wait <= 0) this.say("go", this.me.x, this.me.y); return; }
     const c0 = this.clock; this.clock -= dt * (this.mods.clock || 1); if (c0 > 10 && this.clock <= 10) this.say("low", 0, 0); if (this.clock <= 0) { this.clock = 0; this.finish(false); return; } if (this.cool > 0) this.cool -= dt;
     const i = this.input, m = this.me; for (const d of DIRS) { if (i[d] && !this.hold[d]) this.order = [d, ...this.order.filter((q) => q !== d)]; this.hold[d] = i[d]; }
@@ -108,5 +108,6 @@ export class Run {
   }
   finish(caught: boolean) { this.state = "over"; this.caught = caught; this.me.dir = null; this.say("over", this.me.x, this.me.y, { n: this.floor - 1 }); }
   /** leaving early keeps what was collected, as before */
-  leave() { if (this.state === "play") this.finish(false); }
+  left = false;
+  leave() { if (this.state === "play") { this.left = true; this.finish(false); } }
 }

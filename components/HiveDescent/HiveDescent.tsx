@@ -1,6 +1,7 @@
 // components/HiveDescent/HiveDescent.tsx
 // Hive Descent v2 — lobby → faction pick → turn-based 3D descent → result. Daily seed: everyone fights the same hive today.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { GoBack, MainMenu } from "../arena/GameNav";
 import dynamic from "next/dynamic";
 import { usePoints } from "../../lib/usePoints";
 import { loadProfile, getEffectivePlayerId } from "../../lib/profile";
@@ -117,7 +118,7 @@ const HiveDescent: React.FC = () => {
           <div className="hd-won">+{run.banked} REBEL</div>
           <dl>{stats.map(([l, v]) => <div key={l}><dt>{l}</dt><dd>{v}</dd></div>)}</dl>
           {run.relics.length > 0 && <p style={{ fontSize: 16 }}>Relics: {run.relics.map((x) => x.name).join(", ")}</p>}
-          <div className="hd-two"><button type="button" className="hd-go" disabled={!canStart} onClick={() => { setRun(null); setRunState("picking"); }}>Descend again, {cost} REBEL</button><button type="button" className="hd-b" onClick={() => { setRunState("lobby"); setRun(null); }}>Back to the start</button></div>
+          <div className="hd-two"><button type="button" className="hd-go" disabled={!canStart} onClick={() => { setRun(null); setRunState("picking"); }}>Descend again, {cost} REBEL</button></div><div style={{ display: "grid", placeItems: "center", marginTop: 12 }}><GoBack lobby={() => { setRunState("lobby"); setRun(null); }} /></div>
           <div style={{ width: "100%", maxWidth: 560, margin: "34px auto 0", textAlign: "left" }}><GameBoards game="descent" playerId={pid} accent="#ffd76b" font={TEXT} compact /></div>
         </div></div>
       </div>
@@ -134,7 +135,7 @@ const HiveDescent: React.FC = () => {
   return (
     <div className="hd"><Style />
       <div className="hd-hero">
-        <div className="hd-top"><a href="/">Playground</a><span style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}><a href="#boards" className="hd-lb">Leaderboards</a><PlayerBar pts={pts} /></span></div>
+        <div className="hd-top"><MainMenu /><span style={{ display: "flex", gap: 12, alignItems: "center", flexWrap: "wrap", justifyContent: "flex-end" }}><a href="#boards" className="hd-lb">Leaderboards</a><PlayerBar pts={pts} /></span></div>
         <div className="hd-say">
           <h1>The Hive Descent</h1>
           <p>Ten floors, one life. Build your deck on the way down, and get your REBEL out before the hive takes it back.</p>
@@ -159,7 +160,7 @@ const HiveDescent: React.FC = () => {
 const css = `
 .hd{min-height:100vh;background:#07050a;color:#f7f1e8;font:500 17px/1.5 ${TEXT};overflow-x:hidden}.hd h1,.hd h2{font-family:${TITLE};font-weight:800;margin:0;text-wrap:balance}.hd p{margin:0}.hd a{color:inherit;text-decoration:none}
 .hd-hero{position:relative;min-height:min(100vh,820px);display:flex;flex-direction:column;background:linear-gradient(90deg,rgba(7,5,10,0) 38%,rgba(7,5,10,.86) 64%),linear-gradient(transparent 70%,#07050a),url(/descent/lobby-hero.jpg) 30% 40%/cover}
-.hd-lb{padding:11px 17px;border-radius:11px;border:1px solid rgba(255,255,255,.28);background:rgba(10,8,13,.7)}.hd-top{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:18px 24px;font-weight:700}.hd-top b{font:800 20px/1 ${TITLE};color:#ffd76b}
+.hd-lb{padding:11px 17px;border-radius:11px;border:1px solid rgba(255,255,255,.28);background:rgba(10,8,13,.7)}.hd-top{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:18px 24px;font-weight:700}@media(max-width:820px){.hd-top{flex-wrap:wrap;padding:14px 14px 6px!important;gap:10px}.hd-top>span{display:contents!important}.hd-top .hd-lb{order:3;margin-left:auto}}.hd-top b{font:800 20px/1 ${TITLE};color:#ffd76b}
 .hd-say{margin:auto 5vw auto auto;width:min(520px,46vw);display:grid;gap:18px;justify-items:start}.hd-say h1{font-size:clamp(46px,6.6vw,92px);line-height:.98}.hd-say p{font-size:20px}.hd-say .sm{font-size:16px;opacity:.75}.hd-say .bad{color:#ff9d8f;font-size:17px}
 .hd-lv{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;width:100%}.hd-lv button{font:inherit;color:inherit;cursor:pointer;text-align:left;padding:10px 11px;border-radius:12px;border:2px solid rgba(255,255,255,.2);background:rgba(12,8,14,.75);display:grid;gap:1px}.hd-lv b{font:800 19px/1.15 ${TITLE};color:var(--c)}.hd-lv span{font-size:14px;opacity:.85}.hd-lv i{font-style:normal;font-size:14px;font-weight:700;color:#ffd76b}.hd-lv button[aria-checked=true]{border-color:var(--c);box-shadow:0 0 20px color-mix(in srgb,var(--c) 50%,transparent);background:color-mix(in srgb,var(--c) 16%,#0c080e)}.hd-say .lt{font-size:17px;margin-top:-8px}
 .hd-go{border:0;border-radius:14px;min-height:70px;padding:0 34px;background:linear-gradient(#ffd77a,#e09a1c);color:#1b1204;font:800 26px/1.1 ${TITLE};cursor:pointer;box-shadow:0 10px 34px rgba(0,0,0,.6)}.hd-go:disabled{filter:grayscale(.8) brightness(.6);cursor:default}.hd-go:not(:disabled):hover{filter:brightness(1.08)}

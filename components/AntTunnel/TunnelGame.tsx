@@ -1,6 +1,7 @@
 // components/AntTunnel/TunnelGame.tsx — the start page (fighter, place and maze, all on one screen), the run and the result. The entry costs REBEL;
 // what you collect counts as points for the boards, and the points pay REBEL (tunnelPointsPerRebel points for one, at most tunnelTopPrize).
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { GoBack, MainMenu } from "../arena/GameNav";
 import dynamic from "next/dynamic";
 import { usePoints } from "../../lib/usePoints";
 import { loadProfile, getEffectivePlayerId } from "../../lib/profile";
@@ -62,13 +63,13 @@ export default function TunnelGame() {
   if (phase === "run") return <TunnelPlay key={go} cfg={rules} maze={run} place={place} faction={faction} own={mine} image={pic(place)} per={per} cap={cap} onEnd={onEnd} />;
   const vars = { ["--c" as any]: FACTION_PAINT[faction].paint, ["--k" as any]: TONE[place][1] } as React.CSSProperties, style = <style dangerouslySetInnerHTML={{ __html: START_CSS + CSS }} />;
   if (phase === "result" && res) return <div className="bq" style={vars}>{style}<div className="rs"><Stand faction={faction} style="blade" own={mine} />
-    <div className="q"><div style={{ color: TONE[place][1], fontSize: 19, fontWeight: 700 }}>{MAZES[run].name}, {PLACES[place].name}</div><h2 style={{ color: res.floors ? "#ffd77a" : "#fff", fontSize: "clamp(42px,5.2vw,78px)" }}>{res.floors ? `${res.floors} ${res.floors === 1 ? "floor" : "floors"} cleared` : res.caught ? "They got you" : "Time is up"}</h2>
+    <div className="q"><div style={{ color: TONE[place][1], fontSize: 19, fontWeight: 700 }}>{MAZES[run].name}, {PLACES[place].name}</div><h2 style={{ color: res.floors ? "#ffd77a" : "#fff", fontSize: "clamp(42px,5.2vw,78px)" }}>{res.floors ? `${res.floors} ${res.floors === 1 ? "floor" : "floors"} cleared` : res.left ? "You left" : res.caught ? "They got you" : "Time is up"}</h2>
       <dl><dt>You won</dt><dd style={{ color: res.paid > cost ? "#8ff07a" : undefined }}>{res.paid.toLocaleString()} REBEL{res.paid >= cap ? ", the most a run pays" : ""}</dd><dt>Entry was</dt><dd>{cost} REBEL</dd><dt>Points</dt><dd>{res.points.toLocaleString()}</dd><dt>Crystals</dt><dd>{res.crystals}</dd><dt>Creatures killed</dt><dd>{res.kills}</dd>{res.clearMs !== null && <><dt>First floor in</dt><dd>{secs(res.clearMs)}</dd></>}</dl>{res.note && <p style={{ color: "#ff9d8f" }}>{res.note}</p>}
-      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><button type="button" className="go" style={{ minHeight: 74 }} onClick={() => void start()} disabled={busy || poor || none}>Go in again<small>{none ? "No plays left today" : poor ? `You need ${cost} REBEL` : `${cost} REBEL`}</small></button><button type="button" className="b" style={{ minHeight: 74 }} onClick={() => setPhase("lobby")}>Change fighter or tunnel</button></div>{err && <p style={{ color: "#ff9d8f" }}>{err}</p>}</div></div></div>;
+      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><button type="button" className="go" style={{ minHeight: 74 }} onClick={() => void start()} disabled={busy || poor || none}>Go in again<small>{none ? "No plays left today" : poor ? `You need ${cost} REBEL` : `${cost} REBEL`}</small></button></div><GoBack lobby={() => setPhase("lobby")} />{err && <p style={{ color: "#ff9d8f" }}>{err}</p>}</div></div></div>;
 
   return (
     <div className="bq" style={{ ...vars, ...back("/tunnel/bg.webp") }}>{style}
-      <div className="top"><a href="/" className="b" style={{ color: "inherit", textDecoration: "none" }}>Playground</a><h1>Ant Tunnel</h1><i /><button type="button" className="b" onClick={() => setOv("how")}>How to play</button><button type="button" className="b" onClick={() => setOv("boards")}>Leaderboards</button><PlayerBar pts={pts} /></div>
+      <div className="top"><MainMenu /><h1>Ant Tunnel</h1><i /><button type="button" className="b" onClick={() => setOv("how")}>How to play</button><button type="button" className="b" onClick={() => setOv("boards")}>Leaderboards</button><PlayerBar pts={pts} /></div>
       <Stand faction={faction} style="blade" own={mine} />
       <div className="l"><h3>Your fighter</h3><div className="fs">{DESCENT_FACTIONS.map((x) => { const o = own[x.id as FactionId]; return <button key={x.id} type="button" className={`f${o?.thumb ? " th" : ""}`} aria-pressed={x.id === faction} onClick={() => setFaction(x.id)}>{x.id === "ronin" && <mark>Strongest</mark>}<span><img src={o?.thumb || `/descent/portraits/${x.id}.png`} alt="" /></span>{o ? `#${o.token}` : x.name}</button>; })}</div>
         <button type="button" className="b own" onClick={() => setOv("rebels")}>Bring your own Rebel</button>{me && <button type="button" className="b" style={{ marginTop: 7, width: "100%", justifyContent: "center" }} onClick={() => { const o = { ...own }; delete o[faction as FactionId]; keepOwn(o); }}>Send #{me.token} home</button>}

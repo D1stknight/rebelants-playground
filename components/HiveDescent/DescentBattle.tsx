@@ -2,6 +2,7 @@
 // Hive Descent v3 battle UI: card hand + energy on top of the over-the-shoulder stage.
 // Drives the pure engine, animates its events, offers boons between floors.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Leave, LeaveSheet } from "../arena/GameNav";
 import dynamic from "next/dynamic";
 import type { ArenaAnim } from "../arena/ArenaCharacter";
 import type { StageActor, StageFx } from "./DescentStage";
@@ -122,11 +123,18 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
   const playEvents = useCallback(async (evs: Ev[], opts: { fast?: boolean } = {}) => {
     const f = opts.fast ? 0.55 : 1;
     const key = (w: Who) => (w === "player" ? "player" : String(w.enemy));
-    for (const ev of evs) {
+    // a blow is shown together with the one who takes it: who is striking, how often he has struck, was the last one stopped
+    let by: Who | null = null, move: ArenaAnim = "attack", n = 0, held = false; const same = (a: Who, b: Who) => key(a) === key(b);
+    for (let i = 0; i < evs.length; i++) {
+      const ev = evs[i];
+      /** the blows still to come in this strike */
+      const blows = () => { const l: { who: Who; blocked: number }[] = []; for (let j = i + 1; j < evs.length; j++) { const q = evs[j]; if (q.t === "anim" && (q.anim === "attack" || q.anim === "magic" || q.anim === "trick" || q.anim === "cast" || q.anim === "hit")) break; if (q.t === "dmg" && !q.kind && !(by && same(q.who, by))) l.push(q); } return l; };
       switch (ev.t) {
         case "play": pushLog(`${ev.card.name}`, ev.card.type === "attack" ? "bad" : "info"); break;
         case "anim": {
-          playAnim(ev.who, ev.anim);
+          if (ev.anim === "hit" && ev.who === "player" && held) { held = false; await sleep(240 * f); playAnim("player", "idle"); break; }   // he stopped it all: no stagger, the guard comes down
+          playAnim(ev.who, ev.anim); held = false;
+          if (ev.anim === "attack" || ev.anim === "magic" || ev.anim === "trick" || ev.anim === "cast") { by = ev.who; move = ev.anim; n = 0; const seen = new Set<string>(); for (const b of blows()) if (b.blocked > 0 && !seen.has(key(b.who))) { seen.add(key(b.who)); playAnim(b.who, "guard"); } }
           if (ev.anim === "lose") setDead((d) => ({ ...d, [key(ev.who)]: true }));
           if (ev.who === "player" && (ev.anim === "power" || ev.anim === "cast" || ev.anim === "focus")) { audio.sfx.magic(); const c = ev.anim === "power" ? "#c48bff" : ev.anim === "cast" ? biome.particleColor : "#ffd76b"; spawnFx("aura", "player", c); if (ev.anim === "power") spawnFx("glyph", "player", c); }
           if (ev.anim === "magic") audio.sfx.magic(); else if (ev.anim === "trick") audio.sfx.trick(); else if (ev.anim === "defend") audio.sfx.block();
@@ -137,25 +145,30 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
         }
         case "dmg": {
           const k = key(ev.who);
-          const total = ev.amount + ev.blocked;
+          const total = ev.amount + ev.blocked, stopped = !ev.kind && ev.amount === 0 && ev.blocked > 0;
+          // two, three, five blows: he swings for every one of them
+          if (!ev.kind && by && !same(by, ev.who) && ev.who === "player") { if (n++ > 0) { if (ev.blocked > 0) playAnim("player", "guard"); playAnim(by, move); await sleep(IMPACT[`enemy:${move}`] ?? 400); } }
           if (ev.kind === "poison") { float(ev.who === "player" ? "player" : ev.who.enemy, `☠ -${ev.amount}`, "#a3e635"); spawnFx("poison", ev.who, "#a3e635"); }
           else if (ev.kind === "burn") float(ev.who === "player" ? "player" : ev.who.enemy, `🔥 -${ev.amount}`, "#fb923c");
           else if (ev.kind === "thorns") float(ev.who === "player" ? "player" : ev.who.enemy, `⚘ -${ev.amount}`, "#f472b6");
           else if (ev.kind === "self") float("player", `-${ev.amount}`, "#f87171");
           else {
             const big = ev.amount >= 15;
-            const txt = ev.amount === 0 && ev.blocked > 0 ? "BLOCKED" : `${ev.crit ? "CRIT " : ""}-${ev.amount}${ev.blocked > 0 ? ` (${ev.blocked} blocked)` : ""}`;
-            float(ev.who === "player" ? "player" : ev.who.enemy, txt, ev.who === "player" ? "#f87171" : ev.crit ? "#fde68a" : ev.amount === 0 ? "#9ca3af" : "#ffffff", big);
-            if (ev.who !== "player") { spawnFx("slash", ev.who, "#ffffff"); spawnFx("sparks", ev.who, biome.particleColor); }
+            const txt = ev.amount === 0 && ev.blocked > 0 ? "Blocked" : `${ev.crit ? "CRIT " : ""}-${ev.amount}${ev.blocked > 0 ? ` (${ev.blocked} blocked)` : ""}`;
+            float(ev.who === "player" ? "player" : ev.who.enemy, txt, stopped ? "#ffe3ab" : ev.who === "player" ? "#f87171" : ev.crit ? "#fde68a" : "#ffffff", big || stopped);
+            if (ev.blocked > 0) { playAnim(ev.who, "guardHit"); spawnFx("clash", ev.who, biome.particleColor); held = stopped; } else held = false;
+            if (stopped) { audio.sfx.parry(); hitStop(ev.blocked >= 12 ? 130 : 95); setShake(ev.blocked >= 12 ? 0.9 : 0.55); later(240, () => setShake(0)); }
+            else if (ev.who !== "player") { spawnFx("slash", ev.who, "#ffffff"); spawnFx("sparks", ev.who, biome.particleColor); }
             else { spawnFx("sparks", "player", "#ff6b6b"); }
-            if (total > 0) { hitFlash(ev.who); hitStop(big ? 110 : 70); setShake(ev.who === "player" ? (big ? 1.6 : 1) : big ? 1.1 : 0.6); if (ev.who === "player") audio.sfx.playerHit(); else if (big) audio.sfx.heavy(); else audio.sfx.hit(); if (ev.amount === 0 && ev.blocked > 0) audio.sfx.block(); }
+            if (total > 0 && !stopped) { hitFlash(ev.who); hitStop(big ? 110 : 70); setShake(ev.who === "player" ? (big ? 1.6 : 1) : big ? 1.1 : 0.6); if (ev.who === "player") audio.sfx.playerHit(); else if (big) audio.sfx.heavy(); else audio.sfx.hit(); }
             if (ev.who === "player" && ev.amount > 0) setFlash("rgba(255,40,60,0.3)");
             if (ev.who !== "player" && ev.amount > 0) playAnim(ev.who, "hit");
             later(240, () => { setShake(0); setFlash(null); });
           }
           setDispBlock((b) => ({ ...b, [k]: Math.max(0, (b[k] ?? 0) - ev.blocked) }));
           setDispHp((h) => ({ ...h, [k]: Math.max(0, (h[k] ?? 0) - ev.amount) }));
-          await sleep((ev.kind ? 260 : 380) * f);
+          if (stopped && ev.who !== "player") { const w = ev.who; later(420, () => playAnim(w, "idle")); }
+          await sleep((ev.kind ? 260 : ev.who === "player" && blows().length ? 170 : 380) * f);
           break;
         }
         case "dodge": float("player", "DODGE", "#67e8f9"); await sleep(300 * f); break;
@@ -296,7 +309,7 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
           {(run.relics.length > 0 || powers.length > 0) && <div className="hb-rel">{powers.length > 0 && <b style={{ color: "#d6b3ff" }}>Working now:</b>}{powers.map(([k, c]) => <span key={k} title={POWERS[k]?.text} style={{ color: "#d6b3ff" }}>{POWERS[k]?.name || k}{c > 1 ? ` ×${c}` : ""}</span>)}{run.relics.map(r => <span key={r.id} title={describeRelic(r.effect)} style={{ color: getRarityColor(r.rarity) }}>{r.name}</span>)}</div>}
         </div>
         <div className="hb-btn"><span className="hb-gold" title="Found, not yet yours. Escape or win to keep it all, fall and you keep half">{run.unbanked} REBEL</span>
-          <button type="button" onClick={() => setShowHelp(true)}>How to play</button><button type="button" onClick={audio.toggleMute}>{audio.muted ? "Sound off" : "Sound on"}</button><button type="button" onClick={() => setLeaving(true)}>Leave</button></div>
+          <button type="button" onClick={() => setShowHelp(true)}>How to play</button><button type="button" onClick={audio.toggleMute}>{audio.muted ? "Sound off" : "Sound on"}</button><Leave onClick={() => setLeaving(true)} /></div>
       </div>
 
       {banner && <div className="hb-ban"><h1>{banner.replace(/^FLOOR (\d+) · /, "")}</h1>{/^FLOOR/.test(banner) && <p>{biome.subtitle}</p>}</div>}
@@ -327,7 +340,7 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
 
       {showPile && <div className="hb-over" onClick={() => setShowPile(null)}><div className="hb-pan"><h2>{showPile === "draw" ? "Still to draw" : "Used cards"}</h2><p>{showPile === "draw" ? "In no particular order." : "They are shuffled back in when the draw pile is empty."}</p>
         <div className="hb-cards">{(showPile === "draw" ? [...run.draw].sort((x, y) => x.name.localeCompare(y.name)) : run.discard).map((c, i) => <CardFace key={i} c={c} w={isMobile ? 104 : 132} />)}</div><button type="button" className="hb-pill">Close</button></div></div>}
-      {leaving && <div className="hb-over"><div className="hb-pan"><h2>Leave the hive?</h2><p>{run.unbanked > 0 ? `It counts as falling: you keep half, ${Math.floor(run.unbanked / 2)} of ${run.unbanked} REBEL.` : "You have found nothing yet, and the entry is not given back."}</p><div className="hb-two"><button type="button" className="hb-pill" onClick={() => setLeaving(false)}>Stay</button><button type="button" className="hb-pill red" onClick={onAbandon}>Leave</button></div></div></div>}
+      {leaving && <LeaveSheet text={run.unbanked > 0 ? `It counts as falling: you keep half, ${Math.floor(run.unbanked / 2)} of ${run.unbanked} REBEL.` : "You have found nothing yet, and the entry is not given back."} onStay={() => setLeaving(false)} onLeave={onAbandon} />}
       {showHelp && <HelpOverlay onClose={closeHelp} ronin={run.factionId === "ronin"} />}
       {run.phase === "reward" && !busy && <RewardOverlay run={run} onChoose={(o) => onRun(chooseReward(run, o))} />}
       {cinema && fin && <FinisherCinema factionId={run.factionId} own={own} finisher={fin.id} title={fin.name} foe={cinema.foe} biome={biome} onFade={cinema.fade} onDone={cinema.go} />}

@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useCallback } from "react";
+import { GameLobby, MainMenu } from "../../components/arena/GameNav";
 import Link from "next/link";
 import Head from "next/head";
 import { loadProfile, type Profile } from "../../lib/profile";
@@ -371,10 +372,7 @@ export default function PvpLobbyPage() {
       <div style={{ position: "relative", zIndex: 1 }}>
         {/* Header */}
         <header style={{ position: "relative", zIndex: 20, maxWidth: 980, margin: "0 auto", padding: "16px 20px 0", display: "flex", alignItems: "center", justifyContent: "space-between", fontFamily: JP }}>
-          <Link href="/faction-wars" style={{ display: "flex", alignItems: "center", gap: 10, textDecoration: "none", color: "white" }}>
-            <span style={{ fontSize: 20, filter: "drop-shadow(0 0 8px rgba(251,191,36,0.6))" }}>←</span>
-            <span style={{ fontSize: 11, fontWeight: 900, letterSpacing: "0.2em", textTransform: "uppercase", color: "rgba(255,255,255,0.5)" }}>Faction Wars</span>
-          </Link>
+          <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><MainMenu /><GameLobby to="/faction-wars" /></div>
           <Link href="/tournament" style={{
             display: "flex", alignItems: "center", gap: 6,
             padding: "6px 14px",

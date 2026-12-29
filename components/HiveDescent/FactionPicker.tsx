@@ -1,6 +1,7 @@
 // components/HiveDescent/FactionPicker.tsx
 // Before a run: the champion (or your own forged Rebel) stands in the hive in 3D, his cards beside him, the roster below.
 import React, { useEffect, useState } from "react";
+import { GameLobby } from "../arena/GameNav";
 import dynamic from "next/dynamic";
 import { DESCENT_FACTIONS } from "../../lib/descentConfig";
 import { FACTION_CARDS, FACTION_POOL } from "../../lib/descentCards";
@@ -60,7 +61,7 @@ export default function FactionPicker({ onConfirm, onCancel, cost }: Props) {
     <div className="hp"><style dangerouslySetInnerHTML={{ __html: CARD_CSS + css }} />
       <ChampionPreview factionId={f.id} own={me} x={tall ? 0 : 0.95} y={tall ? 0.45 : 0} />
       <div className="hp-sh" />
-      <button type="button" className="hp-b" onClick={onCancel} style={{ position: "absolute", left: 18, top: 16 }}>Back</button>
+      <div style={{ position: "absolute", left: 18, top: 16, zIndex: 5 }}><GameLobby to={onCancel} /></div>
       <div className="hp-r">
         <h1>{me ? `Rebel #${me.token}` : f.name}</h1>
         <p>{me ? `${f.name}. ` : ""}{LINE[f.id]}</p>
