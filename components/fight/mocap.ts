@@ -100,12 +100,12 @@ const YAW = 0.32;   // the arena turns fighters a little to the camera; a blade 
 function cut(name: string, n: string, sp: number, lead: number, hits: [number, 1 | 2 | 3, "HEAD" | "CHEST" | "BELLY"][], end: number, extra: Partial<ActionDef> = {}): ActionDef {
   const t0 = lead, from = Math.max(0, hits[0][0] - lead * sp); const at = (c: number) => (c - from) / sp; const last = at(hits[hits.length - 1][0]), T = at(end);
   const keys: Key[] = [{ t: t0 * 0.92, p: { rx: 1, spin: YAW }, e: "io" }, { t: last + 0.12, p: { rx: 1, spin: YAW } }, { t: T + 0.12, p: "stance", e: "io" }];
-  return { name, offensive: true, next: "stance", keys, clip: { n, from, sp, fade: 0.07 }, step: { n, t: hits[0][0] }, ev: hits.map(([c, power, part]) => [at(c), { k: "hit", limb: "sw", power, at: part }]), ...extra };
+  return { name, offensive: true, next: "stance", keys, clip: { n, from, sp, fade: 0.07 }, step: { n, t: hits[0][0] }, ev: hits.map(([c, power, part]) => [at(c), { k: "hit", limb: "sw", power, at: part, c: [n, c] }]), ...extra };
 }
 export const UNI_ATTACKS: ActionDef[] = [
   cut("uniCut", "sword_combo", 1.4, 0.36, [[0.86, 2, "CHEST"]], 1.16),
   cut("uniSide", "sword_combo", 1.4, 0.36, [[1.76, 2, "CHEST"]], 2.04),
-  cut("uniLast", "sword_combo", 1.4, 0.38, [[2.63, 3, "HEAD"]], 3.05),
+  cut("uniLast", "sword_combo", 1.4, 0.38, [[2.65, 3, "HEAD"]], 3.05),
   cut("uniDown", "sword_down_slash", 1.3, 0.42, [[0.62, 3, "HEAD"]], 1.15),
   cut("uniBack", "sword_combo2", 1.4, 0.36, [[0.66, 2, "CHEST"]], 1.08),
   cut("uniSpin", "sword_spin_attack", 1.6, 0.5, [[1.1, 3, "CHEST"]], 1.7),
@@ -114,7 +114,7 @@ type Blow = [number, "hL" | "hR" | "fL" | "fR" | "sw", 1 | 2 | 3, "HEAD" | "CHES
 /** fists and feet: parts are recorded clips played one after the other, blows are [second in its clip, limb, power, where] */
 function brawl(name: string, parts: { n: string; from: number; to: number; sp: number; sword?: boolean; blows: Blow[] }[]): ActionDef {
   const ev: NonNullable<ActionDef["ev"]> = []; let t = 0, last = 0; const p0 = parts[0];
-  parts.forEach((p, i) => { if (i) ev.push([t, { k: "clip", clip: { n: p.n, from: p.from, sp: p.sp, sword: !!p.sword, fade: 0.08 } }]); for (const [c, limb, power, at] of p.blows) { last = t + (c - p.from) / p.sp; ev.push([last, { k: "hit", limb, power, at }]); } t += (p.to - p.from) / p.sp; });
+  parts.forEach((p, i) => { if (i) ev.push([t, { k: "clip", clip: { n: p.n, from: p.from, sp: p.sp, sword: !!p.sword, fade: 0.08 } }]); for (const [c, limb, power, at] of p.blows) { last = t + (c - p.from) / p.sp; ev.push([last, { k: "hit", limb, power, at, c: [p.n, c] }]); } t += (p.to - p.from) / p.sp; });
   const b = p0.blows[0], t0 = (b[0] - p0.from) / p0.sp;
   return { name, offensive: true, next: "stance", clip: { n: p0.n, from: p0.from, sp: p0.sp, sword: !!p0.sword, fade: 0.08 }, step: { n: p0.n, t: b[0], limb: b[1] }, ev, keys: [{ t: t0 * 0.9, p: { rx: 1, spin: YAW * 0.6 }, e: "io" }, { t: last + 0.1, p: { rx: 1, spin: YAW * 0.6 } }, { t: t + 0.16, p: "stance", e: "io" }] };
 }
@@ -122,10 +122,10 @@ export const UNI_BRAWL: ActionDef[] = [
   brawl("uniPunches", [{ n: "punch_combo", from: 0.32, to: 1.62, sp: 1.35, blows: [[0.63, "hL", 1, "HEAD"], [0.87, "hR", 2, "HEAD"], [1.11, "hL", 1, "HEAD"], [1.35, "hR", 2, "HEAD"]] }]),
   brawl("uniJabRound", [{ n: "jab", from: 0.28, to: 0.72, sp: 1.5, blows: [[0.57, "hL", 1, "HEAD"]] }, { n: "roundhouse_kick", from: 0.36, to: 1.2, sp: 1.35, blows: [[0.75, "fR", 3, "HEAD"]] }]),
   brawl("uniSideKick", [{ n: "side_kick", from: 0.18, to: 1.1, sp: 1.3, blows: [[0.63, "fL", 3, "CHEST"]] }]),
-  brawl("uniHookCross", [{ n: "hook_punch", from: 0.1, to: 0.62, sp: 1.3, blows: [[0.42, "hR", 2, "HEAD"]] }, { n: "cross_punch", from: 0.72, to: 1.5, sp: 1.5, blows: [[1.14, "hR", 3, "HEAD"]] }]),
-  brawl("uniCrescent", [{ n: "crescent_kick", from: 0.72, to: 1.95, sp: 1.4, blows: [[1.32, "fR", 3, "HEAD"]] }]),
+  brawl("uniHookCross", [{ n: "hook_punch", from: 0.1, to: 0.62, sp: 1.3, blows: [[0.42, "hR", 2, "HEAD"]] }, { n: "cross_punch", from: 0.72, to: 1.5, sp: 1.5, blows: [[1.1, "hR", 3, "HEAD"]] }]),
+  brawl("uniCrescent", [{ n: "crescent_kick", from: 0.72, to: 1.95, sp: 1.4, blows: [[1.32, "fR", 3, "CHEST"]] }]),
   brawl("uniSwordKick", [{ n: "sword_kick", from: 0.2, to: 0.95, sp: 1.35, sword: true, blows: [[0.63, "fR", 2, "CHEST"]] }, { n: "sword_combo", from: 0.52, to: 1.16, sp: 1.45, sword: true, blows: [[0.86, "sw", 3, "CHEST"]] }]),
-  brawl("uniFlurry", [{ n: "jab", from: 0.3, to: 0.66, sp: 1.6, blows: [[0.57, "hL", 1, "HEAD"]] }, { n: "hook_punch", from: 0.18, to: 0.52, sp: 1.5, blows: [[0.42, "hR", 2, "BELLY"]] }, { n: "side_kick", from: 0.34, to: 1.05, sp: 1.4, blows: [[0.63, "fL", 3, "CHEST"]] }]),
+  brawl("uniFlurry", [{ n: "jab", from: 0.3, to: 0.66, sp: 1.6, blows: [[0.57, "hL", 1, "HEAD"]] }, { n: "hook_punch", from: 0.18, to: 0.52, sp: 1.5, blows: [[0.42, "hR", 2, "CHEST"]] }, { n: "side_kick", from: 0.34, to: 1.05, sp: 1.4, blows: [[0.63, "fL", 3, "CHEST"]] }]),
 ];
 export const UNI_CAST: ActionDef = { name: "uniCast", offensive: true, next: "stance", clip: { n: "sword_power_slash", from: 0.1, sp: 1.4 }, keys: [{ t: 0.3, p: { rx: -0.12, spin: YAW }, e: "io" }, { t: 0.75, p: { rx: 0.05, spin: YAW }, e: "io" }, { t: 1.15, p: "stance", e: "io" }],
   ev: [[0.02, { k: "charge", limb: "sw" }], [0.54, { k: "proj", what: "wave", from: "sw", dur: 0.2, power: 2 }]] };

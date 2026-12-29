@@ -89,14 +89,22 @@ export class Fighter {
   /** recorded part of an action + how far this fighter has to step in for its blade to reach */
   private startClip(d: ActionDef) {
     const m = this.mo; if (!m) return; m.play(d.clip); this.stepK = 1;
-    if (d.step && this.rig.opp) { const o = this.rig.opp; const gap = Math.abs(o.root.position.x - this.rig.side * this.rig.baseX); this.stepK = Math.max(-0.15, Math.min(1.05, gap - m.reach(d.step.n, d.step.t, d.step.limb) - o.bodyR.chest + (d.step.limb && d.step.limb !== "sw" ? 0.12 : 0.3))); m.play(d.clip); }
+    if (d.step && this.rig.opp) { const o = this.rig.opp; const gap = Math.abs(o.root.position.x - this.rig.side * this.rig.baseX); this.stepK = Math.max(-0.15, Math.min(1.05, gap - m.reach(d.step.n, d.step.t, d.step.limb) - o.bodyR.chest + (d.step.limb && d.step.limb !== "sw" ? 0.12 : 0.3))); 
+      this.aims = []; for (const [t, e] of d.ev || []) if (e.k === "hit" && e.c) this.aims.push({ t, limb: e.limb, at: e.at || "HEAD", r: m.reach(e.c[0], e.c[1], e.limb) }); m.play(d.clip); } else this.aims = [];
+  }
+  private aims: { t: number; limb: Limb; at: "HEAD" | "CHEST" | "BELLY"; r: number }[] = [];
+  /** every blow is stepped to on its own: the other one may have been knocked back by the last */
+  private home(dt: number) {
+    const a = this.act, o = this.rig.opp; if (!a || !o || !this.aims.length || !this.mo || dt <= 0) return; const n = this.aims.find((x) => x.t > a.t); if (!n || n.t - a.t > 0.42) return;
+    const gap = Math.abs(o.part(n.at).x - this.rig.side * this.rig.baseX), want = Math.max(-0.15, Math.min(1.35, gap - n.r + (n.limb === "sw" ? 0.1 : -0.12)));
+    this.stepK += (want - this.stepK) * Math.min(1, dt / Math.max(dt, Math.min(0.12, n.t - a.t)));
   }
   limb(l: Limb): Limb { return this.mirrored && !this.mo ? mirrorLimb(l) : l; }
   private pose(p: Key["p"]) { const q0 = poseOf(p); const q = this.act?.def.step && this.mo ? { ...q0, rx: q0.rx * this.stepK } : q0; return this.rig.resolve(this.mirrored ? mirror(q) : q); }
   /** advance; returns events that fired */
   update(dt: number): Ev[] {
     const out: Ev[] = []; const a = this.act; if (!a) return out;
-    a.t += dt; const d = a.def; const end = this.lastKeyT(d);
+    a.t += dt; this.home(dt); const d = a.def; const end = this.lastKeyT(d);
     if (d.ev) d.ev.forEach(([t, e], i) => { if (!a.fired.has(i) && a.t >= t) { a.fired.add(i); out.push(e); } });
     if (a.t > end) {
       if (d.loop && end > 0) { a.t = a.t % end; a.fired.clear(); }
@@ -278,7 +286,7 @@ export class FightStage {
   rand = Math.random;
   private lastMove: Partial<Record<Side, string>> = {};
 
-  constructor() { this.group.add(this.fx.group); this.group.add(this.props); this.fx.snd = (n, v) => this.sfx(n, v); }
+  constructor() { if (typeof location !== "undefined" && location.hostname === "localhost") (window as any).__stageFw = this; this.group.add(this.fx.group); this.group.add(this.props); this.fx.snd = (n, v) => this.sfx(n, v); }
   on(fn: (e: StageEvent) => void) { this.listeners.push(fn); return () => { this.listeners = this.listeners.filter((x) => x !== fn); }; }
   emit(e: StageEvent) { for (const l of this.listeners) l(e); }
   other(s: Side): Side { return s === "player" ? "enemy" : "player"; }
@@ -374,7 +382,8 @@ export class FightStage {
     this.stop([0, 0.05, 0.08, 0.13][power]);
     if (!opts.noReact && D.state === "fight") {
       const trading = D.offensive && D.act && D.act.t < 0.35;
-      if (!trading) D.play(part === "CHEST" || part === "BELLY" ? "hitBody" : power >= 2 ? "hitHeavy" : "hitLight");
+      const more = A.offensive && !!A.act?.def.ev?.some(([t, x]) => x.k === "hit" && t > A.act!.t + 0.03);   // a combination: only its last blow throws him back
+      if (!trading) D.play(more ? "hitLight" : part === "CHEST" || part === "BELLY" ? "hitBody" : power >= 2 ? "hitHeavy" : "hitLight");
     }
     if (A.state === "fight" || kind === "magic") { strikeMark(this, A, D, pos, power, kind === "magic"); if (power >= 3 || kind === "magic") this.sfx(elementOf(A.faction).sound, 0.5); }
     this.emit({ type: "impact", target: D.side, blocked: false, power, gap: +at.distanceTo(target).toFixed(3) });
@@ -569,7 +578,7 @@ function makeCtx(S: FightStage, A: Fighter, D: Fighter): FinCtx {
     sfx: (name, vol) => S.sfx(name, vol),
     flash: (color = "#ffffff", strength = 0.8) => S.emit({ type: "screenFlash", color, strength }),
     shake: (amount) => S.emit({ type: "shake", amount }),
-    title: (text, sub) => { S.sfx("title"); S.emit({ type: "title", text, color: A.color, sub }); },
+    title: (text, sub) => { if (S.fin) { if ((S.fin as any).said) return; (S.fin as any).said = true; } /* a finisher says its name once */ S.sfx("title"); S.emit({ type: "title", text, color: A.color, sub }); },
     look: (F, look, k, color) => { F.look = look; F.lookK = k; if (color) F.lookColor = color; },
     end: (how, color = A.color) => {
       const pts = D.bodyPoints(); const c = D.center();

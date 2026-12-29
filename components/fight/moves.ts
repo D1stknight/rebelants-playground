@@ -11,7 +11,7 @@ export type WeaponId = "katana" | "wakizashi" | "yari" | "naginata" | "bo" | "ka
 /** "sw" = the recorded fighter's own sword, "th" = its throwing (right) hand: neither is mirrored */
 export type Limb = "hL" | "hR" | "fL" | "fR" | "wR" | "wL" | "sw" | "th";
 export type Ev =
-  | { k: "hit"; limb: Limb; power: 1 | 2 | 3; at?: "HEAD" | "CHEST" | "BELLY" }
+  | { k: "hit"; limb: Limb; power: 1 | 2 | 3; at?: "HEAD" | "CHEST" | "BELLY"; /** where in which recorded clip it lands, so he can step to it */ c?: [string, number] }
   | { k: "bow"; on: boolean }
   | { k: "proj"; what: "orb" | "shuriken" | "kunai" | "arrow" | "wave"; from: Limb; dur: number; power: 1 | 2 | 3; n?: number; gap?: number; arc?: number }
   | { k: "weapon"; R?: WeaponId | null; L?: WeaponId | null }
