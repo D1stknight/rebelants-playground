@@ -24,10 +24,11 @@ const bodyUrl = (f: string, husk: boolean, alt: number) => M + (husk ? (alt % 2 
 const swordUrl = () => M + "soulrender_drawn.glb";
 
 // [clip, second the blade lands, second the move is over]
-const ATTACKS: [string, number, number][] = [["sword_combo", 0.8, 1.16], ["sword_combo2", 0.74, 1.08], ["sword_combo", 1.7, 2.04], ["sword_down_slash", 0.62, 1.15], ["sword_combo", 2.63, 3.05]];
-const FOE_ATTACKS: [string, number, number][] = [["sword_down_slash", 0.62, 1.15], ["sword_combo", 0.8, 1.16], ["sword_combo", 1.7, 2.04]];
-const MOVE: Record<string, [string, number, number]> = { magic: ["sword_spin_attack", 1.1, 1.7], trick: ["sword_kick", 0.55, 1.15] };
-const FOE_MOVE: Record<string, [string, number, number]> = { magic: ["sword_power_slash", 0.85, 1.5], trick: ["sword_jump_attack", 1.24, 1.9] };
+// [clip, the second its blade is on the target (measured on the skeleton), where the move ends]
+const ATTACKS: [string, number, number][] = [["sword_combo", 0.86, 1.18], ["sword_combo2", 0.67, 1.08], ["sword_combo", 1.76, 2.06], ["sword_down_slash", 0.67, 1.15], ["sword_combo", 2.65, 3.05]];
+const FOE_ATTACKS: [string, number, number][] = [["sword_down_slash", 0.67, 1.15], ["sword_combo", 0.86, 1.18], ["sword_combo", 1.76, 2.06]];
+const MOVE: Record<string, [string, number, number]> = { magic: ["sword_spin_attack", 1.13, 1.7], trick: ["sword_kick", 0.55, 1.15] };
+const FOE_MOVE: Record<string, [string, number, number]> = { magic: ["sword_power_slash", 0.74, 1.5], trick: ["sword_jump_attack", 1.13, 1.9] };
 
 const POWER: Move[] = [["rallying", 1.75, 2.95, 1.1, true]], CAST: Move[] = [["rallying", 3.2, 4.5, 1.3, true]], FOCUS: Move[] = [["rallying", 5, 6.1, 1.2, true]];
 let winN = Math.floor(Math.random() * 60);
@@ -50,7 +51,7 @@ export default function UniverseCharacter({ factionId, anim, animKey, position =
   const burl = bodyUrl(factionId, corrupted, look), surl = own ? `${M}${own.sword}_drawn.glb` : swordUrl();
   const champ = useGLTF(burl) as any, gltf = withMoves(useGLTF(own ? own.body : burl) as any, champ), sgltf = useGLTF(surl) as any;
   const world = useThree((s) => s.scene);
-  const group = useRef<THREE.Group>(null), st = useRef({ end: 0, hold: false, cur: null as any, lt: 9, lhit: 0, lunge: null as any, trailTo: 0, seq: [] as Move[], bare: false, ry: rotationY, fade: 0.1, k: 1, acts: [] as { a: any; w: number }[], grab: 0, bk: 1, hk: 1, win: false });
+  const group = useRef<THREE.Group>(null), st = useRef({ end: 0, hold: false, cur: null as any, lt: 9, lhit: 0, lunge: null as any, trailTo: 0, seq: [] as Move[], bare: false, ry: rotationY, fade: 0.1, k: 1, acts: [] as { a: any; w: number }[], grab: 0, bk: 1, hk: 1, win: false, kick: 0 });
 
   const fig = useMemo(() => {
     const body = clone(gltf.scene), u = fighterUniforms(), tint = new THREE.Color(corruptColor);
@@ -107,6 +108,8 @@ export default function UniverseCharacter({ factionId, anim, animKey, position =
     if (s.bare && anim !== "win" && anim !== "lose") grab(); // no time to draw: it is in his hand at once
     if (anim === "lose") { s.end = 0; return play("knockdown", { from: 0.15, speed: 1.05, fade: 0.08 }); }
     if (anim === "defend") { play("sword_block", { speed: 1.3, fade: 0.08 }); s.end = 0.85; return; }
+    // the guard goes up before the blow and stays up; every blow that lands on it drives him back a step
+    if (anim === "guard" || anim === "guardHit") { s.hold = true; s.end = 0; s.lunge = null; if (anim === "guardHit") s.kick = 1; if (s.cur?.getClip().name !== "sword_block" || s.k < 0.2) play("sword_block", { from: 0.08, speed: 0.12, fade: 0.11 }); return; }
     if (anim === "hit") { play("sword_hit", { from: 0.1, speed: 1.6, fade: 0.05 }); s.end = 0.95; return; }
     if (anim === "win") { s.seq = [...(moves || WINS[winN++ % WINS.length])]; if (s.bare && s.seq[0] === SHEATHE) s.seq.shift(); if (s.grab) grab(); next(); return; }
     if (anim === "power" || anim === "cast" || anim === "focus") { s.seq = [...(anim === "power" ? POWER : anim === "cast" ? CAST : FOCUS)]; next(0.12); return; }
@@ -134,6 +137,8 @@ export default function UniverseCharacter({ factionId, anim, animKey, position =
     let x = position[0], z = position[2];
     if (k > 0 && s.lunge) { const dx = s.lunge[0] - x, dz = s.lunge[2] - z, l = Math.hypot(dx, dz) || 1, go = Math.max(0, l - 1.15); x += (dx / l) * go * k; z += (dz / l) * go * k; const want = Math.atan2(dx, dz); let d = (want - rotationY) % (Math.PI * 2); if (d > Math.PI) d -= Math.PI * 2; if (d < -Math.PI) d += Math.PI * 2; ry = rotationY + d * k; }
     g.position.set(x, position[1], z); g.rotation.y = ry; g.scale.setScalar(scale); const nm = s.cur?.getClip().name || ""; if (fig.hands) { fig.body.updateMatrixWorld(true); fig.hands.apply(dt, !s.bare && /^sword_/.test(nm) && nm !== "sword_kick", fig.span[0], fig.span[1], nm === "sword_idle", !s.bare); } fig.cloth?.step(dt);
+    // struck on the guard: weight on the back foot, chest thrown back, then he leans into it again
+    s.kick = s.kick > 0.004 ? s.kick * Math.exp(-dt * 7.5) : 0; g.rotation.order = "YXZ"; g.rotation.x = -0.17 * s.kick; if (s.kick) { const q = 0.26 * s.kick; g.position.x -= Math.sin(ry) * q; g.position.z -= Math.cos(ry) * q; g.position.y -= 0.03 * Math.sin(s.kick * 3); }
     if (dissolveAt != null) { const q = Math.min(1, (performance.now() - dissolveAt) / 1300); fig.u.dis.value = q; g.visible = q < 1; }
     if (s.end && s.trailTo && s.cur && s.cur.time < s.trailTo && (anim === "attack" || anim === "magic" || anim === "trick")) { fig.sw.updateWorldMatrix(true, false); const { len = 1.1, base = 0.2 } = fig.sw.userData; a.set(0, base, 0).applyMatrix4(fig.sw.matrixWorld); b.set(0, len * 0.92, 0).applyMatrix4(fig.sw.matrixWorld); trail.push(a, b); }
     trail.update(dt, 7);
