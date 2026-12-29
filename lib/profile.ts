@@ -94,7 +94,7 @@ export function saveProfile(next: Partial<Profile>) {
 /**
  * ✅ SINGLE SOURCE OF TRUTH:
  * The app should use this as playerId going forward.
- * Priority: Discord > Wallet > Guest
+ * Priority: the signed-in identity (Discord, name or wallet) > guest
  */
 export function getEffectivePlayerId(p?: Profile) {
   const prof = p || loadProfile();
@@ -107,8 +107,7 @@ export function getEffectivePlayerId(p?: Profile) {
   const discordId = String(prof.discordUserId || "").trim();
   if (discordId) return `discord:${discordId}`;
 
-  const w = normalizeWallet(prof.walletAddress);
-  if (w) return `wallet:${w}`;
+  // a wallet that is only connected (to show Rebels, or for prizes) signs nobody in: that takes its signature, which sets primaryId
 
   return prof.id || "guest";
 }
