@@ -1,6 +1,7 @@
 // components/FactionWars.tsx — FACTION WARS
 import React, { useState, useEffect, useRef, useCallback } from "react";
 import { fightAudio } from "./fight/audio";
+import { playExchange } from "./fight/exchange";
 import { useMovePeek, noTouchSelect } from "./fight/useMovePeek";
 import Link from "next/link";
 import { pointsConfig as defaultPointsConfig } from "../lib/pointsConfig";
@@ -624,16 +625,12 @@ setPhase("battle"); startMusic(); setBusy(false);
   if (solo.session && !solo.session.abandoned) {
     fightInFlightRef.current = true; setBusy(true); setBattleAnim("clash");
     const chosen = selectedMove;
-    setPlayer3DAnim(getSamuraiAnimForMove(chosen));
     try {
       holdSoloApply.current = true;
       const saved = await solo.act({ kind: "MOVE", moveId: chosen.id });
       const round = saved.state.rounds[saved.state.rounds.length - 1];
-      if (round) { setEnemy3DAnim(getSamuraiAnimForMove(round.enemyMove));
-        const fid = ++dmgFloatId.current;
-        setDmgFloats([{ id: fid, side: "player", dmg: round.enemyDmg }, { id: fid + 1, side: "enemy", dmg: round.playerDmg }]);
-        setTimeout(() => setDmgFloats(prev => prev.filter(x => x.id !== fid && x.id !== fid + 1)), 1500);
-      }
+      if (round) await playExchange({ me: getSamuraiAnimForMove(chosen) as any, foe: getSamuraiAnimForMove(round.enemyMove) as any, dealt: round.playerDmg, taken: round.enemyDmg, iFall: round.playerHpAfter <= 0, heFalls: round.enemyHpAfter <= 0,
+        landed: hit => { if (hit === "player") setPlayerHp(round.playerHpAfter); else setEnemyHp(round.enemyHpAfter); } });
       // the territory ended: show the final blow and the finishing move before the result screen
       if (round && saved.state.phase !== "battle") {
         setPlayerHp(round.playerHpAfter); setEnemyHp(round.enemyHpAfter);
@@ -653,11 +650,6 @@ setPhase("battle"); startMusic(); setBusy(false);
 
   const nextPlayerAnim = getSamuraiAnimForMove(selectedMove);
 
-setPlayer3DAnim(nextPlayerAnim);
-
-if (typeof window !== "undefined") {
-  (window as any).__fw3dPlayPlayer?.(nextPlayerAnim);
-}
     const playerFaction = team[currentFactionIdx] || team[0];
     const defender = defenders[currentTerritory];
     const tWon = results.filter(r=>r.won).length;
@@ -670,8 +662,6 @@ if (typeof window !== "undefined") {
     if (powerBuffRounds > 0) setPowerBuffRounds(n => n - 1);
     if (commandActive) setCommandActive(false); // consumed after one use
     setBusy(true); setBattleAnim("clash");   // the arena plays the swing / hit / block sounds on the frames they happen
-   await new Promise(r=>setTimeout(r,450));
-if (fightSeq !== fightSeqRef.current) return;
 
     const imperialDecreeFlag = selectedMove.id === "imperial_decree" || selectedMove.id === "final_command";
    const enemyMove = imperialDecreeFlag
@@ -680,11 +670,6 @@ if (fightSeq !== fightSeqRef.current) return;
   : pickEnemyMove(defender, selectedMove, difficulty, enemyHp, playerHp, currentTerritory);
 
 const nextEnemyAnim = getSamuraiAnimForMove(enemyMove);
-setEnemy3DAnim(nextEnemyAnim);
-
-if (typeof window !== "undefined") {
-  (window as any).__fw3dPlayEnemy?.(nextEnemyAnim);
-}
     const timesUsed = usedMoves[selectedMove.id] || 0;
     const degradedMove: Move = { ...selectedMove, power: Math.max(1, selectedMove.power - timesUsed) };
     setUsedMoves(prev => ({ ...prev, [selectedMove.id]: (prev[selectedMove.id]||0)+1 }));
@@ -722,7 +707,7 @@ if (typeof window !== "undefined") {
       setPlayerHp(0);
       const sacRnd: RoundResult = {round:currentRound+1,playerMove:selectedMove,enemyMove:selectedMove,playerDmg:0,enemyDmg:100,playerHpAfter:0,enemyHpAfter:enemyHp};
       const sacRes: TerritoryResult = {territory:currentTerritory,defender,playerFaction,rounds:[...currentTerritoryRounds,sacRnd],playerHpFinal:0,enemyHpFinal:enemyHp,won:false};
-      setBattleAnim("lose"); await new Promise(r=>setTimeout(r,700)); setBattleAnim("idle");
+      setBattleAnim("lose"); await new Promise(r=>setTimeout(r,1300)); await waitArenaFinish(3500); if (fightSeq !== fightSeqRef.current) return; setBattleAnim("idle");
       setResults(prev=>[...prev,sacRes]); setSelectedMove(null); setBusy(false); fightInFlightRef.current = false; setPhase("territory_result");
       return;
     }
@@ -782,10 +767,12 @@ if (typeof window !== "undefined") {
     const hpNow = fought ? Math.max(1, Math.min(MAX_HP, playerHp + fought.self)) : playerHp; // the price or the cure of the move itself
     const newPlayerHp = Math.max(0, hpNow - enemyDmg);
     const newEnemyHp  = Math.max(fought && endureFlag ? 1 : 0, enemyHp  - playerDmg);
-    setPlayerHp(newPlayerHp);
-    setEnemyHp(newEnemyHp);
-
-    if (newPlayerHp < 25 && playerHp >= 25) sfx.lowHp();
+    if (hpNow !== playerHp) setPlayerHp(hpNow);
+    // one strikes, it lands, the other feels it; then the answer (fight/exchange.ts)
+    await playExchange({ me: nextPlayerAnim as any, foe: nextEnemyAnim as any, dealt: playerDmg, taken: enemyDmg, iFall: newPlayerHp <= 0, heFalls: newEnemyHp <= 0, alive: () => fightSeq === fightSeqRef.current,
+      landed: hit => { if (hit === "player") { setPlayerHp(newPlayerHp); if (newPlayerHp < 25 && playerHp >= 25) sfx.lowHp(); } else setEnemyHp(newEnemyHp); } });
+    if (fightSeq !== fightSeqRef.current) return;
+    setPlayerHp(newPlayerHp); setEnemyHp(newEnemyHp);
 
     // Floating dmg numbers
     const fid = ++dmgFloatId.current;
@@ -849,7 +836,7 @@ if (typeof window !== "undefined") {
     setEnemy3DAnim("idle");
     (window as any).__fw3dPlayPlayer?.("idle");
     (window as any).__fw3dPlayEnemy?.("idle");
-  }, 950);
+  }, over ? 500 : 0);
 }
 
 setBattleAnim(newEnemyHp <= 0 ? "win" : newPlayerHp <= 0 ? "lose" : "idle");
@@ -1162,7 +1149,7 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
             <div style={{ fontSize:13, lineHeight:1.7, display:"flex", flexDirection:"column", gap:12, opacity:0.9 }}>
               <p><b>Free-to-play.</b> No purchase necessary to play. Void where prohibited.</p>
               <p><b>Game currency:</b> REBEL Points are an in-app, promotional points system. They have no guaranteed cash value and are not redeemable for cash.</p>
-              <p><b>Optional purchase (APE):</b> You may optionally buy REBEL Points using APE to support the project. <b>All purchases are final</b> (no refunds). Network fees (gas) may apply.</p>
+              <p><b>Optional purchase:</b> You may optionally buy REBEL Points by card, with APE or with ETH to support the project. <b>All purchases are final</b> (no refunds). Network fees (gas) may apply.</p>
               <p><b>Prizes:</b> Crates may award REBEL Points and/or digital collectibles and/or merch (when available). Prize availability may vary by location.</p>
               <p><b>Daily limits:</b> Daily claim limits and daily play limits apply to support fair access and prevent abuse. Daily plays reset every 24 hours. Purchased bonus plays do not expire.</p>
               <p><b>Fair play:</b> Multi-accounting, automation/bots, exploits, or abuse may result in disqualification, prize forfeiture, or account blocking.</p>

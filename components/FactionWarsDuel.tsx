@@ -1,6 +1,7 @@
 // components/FactionWarsDuel.tsx — Faction Wars PvP with secret moves (matches with rules: 2): picking the team, the fight
 // card with Ready, and the fight itself, for both players and for spectators. It looks and plays like the campaign
 // (fwLook, FactionWarsArena); the server decides every round (lib/server/fwpvp-duel.ts), this only shows it.
+import { playExchange } from "./fight/exchange";
 import { createPortal } from "react-dom";
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import FactionWarsArena from "./FactionWarsArena";
@@ -141,12 +142,13 @@ export function DuelFight({ match, me, sfx, busy, balance, heals, spell, onMove,
     void (async () => {
       const r = rounds[done], from = last.current; setResult(null); setScene({ ...from, t: r.t });
       stage.current?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-      setBattle("clash"); play("me", r.mine.type); await wait(380); if (!alive.current) return;
-      play("foe", r.theirs.type); const hp = { t: r.t, me: r.me, foe: r.foe }; setScene(hp); last.current = hp;
+      setBattle("clash");
       if (r.read) { const [w, l] = r.read > 0 ? [r.mine.type, r.theirs.type] : [r.theirs.type, r.mine.type], id = Date.now(); setRead({ id, good: r.read > 0, text: `${TYPE_LOOK[w].name} beats ${TYPE_LOOK[l].name}` }); setTimeout(() => alive.current && setRead(x => x?.id === id ? null : x), 1900); }
-      if (r.me > 0 && r.me < 25) sfx.lowHp();
       const over = r.me <= 0 || r.foe <= 0, won = r.foe <= 0;
-      await wait(950); if (!alive.current) return;
+      const hp = { ...from, t: r.t }, show = () => { setScene({ ...hp }); last.current = { ...hp }; };
+      await playExchange({ me: r.mine.type, foe: r.theirs.type, dealt: r.dealt, taken: r.taken, iFall: r.me <= 0, heFalls: r.foe <= 0, alive: () => alive.current,
+        landed: hit => { if (hit === "player") { hp.me = r.me; if (r.me > 0 && r.me < 25) sfx.lowHp(); } else hp.foe = r.foe; show(); } });
+      if (!alive.current) return; hp.me = r.me; hp.foe = r.foe; show(); if (over) { await wait(400); if (!alive.current) return; }
       play("me", over ? won ? "win" : "lose" : "idle"); play("foe", over ? won ? "lose" : "win" : "idle"); setBattle(over ? won ? "win" : "lose" : "idle");
       if (over) {
         const t0 = Date.now(); await wait(700); const f = window.__fwArenaFinish; if (f) await Promise.race([f(), wait(27000)]);

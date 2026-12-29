@@ -80,6 +80,7 @@ declare global {
     __fw3dPlayPlayer?: (a: FWAnim) => void;
     __fw3dPlayEnemy?: (a: FWAnim) => void;
     __fwArenaFinish?: () => Promise<void>;
+    __fwStrike?: (side: "player" | "enemy", move: string) => Promise<void>;
   }
 }
 
@@ -362,6 +363,21 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
     return () => { if (window.__fw3dPlayPlayer === p.play) delete window.__fw3dPlayPlayer; if (window.__fw3dPlayEnemy === e.play) delete window.__fw3dPlayEnemy; };
   }, [registerGlobals, p.play, e.play]);
 
+  // one fighter does his move; the promise is kept when the (last) blow of it has landed (fight/exchange.ts)
+  useEffect(() => {
+    if (!registerGlobals || typeof window === "undefined") return;
+    const fn = (side: Side, move: string) => new Promise<void>((done) => {
+      const target: Side = side === "player" ? "enemy" : "player", F = stage.f[side];
+      if (!F || F.state !== "fight" || stage.koSide) { later(300, done); return; }
+      stage.play(side, move as FWAnim); if (move === "defend") { done(); return; }
+      const evs = (F.act?.def.ev || []).map((x: any) => x[1]).filter((x: any) => x.k === "hit" || x.k === "proj");
+      let left = evs.reduce((n: number, x: any) => n + (x.k === "hit" || x.what === "wave" || x.what === "orb" ? 1 : x.n || 1), 0) || 1, over = false;
+      const end = () => { if (over) return; over = true; off(); clearTimeout(t); done(); };
+      const off = stage.on((e) => { if (e.type === "impact" && e.target === target && --left <= 0) end(); }), t = later(2300, end);
+    });
+    window.__fwStrike = fn; return () => { if (window.__fwStrike === fn) delete window.__fwStrike; };
+  }, [registerGlobals, stage, later]);
+
   // a new match-up drops the previous knock-out's choice and lets anyone waiting on its finisher move on
   useEffect(() => {
     setChoice(null); setAwaiting(false); const fs = finState.current;
@@ -403,7 +419,7 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
     const winner: Side = loser === "player" ? "enemy" : "player";
     const W = stage.f[winner]; if (!W) { finishDone(); return; }
     const options = finishersFor(W.faction);
-    later(650, () => { setCallout({ text: "FINISH THEM!", color: "#ff3b3b", n: idRef.current++ }); fightAudio.play("finish_them"); });
+    later(650, () => { if (stage.f[winner] !== W || stage.koSide !== loser) return; const n = idRef.current++; setCallout({ text: "FINISH THEM!", color: "#ff3b3b", n }); later(1800, () => setCallout((x) => (x?.n === n ? null : x))); fightAudio.play("finish_them"); });
     if (winner === "player" && choiceRef.current) {
       // every delayed step checks it still belongs to this knock-out (a new match-up can arrive before the time to choose runs out)
       const same = () => stage.f[winner] === W && stage.koSide === loser;
@@ -432,7 +448,7 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
     }
     if (ev.type === "shake") d.shake = Math.max(d.shake, ev.amount);
     if (ev.type === "screenFlash") setWhiteFlash((w) => ({ n: w.n + 1, color: ev.color, a: Math.min(0.42, ev.strength * 0.45) }));
-    if (ev.type === "title") setFinTitle({ text: ev.text, color: ev.color, n: idRef.current++ });
+    if (ev.type === "title") { const n = idRef.current++; setFinTitle({ text: ev.text, color: ev.color, n }); later(2600, () => setFinTitle((x) => (x?.n === n ? null : x))); }
     // every fight sound is played on the frame the engine reports it (slow motion lowers the pitch a little)
     if (ev.type === "sfx") fightAudio.play(ev.name, { vol: ev.vol, rate: 0.72 + 0.28 * Math.min(1, stage.timeScale) });
   }), [stage, flushFloats, startKO]);

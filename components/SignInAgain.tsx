@@ -111,9 +111,9 @@ export default function SignInAgain() {
       });
       const j = await r.json().catch(() => null);
       if (r.ok && j?.ok) {
-        // as the Link Wallet button: a Discord identity stays the primary one
+        // as the Link Wallet button: a Discord or name identity stays the primary one
         const primary = String(loadProfile().primaryId || "");
-        saveProfile(primary.startsWith("discord:") ? { walletAddress: w } : { walletAddress: w, primaryId: String(j.playerId || `wallet:${w}`) });
+        saveProfile(/^(discord|name):/.test(primary) ? { walletAddress: w } : { walletAddress: w, primaryId: String(j.playerId || `wallet:${w}`) });
         return done();
       }
       setMsg(j?.error || "Could not sign in with the wallet.");
