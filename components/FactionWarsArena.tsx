@@ -70,6 +70,7 @@ export type FactionWarsArenaProps = {
   hud?: { center: string };
   /** another place than the faction arenas (Hive Descent films its finishers in the cave), with its own colours */
   place?: { node: (stage: FightStage) => React.ReactNode; fog: string; ambient: string; key: string; motes: string };
+  /** play this finisher once behind a curtain before onReady */ rehearse?: string;
   /** both fighters are loaded and drawn */
   onReady?: () => void;
   /** optional game sound hooks (useFWAudio().sfx) for the finishing moves */
@@ -289,12 +290,21 @@ function FighterModel({ stage, side, f }: { stage: FightStage; side: Side; f: Ar
   return f.own ? <Substitute key={f.own.body} instead={cast}><OwnBody url={f.own.body} sword={forgeSword(f.own.sword)} champion={modelPath(id)} enter={enter} /></Substitute> : cast;
 }
 /** loads both fighters' models into the fight engine and ticks it */
-function Fighters({ stage, player, enemy, onReady }: { stage: FightStage; player: ArenaFighter; enemy: ArenaFighter; onReady?: () => void }) {
-  const seen = useRef(0);
-  useFrame((_, dt) => { stage.update(dt); if (stage.f.player && stage.f.enemy && ++seen.current === 5) onReady?.(); });
+/** `rehearse`: a finisher played once, very fast and without a sound, while a curtain hides the stage. Everything it needs is built and
+ *  sent to the graphics chip then; without that the film stops for a moment at every new effect, and picture and sound drift apart */
+function Fighters({ stage, player, enemy, onReady, rehearse }: { stage: FightStage; player: ArenaFighter; enemy: ArenaFighter; onReady?: () => void; rehearse?: string }) {
+  const [take, setTake] = useState(0), st = useRef({ seen: 0, mode: rehearse ? "wait" : "go", old: null as unknown, n: 0 });
+  useFrame((_, dt) => {
+    const s = st.current;
+    if (s.mode === "run") { for (let i = 0; i < 6 && stage.fin; i++) stage.update(0.05); if (stage.fin && performance.now() - s.n > 3000) { const F = stage.fin; F.def.steps.forEach((_, i) => { if (i < F.def.steps.length - 1) F.fired.add(i); }); F.t = F.def.dur; stage.update(0.05); }   /* a slow device: straight to the last step, which tidies up */ if (!stage.fin) { s.mode = "new"; s.old = stage.f.enemy; setTake(1); } return; }
+    if (s.mode === "new") { if (stage.f.enemy === s.old) return; stage.quiet = false; s.mode = "go"; s.seen = 0; }
+    stage.update(dt); if (!stage.f.player || !stage.f.enemy || ++s.seen !== 5) return;
+    const f = s.mode === "wait" ? finishersFor(player.id).find((q) => q.id === rehearse) : null; s.mode = f ? "run" : "go";
+    if (f) { s.n = performance.now(); stage.quiet = true; stage.ko("enemy"); void stage.runFinisher("player", f); } else onReady?.();
+  });
   return <>
-    <Suspense fallback={null}><FighterModel stage={stage} side="player" f={player} /></Suspense>
-    <Suspense fallback={null}><FighterModel stage={stage} side="enemy" f={enemy} /></Suspense>
+    <Suspense fallback={null}><FighterModel key={take} stage={stage} side="player" f={player} /></Suspense>
+    <Suspense fallback={null}><FighterModel key={take} stage={stage} side="enemy" f={enemy} /></Suspense>
     <primitive object={stage.group} />
   </>;
 }
@@ -319,7 +329,7 @@ type Float = { id: number; side: Side; text: string; color: string; big: boolean
 const CHOOSE_MS = 8000;   // time to choose a finisher before one is chosen for you
 type Choice = { side: Side; options: Finisher[]; until: number };
 
-export default function FactionWarsArena({ player, enemy, battleAnim, registerGlobals = true, height = "clamp(250px, 44vw, 380px)", preload, title, finisherChoice = false, onFinisher, finisherRemote = false, finisherId = null, sfx, arenaSeed = "", arenaShared = false, arena, hud, onReady, place: own }: FactionWarsArenaProps) {
+export default function FactionWarsArena({ player, enemy, battleAnim, registerGlobals = true, height = "clamp(250px, 44vw, 380px)", preload, title, finisherChoice = false, onFinisher, finisherRemote = false, finisherId = null, sfx, arenaSeed = "", arenaShared = false, arena, hud, onReady, rehearse, place: own }: FactionWarsArenaProps) {
   const p = useAnimChannel(player.anim);
   const e = useAnimChannel(enemy.anim);
   const dir = useRef<Director>(newDirector());
@@ -556,7 +566,7 @@ export default function FactionWarsArena({ player, enemy, battleAnim, registerGl
         <RimLights playerColor={player.color} enemyColor={enemy.color} dir={dir} />
         <ArenaPost dir={dir} stage={stage} on={fxOn} />
         <Suspense fallback={null}>
-          <Fighters stage={stage} player={player} enemy={enemy} onReady={onReady} />
+          <Fighters stage={stage} player={player} enemy={enemy} onReady={onReady} rehearse={rehearse} />
         </Suspense>
       </Canvas>
 
