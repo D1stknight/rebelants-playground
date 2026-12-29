@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { GP_POWER } from "../../lib/rgpConfig";
-import { Captain } from "../Raid3D/captain";
+import { Captain, forgeArm } from "../Raid3D/captain";
 import { bake, GruntMesh } from "../SiegeWar/grunts";
 import { CHAMPS } from "../SiegeWar/kits";
 import { makeArm } from "../SiegeWar/arms";
@@ -41,8 +41,8 @@ export class HuntView {
   async load(tell = (_) => {}) {
     const sim = this.sim, sc = this.scene, low = this.low, f = sim.faction; let done = 0; const step = (x) => { tell(++done / 8); return x; };
     const how = low ? 1 : 2, me = load(modelOf(f, how, this.own?.body)).then(step), clips = Promise.all([load("/raid3d/army_clips.glb"), load("/raid3d/bow_clips.glb"), load(modelOf("samurai", 2))]).then(step), foe = load("/siege-war/m/foe1.glb").then(step), near = load("/siege-war/m/grunt_near.glb").then(step), soul = load("/siege-war/m/soulrender_drawn.glb").then(step), wasp = load("/siege/models/Wasp.glb").then(step), spid = load("/siege/models/Spider.glb").then(step);
-    let own = null; if (this.own?.sword) own = await load(`/siege-war/m/${this.own.sword}_back.glb`).catch(() => load(`/siege-war/m/${this.own.sword}_drawn.glb`)).catch(() => null);
-    const [g, c] = [await me, await clips], seen = new Set(), all = [...g.animations, ...c.flatMap((x) => x.animations)].filter((a) => !seen.has(a.name) && seen.add(a.name)); let arm = null; try { arm = own ? normSword(own, 1.02) : makeArm(CHAMPS[f].s); } catch { arm = makeArm(CHAMPS[f].s); }
+    let own = null; if (this.own?.sword) own = await forgeArm(this.own.sword, load).catch(() => null);
+    const [g, c] = [await me, await clips], seen = new Set(), all = [...g.animations, ...c.flatMap((x) => x.animations)].filter((a) => !seen.has(a.name) && seen.add(a.name)); let arm = null; try { arm = own ? own : makeArm(CHAMPS[f].s); } catch { arm = makeArm(CHAMPS[f].s); }
     this.me = new Captain(sc, g, all, arm, !low, false, MORE); const b = (n) => bone(this.me.body, n); this.b = { chest: b("Spine2"), head: b("Head"), R: [b("RightArm"), b("RightForeArm"), b("RightHand")], L: [b("LeftArm"), b("LeftForeArm"), b("LeftHand")], sp: [b("Spine"), b("Spine1"), b("Spine2")] };
     this.guns = {}; if (sim.style === "gun") for (const w of ["rifle", "spread", "laser", "flame"]) { const o = gun(w); o.visible = false; o.scale.setScalar(1.12); o.traverse((x) => { x.frustumCulled = false; }); sc.add(o); this.guns[w] = o; } else { this.bow = bow(); this.bow.visible = false; sc.add(this.bow); }
     // enemies
