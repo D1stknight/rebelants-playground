@@ -43,7 +43,7 @@ class FightAudio {
       const AC = (window as any).AudioContext || (window as any).webkitAudioContext; if (!AC) return null;
       try { this.ctx = new AC(); this.master = this.ctx!.createGain(); this.master.gain.value = this.muted ? 0 : this.volume; this.master.connect(this.ctx!.destination); } catch { return null; }
     }
-    if (this.ctx!.state === "suspended") void this.ctx!.resume().catch(() => {});
+    if (this.ctx!.state !== "running") void this.ctx!.resume().catch(() => {});
     return this.ctx;
   }
   setMuted(m: boolean) { this.muted = m; if (this.master && this.ctx) this.master.gain.setTargetAtTime(m ? 0 : this.volume, this.ctx.currentTime, 0.02); }
@@ -58,6 +58,15 @@ class FightAudio {
   }
   /** fetch every sound now (call when a fight screen opens, so the first punch isn't silent) */
   preload() { if (!this.ensure()) return; for (const [n, c] of Object.entries(FIGHT_SOUNDS)) for (let i = 1; i <= c; i++) void this.load(this.file(n, i)); }
+ /** any other short sound of the site, just as exact: held ready in memory, its silent start cut off (new Audio() answers an iPhone's tap a tenth of a second and more too late) */
+  private from = new Map<string, number>();
+  ready(files: string[]) { if (!this.ensure()) return; for (const f of files) void this.load(`/audio/${f}.mp3`); }
+  file2(f: string, vol = 1, rate = 1) {
+    const ctx = this.ensure(), key = `/audio/${f}.mp3`; if (!ctx || !this.master || this.muted) return;
+    const go = (b: AudioBuffer) => { let t = this.from.get(key); if (t == null) { const d = b.getChannelData(0); let m = 0; for (let i = 0; i < d.length; i += 4) m = Math.max(m, Math.abs(d[i])); let i = 0; while (i < d.length && Math.abs(d[i]) < m * 0.08) i++; this.from.set(key, (t = Math.max(0, i / b.sampleRate - 0.003))); }
+      const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = b; src.playbackRate.value = rate; g.gain.value = vol; src.connect(g).connect(this.master!); src.onended = () => { try { g.disconnect(); } catch { /* */ } }; src.start(0, t); };
+    const b = this.buffers.get(key); if (b) go(b); else if (b === undefined) { const t0 = performance.now(); void this.load(key).then((x) => { if (x && performance.now() - t0 < 160) go(x); }); }
+  }
   /** play now; vol multiplies the mix level, rate < 1 for slow motion, pan -1..1 */
   play(name: string, opts: { vol?: number; rate?: number; pan?: number } = {}) {
     const n = FIGHT_SOUNDS[name]; if (!n) return; const ctx = this.ensure(); if (!ctx || !this.master) return;

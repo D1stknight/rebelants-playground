@@ -127,7 +127,7 @@ const HiveDescent: React.FC = () => {
 
   // ===================== LOBBY =====================
   const steps: [string, string][] = [
-    ["Fight with cards", "Draw 5 a turn, spend 3 energy. Strike hits, Guard blocks, and your faction's own card does what nobody else can."],
+    ["Fight with cards", "Draw 5 a turn, spend 3 energy. Strike hits, Power Up blocks, and your faction's own card does what nobody else can."],
     ["See it coming", "Every enemy shows its next move. Block when it is big, hit when it is not."],
     ["One life", "Your health is not refilled between floors. What you lose on floor 1 is gone on floor 10."],
     ["Get out, or go deeper", "Escape after floor 3, 6 or 9 and keep everything. Fall, and you keep half."],

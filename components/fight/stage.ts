@@ -288,7 +288,9 @@ export class FightStage {
 
   constructor() { if (typeof location !== "undefined" && location.hostname === "localhost") (window as any).__stageFw = this; this.group.add(this.fx.group); this.group.add(this.props); this.fx.snd = (n, v) => this.sfx(n, v); }
   on(fn: (e: StageEvent) => void) { this.listeners.push(fn); return () => { this.listeners = this.listeners.filter((x) => x !== fn); }; }
-  emit(e: StageEvent) { for (const l of this.listeners) l(e); }
+  /** a rehearsal: nothing is heard, shown or shaken */
+  quiet = false;
+  emit(e: StageEvent) { if (this.quiet) return; for (const l of this.listeners) l(e); }
   other(s: Side): Side { return s === "player" ? "enemy" : "player"; }
 
   setFighter(side: Side, model: THREE.Object3D, faction: string, color: string, baseX = 0.78, kit?: UniKit) {

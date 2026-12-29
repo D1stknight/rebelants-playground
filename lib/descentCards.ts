@@ -55,7 +55,7 @@ const C = (c: Card) => c;
 
 // ── starter cards ─────────────────────────────────────────────────────────────
 export const STRIKE = C({ id: "strike", name: "Strike", type: "attack", cost: 1, target: "enemy", rarity: "starter", text: "Deal 6 damage.", effect: { dmg: 6 } });
-export const GUARD = C({ id: "guard", name: "Guard", type: "skill", cost: 1, target: "self", rarity: "starter", text: "Gain 5 Block.", effect: { block: 5 } });
+export const GUARD = C({ id: "guard", name: "Power Up", type: "skill", cost: 1, target: "self", rarity: "starter", text: "Gain 5 Block.", effect: { block: 5 } });
 export const FOCUS = C({ id: "focus", name: "Focus", type: "skill", cost: 0, target: "self", rarity: "starter", text: "Draw 2 cards. Once per fight.", effect: { draw: 2, exhaust: true } });
 
 // ── faction specials (one per faction, in the starter deck) ───────────────────
