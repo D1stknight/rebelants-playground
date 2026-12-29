@@ -11,13 +11,20 @@ import { randomBytes } from "crypto";
 import { redis } from "./redis";
 import { descentLevel } from "../descentLevels";
 
-export type BoardGame = "descent" | "bounty" | "gp" | "siege" | "war"; // war = the rebuilt Siege (/siege/war), scored differently, so on boards of its own
-export const BOARD_GAMES: BoardGame[] = ["descent", "bounty", "gp", "siege", "war"];
+export type BoardGame = "shuffle" | "descent" | "bounty" | "gp" | "siege" | "war"; // war = the rebuilt Siege (/siege/war), scored differently, so on boards of its own
+export const BOARD_GAMES: BoardGame[] = ["shuffle", "descent", "bounty", "gp", "siege", "war"];
 export const isBoardGame = (g: unknown): g is BoardGame => typeof g === "string" && (BOARD_GAMES as string[]).includes(g);
 
 // "best": keep the player's highest (or lowest, for times) result; "sum": add every run
 export type BoardDef = { id: string; label: string; unit: string; kind: "best" | "sum"; low?: boolean; time?: boolean };
 export const BOARDS: Record<BoardGame, BoardDef[]> = {
+  // written by the prize roll itself (pages/api/prizes/roll.ts), never by the page
+  shuffle: [
+    { id: "right", label: "Sharpest Eyes", unit: "right eggs", kind: "sum" },
+    { id: "streak", label: "Longest Streak", unit: "right eggs in a row", kind: "best" },
+    { id: "ultras", label: "Ultra Eggs", unit: "ultra eggs", kind: "sum" },
+    { id: "earned", label: "Fullest Nest", unit: "REBEL", kind: "sum" },
+  ],
   descent: [
     { id: "floor", label: "Deepest Descent", unit: "floor", kind: "best" },
     { id: "slain", label: "Queen Slayers", unit: "kills of the Queen", kind: "sum" },
@@ -52,7 +59,7 @@ export const BOARDS: Record<BoardGame, BoardDef[]> = {
 
 const K = {
   board: (g: BoardGame, b: string) => `ra:gb:${g}:${b}`,
-  track: (trackId: string) => `ra:gb:gp2:track:${trackId}`, // fastest race per track (ms, lower is better); gp2: the circuits of December 2026
+  track: (trackId: string) => (trackId.startsWith("old-") ? `ra:gb:gp:track:${trackId.slice(4)}` : `ra:gb:gp2:track:${trackId}`), // fastest race per track (ms, lower is better); gp2: the circuits of December 2026
   stats: (g: BoardGame, pid: string) => `ra:gb:${g}:stats:${pid}`,
   names: "ra:gb:names",
   recent: (g: BoardGame) => `ra:gb:${g}:recent`,
@@ -134,7 +141,7 @@ export function entryFor(game: BoardGame, s: any, paid: number): { values: Recor
   if (game === "gp") {
     const place = clampInt(s.place, 1, 8);
     const ms = clampInt(s.timeMs, 0, 60 * 60 * 1000);
-    const trackId = String(s.trackId || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 24);
+    const trackId = String(s.trackId || "").replace(/[^a-z0-9_]/gi, "").slice(0, 24); // no "-": the first season's times ("old-") are closed
     return {
       values: { wins: place === 1 ? 1 : 0, podiums: place <= 3 ? 1 : 0, earned: paid, races: 1 },
       best: {},
