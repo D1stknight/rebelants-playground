@@ -1,6 +1,7 @@
 // components/RebelGP/RebelGP.tsx — Rebel Grand Prix: the start screen (driver, car, track, all on one page), the race, the result.
 // The entry costs REBEL, the finishing place pays out.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { GoBack, MainMenu } from "../arena/GameNav";
 import dynamic from "next/dynamic";
 import { usePoints } from "../../lib/usePoints";
 import { loadProfile, getEffectivePlayerId } from "../../lib/profile";
@@ -93,12 +94,12 @@ export default function RebelGP() {
     const good = res.place <= 3; return <div className="gp" style={vars}><style dangerouslySetInnerHTML={{ __html: CSS }} /><div className="rs"><Stand faction={faction} chassis={chassis} own={mine} />
       <div className="q"><div style={{ color: cup.accent, fontSize: 19, fontWeight: 700 }}>{track.name}</div><h2 style={{ color: good ? "#ffd77a" : "#fff" }}>{res.time ? ord(res.place) : "Out"}</h2>
         <dl><dt>You won</dt><dd style={{ color: res.paid > cost ? "#8ff07a" : undefined }}>{res.paid.toLocaleString()} REBEL{res.paid ? "" : ", 8th gets nothing"}</dd><dt>Entry was</dt><dd>{cost} REBEL</dd>{res.time > 0 && <><dt>Your time</dt><dd>{clock(res.time)}{res.quick ? ", your best!" : ""}</dd></>}</dl>
-        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><button type="button" className="go" style={{ minHeight: 74 }} onClick={() => void start()} disabled={busy || balance < cost}>Race again<small>{cost} REBEL</small></button>{next && open(next.cup) && <button type="button" className="b" style={{ minHeight: 74 }} onClick={() => { setTid(next.id); setPhase("lobby"); }}>Next: {next.name}</button>}<button type="button" className="b" style={{ minHeight: 74 }} onClick={() => setPhase("lobby")}>Change car or track</button></div>{err && <p style={{ color: "#ff9d8f" }}>{err}</p>}</div></div></div>;
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><button type="button" className="go" style={{ minHeight: 74 }} onClick={() => void start()} disabled={busy || balance < cost}>Race again<small>{cost} REBEL</small></button>{next && open(next.cup) && <button type="button" className="gn" onClick={() => { setTid(next.id); setPhase("lobby"); }}>Next: {next.name}</button>}</div><GoBack lobby={() => setPhase("lobby")} />{err && <p style={{ color: "#ff9d8f" }}>{err}</p>}</div></div></div>;
   }
   const bars: [string, number][] = [["Top speed", (ch.top * (faction === "ronin" ? RONIN.top : 1) - 0.92) / 0.18], ["Pull", (ch.accel - 0.6) / 0.75], ["Corners", (ch.handling - 0.6) / 0.65], ["Weight", (ch.weight - 0.4) / 1.2]], locked = !open(track.cup), poor = balance < cost;
   return (
     <div className="gp" style={{ ...vars, ...back(`/rgp/bg_${track.biome}.webp`) }}><style dangerouslySetInnerHTML={{ __html: CSS }} />
-      <div className="top"><a href="/" className="b" style={{ color: "inherit", textDecoration: "none" }}>Playground</a><h1>Rebel Grand Prix</h1><i /><button type="button" className="b" onClick={() => setOv("how")}>How to race</button><button type="button" className="b" onClick={() => setOv("boards")}>Leaderboards</button><PlayerBar pts={pts} /></div>
+      <div className="top"><MainMenu /><h1>Rebel Grand Prix</h1><i /><button type="button" className="b" onClick={() => setOv("how")}>How to race</button><button type="button" className="b" onClick={() => setOv("boards")}>Leaderboards</button><PlayerBar pts={pts} /></div>
       <Stand faction={faction} chassis={chassis} own={mine} />
       <div className="l"><h3>Driver</h3><div className="fs">{DESCENT_FACTIONS.map((x) => { const o = own[x.id as FactionId]; return <button key={x.id} type="button" className={`f${o?.thumb ? " th" : ""}`} aria-pressed={x.id === faction} onClick={() => setFaction(x.id)}>{x.id === "ronin" && <mark>Fastest</mark>}<span><img src={o?.thumb || `/descent/portraits/${x.id}.png`} alt="" /></span>{o ? `#${o.token}` : x.name}</button>; })}</div>
         <button type="button" className="b own" onClick={() => setOv("rebels")}>Bring your own Rebel</button>{me && <button type="button" className="b" style={{ marginTop: 7, width: "100%", justifyContent: "center" }} onClick={() => { const o = { ...own }; delete o[faction as FactionId]; keepOwn(o); }}>Send #{me.token} home</button>}
