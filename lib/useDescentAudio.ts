@@ -47,6 +47,7 @@ export function useDescentAudio() {
       hit: () => play("fw-attack-hit", 0.7),
       heavy: () => play("fw-hit-heavy", 0.8),
       block: () => play("fw-defend-block", 0.6),
+      parry: () => { play("fight/block_1", 0.9); play("fw-defend-block", 0.35); },
       magic: () => play("fw-magic-cast", 0.6),
       trick: () => play("fw-trick-dodge", 0.6),
       playerHit: () => play("spider-hit", 0.7),
