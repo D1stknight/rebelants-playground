@@ -5,6 +5,8 @@ import { useMovePeek, noTouchSelect } from "./fight/useMovePeek";
 import Link from "next/link";
 import { pointsConfig as defaultPointsConfig } from "../lib/pointsConfig";
 import { usePoints } from "../lib/usePoints";
+import PlayerBar from "./arena/PlayerBar";
+import Legends, { type LData } from "./arena/Legends";
 import { loadProfile, saveProfile, getEffectivePlayerId } from "../lib/profile";
 import { addWin } from "../lib/winsStore";
 import BuyPointsModal from "./BuyPointsModal";
@@ -236,237 +238,16 @@ function TerritoryBadge({ index, result, isCurrent, defender }: { index: number;
   );
 }
 
-function FWLeaderboardPanel({ lb }: { lb: FWLeaderboards }) {
-  const [isSmallScreen, setIsSmallScreen] = React.useState(false);
-  React.useEffect(() => {
-    const check = () => setIsSmallScreen(window.innerWidth < 640);
-    check();
-    window.addEventListener('resize', check);
-    return () => window.removeEventListener('resize', check);
-  }, []);
-  const shorten = (id: string) => id.startsWith("discord:") ? id.slice(8,16)+"…" : id.slice(0,10)+"…";
-  const MAX = 50;
-
-  const cardStyle: React.CSSProperties = {
-    background: "rgba(0,0,0,0.45)", border: "1px solid rgba(255,255,255,0.1)",
-    borderRadius: 14, padding: 16, display: "flex", flexDirection: "column",
-  };
-  const titleStyle: React.CSSProperties = {
-    fontWeight: 900, fontSize: 13, marginBottom: 4, letterSpacing: "0.04em",
-  };
-  const subtextStyle: React.CSSProperties = {
-    fontSize: 10, opacity: 0.45, marginBottom: 12, lineHeight: 1.4,
-  };
-  const scrollStyle: React.CSSProperties = {
-    overflowY: "auto", maxHeight: 260, flex: 1,
-    scrollbarWidth: "thin", scrollbarColor: "rgba(251,191,36,0.3) transparent",
-  };
-  const rowStyle: React.CSSProperties = {
-    display: "flex", alignItems: "center", gap: 10,
-    padding: "7px 0", borderBottom: "1px solid rgba(255,255,255,0.06)",
-  };
-  const rankStyle = (i: number): React.CSSProperties => ({
-    fontSize: 11, fontWeight: 800, minWidth: 22, color:
-      i === 0 ? "#fbbf24" : i === 1 ? "#94a3b8" : i === 2 ? "#b45309" : "rgba(255,255,255,0.35)",
-  });
-  const emptyStyle: React.CSSProperties = {
-    opacity: 0.35, fontSize: 12, padding: "16px 0", textAlign: "center",
-  };
-
-  return (
-    <div style={{ marginTop: 24 }}>
-      <div style={{ fontSize: 14, fontWeight: 900, marginBottom: 14, color: "#fbbf24", letterSpacing: "0.04em" }}>
-        ⚔️ FACTION WARS LEADERBOARDS
-      </div>
-
-      {/* Top 4 in a 2x2 grid */}
-      <div style={{ display: "grid", gridTemplateColumns: isSmallScreen ? "1fr" : "1fr 1fr", gap: 12, marginBottom: 12 }}>
-
-        {/* 🏆 Warlords */}
-        <div style={cardStyle}>
-          <div style={{ ...titleStyle, color: "#fbbf24" }}>🏆 Warlords</div>
-          <div style={subtextStyle}>Most territories conquered all time across all campaigns</div>
-          <div style={scrollStyle}>
-            {lb.warlords.length === 0
-              ? <div style={emptyStyle}>No data yet — be the first!</div>
-              : lb.warlords.slice(0, MAX).map((e, i) => (
-                <div key={e.playerId+i} style={rowStyle}>
-                  <span style={rankStyle(i)}>#{i+1}</span>
-                  <span style={{ flex: 1, fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.playerName || shorten(e.playerId)}</span>
-                  <span style={{ fontSize: 13, fontWeight: 800, color: "#fbbf24" }}>{e.score.toLocaleString()}</span>
-                  <span style={{ fontSize: 9, opacity: 0.45, marginLeft: 2 }}>🏰</span>
-                </div>
-              ))}
-          </div>
-        </div>
-
-        {/* 🔥 Streaks */}
-        <div style={cardStyle}>
-          <div style={{ ...titleStyle, color: "#f87171" }}>🔥 Streaks</div>
-          <div style={subtextStyle}>Longest win streaks without a full campaign defeat</div>
-          <div style={scrollStyle}>
-            {lb.streaks.length === 0
-              ? <div style={emptyStyle}>No data yet — be the first!</div>
-              : lb.streaks.slice(0, MAX).map((e, i) => (
-                <div key={e.playerId+i} style={rowStyle}>
-                  <span style={rankStyle(i)}>#{i+1}</span>
-                  <span style={{ flex: 1, fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.playerName || shorten(e.playerId)}</span>
-                  <span style={{ fontSize: 13, fontWeight: 800, color: "#f87171" }}>{e.score.toLocaleString()}</span>
-                  <span style={{ fontSize: 9, opacity: 0.45, marginLeft: 2 }}>🔥</span>
-                </div>
-              ))}
-          </div>
-        </div>
-
-        {/* 💰 Richest Commanders */}
-        <div style={cardStyle}>
-          <div style={{ ...titleStyle, color: "#34d399" }}>💰 Richest Commanders</div>
-          <div style={subtextStyle}>Most REBEL earned through Faction Wars victories</div>
-          <div style={scrollStyle}>
-            {lb.rich.length === 0
-              ? <div style={emptyStyle}>No data yet — be the first!</div>
-              : lb.rich.slice(0, MAX).map((e, i) => (
-                <div key={e.playerId+i} style={rowStyle}>
-                  <span style={rankStyle(i)}>#{i+1}</span>
-                  <span style={{ flex: 1, fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.playerName || shorten(e.playerId)}</span>
-                  <span style={{ fontSize: 13, fontWeight: 800, color: "#34d399" }}>{e.score.toLocaleString()}</span>
-                  <span style={{ fontSize: 9, opacity: 0.45, marginLeft: 2 }}>REBEL</span>
-                </div>
-              ))}
-          </div>
-        </div>
-
-        {/* 👑 Perfect Campaigns */}
-        <div style={cardStyle}>
-          <div style={{ ...titleStyle, color: "#c084fc" }}>👑 Perfect Campaigns</div>
-          <div style={subtextStyle}>Most flawless 5/5 territory wins in a single campaign</div>
-          <div style={scrollStyle}>
-            {lb.perfect.length === 0
-              ? <div style={emptyStyle}>No data yet — be the first!</div>
-              : lb.perfect.slice(0, MAX).map((e, i) => (
-                <div key={e.playerId+i} style={rowStyle}>
-                  <span style={rankStyle(i)}>#{i+1}</span>
-                  <span style={{ flex: 1, fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.playerName || shorten(e.playerId)}</span>
-                  <span style={{ fontSize: 13, fontWeight: 800, color: "#c084fc" }}>{e.score.toLocaleString()}</span>
-                  <span style={{ fontSize: 9, opacity: 0.45, marginLeft: 2 }}>5/5</span>
-                </div>
-              ))}
-          </div>
-        </div>
-
-      </div>
-
-      {/* ⚔️ Faction Standings — full width */}
-      <div style={{ ...cardStyle, background: "rgba(0,0,0,0.5)", border: "1px solid rgba(251,191,36,0.2)" }}>
-        <div style={{ ...titleStyle, color: "#fbbf24" }}>⚔️ Faction Standings</div>
-        <div style={subtextStyle}>Community-wide wins per faction this season — rally your faction on Discord to climb the ranks</div>
-        {lb.factions.length === 0
-            ? <div style={{ ...emptyStyle }}>No faction data yet — start a campaign!</div>
-            : <div style={{ display:"grid", gridTemplateColumns:"repeat(auto-fill,minmax(220px,1fr))", gap:10 }}>
-                {lb.factions.slice(0,11).map((f,i)=>{
-                  const fd = FACTIONS[f.faction as FactionId];
-                  if (!fd) return null;
-                  const maxWins = lb.factions[0]?.wins||1;
-                  const pct = Math.round((f.wins/maxWins)*100);
-                  const topPl = f.topPlayers||[];
-                  const shorten = (id:string) => id.startsWith("discord:")? id.slice(8,14)+"…":id.slice(0,8)+"…";
-                  return (
-                    <div key={f.faction} style={{ background:"rgba(255,255,255,0.03)", borderRadius:10, border:`1px solid ${fd.borderColor}`, overflow:"hidden" }}>
-                      {/* Faction header */}
-                      <div style={{ display:"flex", alignItems:"center", gap:8, padding:"8px 10px", background:fd.bgColor }}>
-                        <img src={factionImgPath(fd.id,"symbol")} alt={fd.name} style={{ width:26,height:26,objectFit:"contain",background:"rgba(0,0,0,0.4)",borderRadius:5,padding:2 }} onError={(e)=>{ (e.target as HTMLImageElement).style.display="none"; }} />
-                        <div style={{ flex:1 }}>
-                          <div style={{ fontSize:11, fontWeight:900, color:fd.color }}>{fd.name}</div>
-                          <div style={{ height:3, borderRadius:2, background:"rgba(255,255,255,0.1)", marginTop:3, overflow:"hidden" }}>
-                            <div style={{ height:"100%", width:pct+"%", background:fd.color, borderRadius:2, transition:"width 0.6s" }} />
-                          </div>
-                        </div>
-                        <div style={{ fontSize:14, fontWeight:900, color:fd.color }}>{f.wins}</div>
-                      </div>
-                      {/* Top players list — scrollable top 10 */}
-                      <div style={{ maxHeight:130, overflowY:"auto", padding:"4px 0", scrollbarWidth:"thin", scrollbarColor:"rgba(255,255,255,0.1) transparent" }}>
-                        {topPl.length === 0
-                          ? <div style={{ fontSize:10, opacity:0.35, padding:"8px 10px" }}>No leaders yet</div>
-                          : topPl.slice(0,10).map((p,pi)=>(
-                            <div key={p.playerId+pi} style={{ display:"flex", alignItems:"center", gap:6, padding:"4px 10px", borderBottom:"1px solid rgba(255,255,255,0.04)" }}>
-                              <span style={{ fontSize:9, opacity:pi<3?0.9:0.4, fontWeight:800, minWidth:16, color:pi===0?"#fbbf24":pi===1?"#94a3b8":pi===2?"#b45309":"inherit" }}>#{pi+1}</span>
-                              <span style={{ flex:1, fontSize:10, fontWeight:600, overflow:"hidden", textOverflow:"ellipsis", whiteSpace:"nowrap", color: pi===0?fd.color:"inherit" }}>{p.playerName||shorten(p.playerId)}</span>
-                              <span style={{ fontSize:10, fontWeight:800, color:fd.color }}>{p.wins}</span>
-                            </div>
-                          ))
-                        }
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-          }
-      </div>
-
-      {/* ⚔️ PvP Champions — full width (Commit J) */}
-      <div style={{ marginTop: 12, padding: 16, borderRadius: 14, background: "rgba(192,132,252,0.04)", border: "1px solid rgba(192,132,252,0.25)" }}>
-        <div style={{ fontSize: 13, fontWeight: 900, marginBottom: 4, letterSpacing: "0.04em", color: "#c084fc" }}>
-          ⚔️ PvP Champions
-        </div>
-        <div style={subtextStyle}>Head-to-head Faction Wars matches — wins, streaks, and REBEL plundered from opponents</div>
-        <div style={{ display: "grid", gridTemplateColumns: isSmallScreen ? "1fr" : "1fr 1fr 1fr", gap: 12, marginTop: 10 }}>
-
-          {/* 🏆 PvP Wins */}
-          <div style={cardStyle}>
-            <div style={{ ...titleStyle, color: "#c084fc" }}>🏆 Top Champions</div>
-            <div style={subtextStyle}>Most PvP victories all time</div>
-            <div style={scrollStyle}>
-              {(!lb.pvpWins || lb.pvpWins.length === 0)
-                ? <div style={emptyStyle}>No PvP matches yet — challenge a friend!</div>
-                : lb.pvpWins.slice(0, MAX).map((e, i) => (
-                  <div key={e.playerId+i} style={rowStyle}>
-                    <span style={rankStyle(i)}>#{i+1}</span>
-                    <span style={{ flex: 1, fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.playerName || shorten(e.playerId)}</span>
-                    <span style={{ fontSize: 13, fontWeight: 800, color: "#c084fc" }}>{e.score.toLocaleString()}</span>
-                  </div>
-                ))}
-            </div>
-          </div>
-
-          {/* 🔥 PvP Streaks */}
-          <div style={cardStyle}>
-            <div style={{ ...titleStyle, color: "#f87171" }}>🔥 Hot Streaks</div>
-            <div style={subtextStyle}>Longest PvP win streak ever</div>
-            <div style={scrollStyle}>
-              {(!lb.pvpStreaks || lb.pvpStreaks.length === 0)
-                ? <div style={emptyStyle}>No streaks yet — go on a run!</div>
-                : lb.pvpStreaks.slice(0, MAX).map((e, i) => (
-                  <div key={e.playerId+i} style={rowStyle}>
-                    <span style={rankStyle(i)}>#{i+1}</span>
-                    <span style={{ flex: 1, fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.playerName || shorten(e.playerId)}</span>
-                    <span style={{ fontSize: 13, fontWeight: 800, color: "#f87171" }}>{e.score.toLocaleString()}</span>
-                  </div>
-                ))}
-            </div>
-          </div>
-
-          {/* 💰 PvP Plunder */}
-          <div style={cardStyle}>
-            <div style={{ ...titleStyle, color: "#fbbf24" }}>💰 Plunder Lords</div>
-            <div style={subtextStyle}>Most REBEL won from PvP pots + crates</div>
-            <div style={scrollStyle}>
-              {(!lb.pvpRich || lb.pvpRich.length === 0)
-                ? <div style={emptyStyle}>No plunder yet — be the first to win a pot!</div>
-                : lb.pvpRich.slice(0, MAX).map((e, i) => (
-                  <div key={e.playerId+i} style={rowStyle}>
-                    <span style={rankStyle(i)}>#{i+1}</span>
-                    <span style={{ flex: 1, fontSize: 12, fontWeight: 600, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{e.playerName || shorten(e.playerId)}</span>
-                    <span style={{ fontSize: 13, fontWeight: 800, color: "#fbbf24" }}>{e.score.toLocaleString()}</span>
-                  </div>
-                ))}
-            </div>
-          </div>
-
-        </div>
-      </div>
-    </div>
-  );
+/** every board Faction Wars has: the campaign's four, each faction's best, and the duels between players */
+function fwLegends(lb: FWLeaderboards | null): LData | null {
+  if (!lb) return null; const R = (l: { playerId: string; playerName?: string; score: number }[] | undefined, t: (n: number) => string) => (l || []).slice(0, 50).map((x) => ({ playerId: x.playerId, playerName: x.playerName && x.playerName !== "guest" ? x.playerName : /^(name|discord|wallet):/.test(x.playerId) ? x.playerId.replace(/^\w+:/, "").slice(0, 12) : "guest", text: t(x.score) })), n = (v: number) => Number(v || 0).toLocaleString();
+  return { groups: [
+    { name: "Campaign", boards: [{ id: "warlords", label: "Warlords", say: "Most territories conquered in all campaigns", rows: R(lb.warlords, (v) => n(v)) }, { id: "streaks", label: "Streaks", say: "Longest run of wins without a full defeat", rows: R(lb.streaks, (v) => `${n(v)} in a row`) }, { id: "rich", label: "Richest Commanders", say: "Most REBEL earned in Faction Wars", rows: R(lb.rich, (v) => `${n(v)} REBEL`) }, { id: "perfect", label: "Perfect Campaigns", say: "All five territories won in one campaign", rows: R(lb.perfect, (v) => `${n(v)} times`) }] },
+    { name: "Factions", boards: (lb.factions || []).map((f) => ({ id: f.faction, label: `${FACTIONS[f.faction]?.name || f.faction} ${n(f.wins)}`, say: `${n(f.wins)} wins by everybody who fights for ${FACTIONS[f.faction]?.name || f.faction}`, rows: R((f.topPlayers || []).map((x) => ({ ...x, score: x.wins })), (v) => `${n(v)} wins`) })) },
+    { name: "Player against player", boards: [{ id: "pvpWins", label: "Top Champions", say: "Most wins against other players", rows: R(lb.pvpWins, (v) => `${n(v)} wins`) }, { id: "pvpStreaks", label: "Hot Streaks", say: "Longest run of wins against other players", rows: R(lb.pvpStreaks, (v) => `${n(v)} in a row`) }, { id: "pvpRich", label: "Plunder Lords", say: "Most REBEL won from pots and crates", rows: R(lb.pvpRich, (v) => `${n(v)} REBEL`) }] },
+  ].filter((g) => g.boards.length) };
 }
+const FWLeaderboardPanel = ({ lb }: { lb: FWLeaderboards | null }) => <div id="boards" style={{ marginTop: 24 }}><Legends title="Legends of the Faction Wars" art="/legends/fw.webp" families={["fwc", "fwb", "fw", "fwt"]} data={fwLegends(lb)} /></div>;
 
 
 export default function FactionWars() {
@@ -497,7 +278,7 @@ export default function FactionWars() {
     document.head.appendChild(styleEl);
   }, []);
 
-  const { balance, spend, earn, refresh, totalEarnRoom, devGrant, runOf } = usePoints(effectivePlayerId);
+  const pts = usePoints(effectivePlayerId), { balance, spend, earn, refresh, totalEarnRoom, devGrant, runOf } = pts;
   const [checkingSavedCampaign, setCheckingSavedCampaign] = useState(false);
   const [campaignBalanceMessage, setCampaignBalanceMessage] = useState("");
   const checkingCampaignRef = useRef(false);
@@ -565,7 +346,7 @@ export default function FactionWars() {
     return [h,m,s].map(n=>String(n).padStart(2,'0')).join(':');
   }
 
-  useEffect(() => { if (!effectivePlayerId) return; fetch(`/api/points/claim?playerId=${encodeURIComponent(effectivePlayerId)}`,{cache:"no-store"}).then(r=>r.json()).then(j=>{ if(j?.ok){ setDailyClaimed(!!j.claimed); if(j.claimed && j.msUntilNextClaim>0) setNextClaimTs(Date.now()+Number(j.msUntilNextClaim)); } }).catch(()=>{}); }, [effectivePlayerId]);
+  useEffect(() => { if (!effectivePlayerId) return; const ask = () => fetch(`/api/points/claim?playerId=${encodeURIComponent(effectivePlayerId)}`,{cache:"no-store"}).then(r=>r.json()).then(j=>{ if(j?.ok){ setDailyClaimed(!!j.claimed); if(j.claimed && j.msUntilNextClaim>0) setNextClaimTs(Date.now()+Number(j.msUntilNextClaim)); } }).catch(()=>{}); void ask(); window.addEventListener("ra:claimed", ask); return () => window.removeEventListener("ra:claimed", ask); }, [effectivePlayerId]);
 
   async function claimDailyNow() {
     if (claimBusy||dailyClaimed||!effectivePlayerId) return;
@@ -575,7 +356,7 @@ export default function FactionWars() {
       const j=await r.json().catch(()=>null);
       if (!r.ok||!j?.ok){setClaimStatus(j?.error||"Claim failed.");return;}
       setDailyClaimed(true); setClaimStatus(`✅ +${j.added||cfg?.dailyClaim} ${cfg?.currency} claimed!`); if(j.msUntilNextClaim>0) setNextClaimTs(Date.now()+Number(j.msUntilNextClaim)); else setNextClaimTs(Date.now()+86400000);
-      await refresh();
+      window.dispatchEvent(new Event("ra:claimed")); await refresh();
     } catch(e:any){setClaimStatus(e?.message||"Claim error");}
     finally{setClaimBusy(false);}
   }
@@ -624,7 +405,7 @@ const [player3DAnim, setPlayer3DAnim] = useState<SamuraiAnimState>("idle");
   const [prizeShipMsg, setPrizeShipMsg] = useState("");
   const [prizeShipBusy, setPrizeShipBusy] = useState(false);
   const [prizeShipForm, setPrizeShipForm] = useState({ name:"", email:"", phone:"", address1:"", address2:"", city:"", state:"", zip:"", country:"" });
-  const [lb, setLb]                     = useState<FWLeaderboards>({ warlords:[], factions:[], streaks:[], rich:[], perfect:[], pvpWins:[], pvpStreaks:[], pvpRich:[] });
+  const [lb, setLb]                     = useState<FWLeaderboards | null>(null);
   const [battleAnim, setBattleAnim]     = useState<"idle"|"clash"|"win"|"lose">("idle");
   const [playerHp, setPlayerHp]         = useState(MAX_HP);
   const [enemyHp, setEnemyHp]           = useState(MAX_HP);
@@ -1397,12 +1178,11 @@ setPlayerHp(MAX_HP); setEnemyHp(MAX_HP); setCurrentRound(0); setRoundLog([]); se
       <header style={{ position:'relative', zIndex:20, maxWidth:980, margin:'0 auto', padding:'16px 20px 0', display:'flex', alignItems:'center', justifyContent:'space-between', fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif" }}>
         <Link href="/" style={{ display:'flex', alignItems:'center', gap:10, textDecoration:'none', color:'white' }}>
           <span style={{ fontSize:20, filter:'drop-shadow(0 0 8px rgba(251,191,36,0.6))' }}>←</span>
-          <span style={{ fontSize:11, fontWeight:900, letterSpacing:'0.2em', textTransform:'uppercase', color:'rgba(255,255,255,0.5)' }}>REBEL ANTS</span>
+          <span style={{ fontSize:11, fontWeight:900, letterSpacing:'0.2em', textTransform:'uppercase', color:'rgba(255,255,255,0.5)' }} className="fw-home">REBEL ANTS</span>
         </Link>
         <div style={{ display:'flex', alignItems:'center', gap:12 }}>
-          <div style={{ fontSize:13, fontWeight:900, letterSpacing:'0.1em', color:'#fbbf24', filter:'drop-shadow(0 0 8px rgba(251,191,36,0.5))' }}>
-            ⚡ {balance} <span style={{ fontSize:10, color:'rgba(251,191,36,0.6)' }}>{currency}</span>
-          </div>
+          <style>{"@media(max-width:700px){.fw-home{display:none}}"}</style><a href="#boards" className="lb-go" style={{ fontWeight: 700, fontSize: 14, color: "#fff", textDecoration: "none", padding: "11px 15px", borderRadius: 999, border: "1px solid rgba(255,255,255,.28)", background: "rgba(0,0,0,.55)", fontFamily: "'Zen Kaku Gothic New',system-ui,sans-serif" }}>Leaderboards</a>
+          <PlayerBar pts={pts} link={false} small />
           <button onPointerDown={e=>{e.preventDefault();toggleMute();}} title={muted?"Unmute":"Mute"}
             style={{ background:'rgba(0,0,0,0.4)', border:'1px solid rgba(255,255,255,0.15)', borderRadius:20, padding:'6px 12px', cursor:'pointer', fontSize:15, color:'rgba(255,255,255,0.8)', minWidth:40 }}>
             {muted ? '🔇' : '🔊'}

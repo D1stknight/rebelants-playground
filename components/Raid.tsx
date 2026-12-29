@@ -58,6 +58,8 @@ import { ALIKE, alike, calcSquadCost, CRATES, isRaidLevel, isSquad, knowsLine, r
 import FortPanel, { SignMark } from "./Raid3D/FortPanel";
 import SquadBuilder from "./Raid3D/SquadBuilder";
 import BuyPointsModal from "./BuyPointsModal";
+import PlayerBar from "./arena/PlayerBar";
+import Legends, { arcade, type LData } from "./arena/Legends";
 import RaidBattle3D from "./Raid3D/RaidBattle3D";
 import { SIGN } from "./Raid3D/signs";
 import CaptainPicker, { captainsFor, loadPicks, savePicks, type BattleCaptain, type CaptainPick } from "./Raid3D/CaptainPicker";
@@ -72,12 +74,6 @@ type Prize =
   | { type: "nft"; label: string; meta?: any }
   | { type: "merch"; label: string; meta?: any };
 
-type RaidLeaderboards = {
-  topCommanders: { playerId: string; playerName?: string; score: number }[];
-  brutalRaids:   { playerId: string; playerName?: string; score: number }[];
-  ultraHaul:     { playerId: string; playerName?: string; ts: number }[];
-  recentRaids:   { playerId: string; playerName?: string; rarity: Rarity; survivors: number; ts: number; pointsAwarded: number }[];
-};
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -391,148 +387,11 @@ function RaidResultModal({ slots, rarity, prize, onClose, fort, knew,
   );
 }
 
-// ── Leaderboards (4 panels always visible) ────────────────────────────────────
-
-function RaidLeaderboardPanel({ lb }: { lb: RaidLeaderboards }) {
-  function shortId(id: string, name?: string) {
-    if (name && name !== "guest") return name;
-    if (id.startsWith("discord:")) return id.slice(8,18) + "…";
-    if (id.startsWith("wallet:"))  return id.slice(7,13) + "…";
-    return id.slice(0,12) + "…";
-  }
-
-  function timeAgo(ts: number) {
-    const s = Math.floor((Date.now()-ts)/1000);
-    if (s < 60) return `${s}s ago`;
-    if (s < 3600) return `${Math.floor(s/60)}m ago`;
-    if (s < 86400) return `${Math.floor(s/3600)}h ago`;
-    return `${Math.floor(s/86400)}d ago`;
-  }
-
-  const rarityColor: Record<Rarity, string> = { ultra:"#fbbf24", rare:"#60a5fa", common:"#34d399", none:"#f87171" };
-  const medals = ["🥇","🥈","🥉","4.","5."];
-
-  const panelStyle: React.CSSProperties = {
-    flex: "1 1 220px",
-    borderRadius: 14,
-    border: "1px solid rgba(255,255,255,.1)",
-    background: "rgba(0,0,0,.35)",
-    overflow: "hidden",
-    minWidth: 0,
-  };
-
-  const headerStyle: React.CSSProperties = {
-    padding: "10px 12px",
-    borderBottom: "1px solid rgba(255,255,255,.08)",
-    fontSize: 11, fontWeight: 900,
-    letterSpacing: "0.06em",
-    background: "rgba(0,0,0,.2)",
-  };
-
-  const rowStyle: React.CSSProperties = {
-    display: "flex", justifyContent: "space-between", alignItems: "center",
-    padding: "6px 12px", borderBottom: "1px solid rgba(255,255,255,.04)",
-    fontSize: 12,
-  };
-
-  const emptyStyle: React.CSSProperties = {
-    padding: "20px 12px", fontSize: 12, opacity: 0.35, textAlign: "center",
-  };
-
-  const scrollStyle: React.CSSProperties = {
-    maxHeight: 180, overflowY: "auto",
-  };
-
-  return (
-    <div style={{ marginTop: 20 }}>
-      <div style={{ fontSize: 12, fontWeight: 800, opacity: 0.7, marginBottom: 10, letterSpacing: "0.06em" }}>
-        ⚔️ RAID LEADERBOARDS
-      </div>
-      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-
-        {/* Top Commanders */}
-        <div style={panelStyle}>
-          <div style={{ ...headerStyle, color: "#fbbf24" }}>🏆 Top Commanders</div>
-          <div style={{ ...scrollStyle }}>
-            {lb.topCommanders.length === 0
-              ? <div style={emptyStyle}>No raids yet. Be first. 🐜</div>
-              : lb.topCommanders.slice(0,5).map((e,i) => (
-                <div key={i} style={rowStyle}>
-                  <span style={{ opacity: 0.55, width: 22 }}>{medals[i]}</span>
-                  <span style={{ flex: 1, marginLeft: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{shortId(e.playerId, e.playerName)}</span>
-                  <span style={{ color: "#fbbf24", fontWeight: 900, marginLeft: 8, whiteSpace: "nowrap" }}>{e.score} REBEL</span>
-                </div>
-              ))
-            }
-          </div>
-          <div style={{ padding: "4px 12px 8px", fontSize: 9, opacity: 0.35 }}>Total REBEL earned across all games</div>
-        </div>
-
-        {/* Most Brutal */}
-        <div style={panelStyle}>
-          <div style={{ ...headerStyle, color: "#34d399" }}>💀 Most Brutal</div>
-          <div style={scrollStyle}>
-            {lb.brutalRaids.length === 0
-              ? <div style={emptyStyle}>No raids yet. 🐜</div>
-              : lb.brutalRaids.slice(0,5).map((e,i) => (
-                <div key={i} style={rowStyle}>
-                  <span style={{ opacity: 0.55, width: 22 }}>{medals[i]}</span>
-                  <span style={{ flex: 1, marginLeft: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{shortId(e.playerId, e.playerName)}</span>
-                  <span style={{ color: "#34d399", fontWeight: 900, marginLeft: 8, whiteSpace: "nowrap" }}>{e.score} wins 🐜</span>
-                </div>
-              ))
-            }
-          </div>
-          <div style={{ padding: "4px 12px 8px", fontSize: 9, opacity: 0.35 }}>Most total wins across all games</div>
-        </div>
-
-        {/* Ultra Hall */}
-        <div style={panelStyle}>
-          <div style={{ ...headerStyle, color: "#fbbf24" }}>✨ Ultra Hall of Fame</div>
-          <div style={scrollStyle}>
-            {lb.ultraHaul.length === 0
-              ? <div style={emptyStyle}>No Ultra hauls yet. Can you be first? 🏆</div>
-              : lb.ultraHaul.slice(0,5).map((e,i) => (
-                <div key={i} style={rowStyle}>
-                  <span style={{ fontSize: 14 }}>✨</span>
-                  <span style={{ flex: 1, marginLeft: 8, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{shortId(e.playerId, e.playerName)}</span>
-                  <span style={{ color: "#fbbf24", fontWeight: 900, fontSize: 10, marginLeft: 8, whiteSpace: "nowrap" }}>{timeAgo(e.ts)}</span>
-                </div>
-              ))
-            }
-          </div>
-          <div style={{ padding: "4px 12px 8px", fontSize: 9, opacity: 0.35 }}>Players who landed an Ultra crate on this game</div>
-        </div>
-
-        {/* Recent Raids */}
-        <div style={panelStyle}>
-          <div style={{ ...headerStyle, color: "#60a5fa" }}>🐜 Recent Raids</div>
-          <div style={scrollStyle}>
-            {lb.recentRaids.length === 0
-              ? <div style={emptyStyle}>Quiet at the front. For now. 🐜</div>
-              : lb.recentRaids.slice(0,5).map((e,i) => (
-                <div key={i} style={rowStyle}>
-                  <span style={{ color: rarityColor[e.rarity], fontSize: 13, width: 18 }}>
-                    {e.rarity==="ultra"?"🏆":e.rarity==="rare"?"⚔️":e.rarity==="common"?"✅":"💀"}
-                  </span>
-                  <span style={{ flex: 1, marginLeft: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 11 }}>{shortId(e.playerId, e.playerName)}</span>
-                  <span style={{ color: "#34d399", fontSize: 10, marginLeft: 4, whiteSpace: "nowrap" }}>{e.pointsAwarded > 0 ? `+${e.pointsAwarded} REBEL` : '💀 No loot'}/{SQUAD_SIZE}🐜</span>
-                  <span style={{ opacity: 0.35, fontSize: 9, marginLeft: 6, whiteSpace: "nowrap" }}>{timeAgo(e.ts)}</span>
-                </div>
-              ))
-            }
-          </div>
-          <div style={{ padding: "4px 12px 8px", fontSize: 9, opacity: 0.35 }}>Latest raids on this game only</div>
-        </div>
-
-      {/* Copyright */}
-      <div style={{ textAlign:"center", padding:"10px 0 6px", fontSize:10, opacity:0.28, color:"white", letterSpacing:"0.05em", userSelect:"none", pointerEvents:"none" }}>
-        © 2026 Rebel Ants LLC · Developed by Miguel Concepcion
-      </div>
-      </div>
-    </div>
-  );
-}
+// ── Leaderboards ── the raid's own two and the arcade's four, on the screen every game has (components/arena/Legends.tsx)
+const raidLegends = (s: any): LData | null => {
+  if (!s) return null; const raids = (s.recentWins || []).filter((w: any) => w?.game === "expedition"), who = (w: any) => ({ playerId: String(w.playerId || "guest"), playerName: w.playerName || "guest" }), when = (ts: number) => { const m = Math.max(1, Math.round((Date.now() - ts) / 60000)); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; }, all = arcade(s), by = (id: string) => all.boards.find((b) => b.id === id)!;
+  return { groups: [{ name: "The Raid", boards: [{ ...by("earned"), label: "Top Commanders" }, { ...by("wins"), label: "Most Brutal" }, { id: "ultra", label: "Ultra Hall of Fame", say: "Players who brought home an Ultra crate from a raid", empty: "No Ultra haul yet. Be the first.", rows: raids.filter((w: any) => w.rarity === "ultra").map((w: any) => ({ ...who(w), text: when(w.ts) })) }, { id: "raids", label: "Recent Raids", say: "The latest raids", rows: raids.map((w: any) => ({ ...who(w), text: w.pointsAwarded > 0 ? `+${Number(w.pointsAwarded).toLocaleString()} REBEL` : w.prize?.label || "No loot", sub: `${w.rarity === "none" ? "lost" : `${w.rarity} crate`}, ${when(w.ts)}` })) }] }, { ...all, boards: [by("balance"), by("recent")] }] };
+};
 
 // ── Main Component ─────────────────────────────────────────────────────────────
 
@@ -577,7 +436,7 @@ export default function Raid() {
     return () => { cancelled=true; };
   }, []);
 
-  const { balance, devGrant, refresh, remainingDaily, capBank, dailyCap, totalEarnRoom } = usePoints(effectivePlayerId);
+  const pts = usePoints(effectivePlayerId), { balance, devGrant, refresh, remainingDaily, capBank, dailyCap, totalEarnRoom } = pts;
 
   const [profile, setProfile] = useState<any>(()=>{ try{return loadProfile();}catch{return {};} });
   useEffect(() => {
@@ -649,6 +508,7 @@ export default function Raid() {
     if (!effectivePlayerId) return;
     fetch(`/api/points/claim?playerId=${encodeURIComponent(effectivePlayerId)}`,{cache:"no-store"})
       .then(r=>r.json()).then(j=>{ if(j?.ok) setDailyClaimed(!!j.claimed); }).catch(()=>{});
+    const h = () => setDailyClaimed(true); window.addEventListener("ra:claimed", h); return () => window.removeEventListener("ra:claimed", h); // claimed in the player bar
   }, [effectivePlayerId]);
 
   async function claimDailyNow() {
@@ -660,7 +520,7 @@ export default function Raid() {
       const j = await r.json().catch(()=>null);
       if (!r.ok||!j?.ok){setClaimStatus(j?.error||"Claim failed.");return;}
       setClaimStatus(j?.alreadyClaimed?"Already claimed ✅":`+${j?.added||(pointsConfig as any).dailyClaim} ${(pointsConfig as any).currency} ✅`);
-      setDailyClaimed(true); await refresh();
+      setDailyClaimed(true); window.dispatchEvent(new Event("ra:claimed")); await refresh();
     } catch(e:any){setClaimStatus(e?.message||"Error");}
     finally{setClaimBusy(false);}
   }
@@ -743,33 +603,15 @@ export default function Raid() {
   const needMore   = Math.max(0, totalCost - balance);
 
   // Leaderboards
-  const [lb, setLb] = useState<RaidLeaderboards>({ topCommanders:[], brutalRaids:[], ultraHaul:[], recentRaids:[] });
+  const [lb, setLb] = useState<any>(null); // api/leaderboard/summary
 
   const loadLb = useCallback(async () => {
     try {
-      const r = await fetch("/api/leaderboard/summary",{cache:"no-store"});
+      const r = await fetch("/api/leaderboard/summary?top=15",{cache:"no-store"});
       const j = await r.json().catch(()=>null);
       if (!r.ok||!j?.ok) return;
 
-      // Filter recentWins to expedition only
-      const allRecent = Array.isArray(j.recentWins) ? j.recentWins : [];
-      const raidRecent = allRecent.filter((w:any) => w?.game === "expedition");
-
-      // Ultra haul: expedition wins with ultra rarity
-      const ultraWins = raidRecent
-        .filter((w:any) => w?.rarity === "ultra")
-        .map((w:any) => ({ playerId: w.playerId, playerName: w.playerName, ts: w.ts }));
-
-      setLb({
-        topCommanders: Array.isArray(j.earned) ? j.earned : [],
-        brutalRaids:   Array.isArray(j.wins)   ? j.wins   : [],
-        ultraHaul:     ultraWins,
-        recentRaids:   raidRecent.map((w:any) => ({
-          playerId: w.playerId, playerName: w.playerName,
-          rarity: w.rarity, survivors: w.survivors||0,
-          ts: w.ts, pointsAwarded: w.pointsAwarded||0,
-        })),
-      });
+      setLb(j);
     } catch {}
   }, []);
 
@@ -946,9 +788,8 @@ export default function Raid() {
         </Link>
         <h1 style={{ margin:0, whiteSpace:'nowrap', fontSize:'clamp(20px,3.2vw,32px)', fontWeight:900, letterSpacing:'0.08em', color:'#7fe3ff', textShadow:'0 0 22px rgba(34,211,238,.55)' }}>THE RAID</h1>
         <div style={{ display:'flex', alignItems:'center', gap:12 }}>
-          <div style={{ fontSize:13, fontWeight:900, letterSpacing:'0.1em', color:'#fbbf24', filter:'drop-shadow(0 0 8px rgba(251,191,36,0.5))' }}>
-            ⚡ {balance} <span style={{ fontSize:10, color:'rgba(251,191,36,0.6)' }}>REBEL</span>
-          </div>
+          <style>{"@media(max-width:900px){.lb-go{display:none}}"}</style><a href="#boards" className="lb-go" style={{ fontWeight: 700, fontSize: 14, color: "#fff", textDecoration: "none", padding: "11px 15px", borderRadius: 999, border: "1px solid rgba(255,255,255,.28)", background: "rgba(0,0,0,.55)", fontFamily: "'Zen Kaku Gothic New',system-ui,sans-serif" }}>Leaderboards</a>
+          <PlayerBar pts={pts} link={false} small />
           <button onPointerDown={e=>{e.preventDefault();toggleRaidMute();}}
             style={{ background:'rgba(0,0,0,0.4)', border:'1px solid rgba(255,255,255,0.15)', borderRadius:20, padding:'6px 12px', cursor:'pointer', fontSize:15, color:'rgba(255,255,255,0.8)', minWidth:40, minHeight:40, touchAction:'manipulation' }}>
             {raidMuted ? '🔇' : '🔊'}
@@ -1088,7 +929,7 @@ export default function Raid() {
         </div>
 
         <div style={{ borderRadius:18, border:'1px solid rgba(34,211,238,0.15)', background:'rgba(3,10,28,0.7)', backdropFilter:'blur(12px)', padding:16, boxShadow:'0 0 30px rgba(6,182,212,0.08)' }}>
-          <RaidLeaderboardPanel lb={lb} />
+          <div id="boards" style={{ marginTop: 20 }}><Legends title="Legends of the Raid" art="/legends/raid.webp" accent="#7fe3ff" families={["raid"]} data={raidLegends(lb)} /></div>
         </div>
 
         <div style={{ textAlign:'center', padding:'16px 0 4px', fontSize:10, opacity:0.25, color:'white', letterSpacing:'0.06em', userSelect:'none', fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", textTransform:'uppercase' }}>
