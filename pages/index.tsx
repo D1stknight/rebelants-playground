@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import HallButton from "../components/hall/HallButton";
+import PlayerBar from "../components/arena/PlayerBar";
 import { OLD_NAME_PIN_NOTE } from '../lib/commanderPins';
 import { loadProfile, saveProfile, signOutProfile } from '../lib/profile';
 import { getEffectivePlayerId } from '../lib/profile';
@@ -164,6 +165,7 @@ export default function LandingPage() {
       } catch {}
     };
     refresh();
+    window.addEventListener('ra:claimed', refresh); return () => window.removeEventListener('ra:claimed', refresh); // claimed in the player bar
   }, [effectiveId]);
 
   // Countdown tick
@@ -264,7 +266,7 @@ export default function LandingPage() {
       const r = await fetch('/api/points/claim', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ playerId: effectiveId, amount: dailyClaimAmount }) });
       const j = await r.json().catch(()=>null);
       if (!r.ok || !j?.ok) { setClaimMsg(j?.error === 'already_claimed' ? 'Already claimed today!' : 'Claim failed'); }
-      else { setClaimMsg(`+${j.added || 200} REBEL claimed!`); await pts.refresh(); }
+      else { setClaimMsg(`+${j.added || 200} REBEL claimed!`); window.dispatchEvent(new Event('ra:claimed')); await pts.refresh(); }
     } catch { setClaimMsg('Error — try again'); }
     setTimeout(() => setClaimMsg(''), 3000);
   }, [effectiveId, pts]);
@@ -503,6 +505,9 @@ export default function LandingPage() {
             </div>
           </div>
         )}
+
+        {/* who is playing (top left, as in Rebel Universe) */}
+        <div style={{ position:'fixed', top:14, left:14, zIndex:90 }}><PlayerBar link={false} /></div>
 
         {/* ── MUTE BUTTON ── */}
         <button
