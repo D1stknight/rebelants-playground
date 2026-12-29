@@ -63,7 +63,7 @@ export class Run {
     const i = this.input, m = this.me; for (const d of DIRS) { if (i[d] && !this.hold[d]) this.order = [d, ...this.order.filter((q) => q !== d)]; this.hold[d] = i[d]; }
     const held = this.order.filter((d) => i[d]), my = Math.floor(m.y), mx = Math.floor(m.x), want = held.find((d) => !this.wall(my + DIRV[d][1], mx + DIRV[d][0])) || held[0] || null; if (want) { m.want = want; if (this.swing <= 0) this.face = want; }
     if (this.rush > 0) this.rush -= dt; m.speed = RUN * (this.ronin ? 1.08 : 1) * (this.rush > 0 ? 1.45 : 1) * (this.swing > 0 ? 0.45 : 1) * (this.casting > 0 ? 0 : 1);
-    if (i.strike && !this.hold.strike && this.swing <= 0 && this.casting <= 0) this.blow(); this.hold.strike = i.strike; if (this.swing > 0 && this.swingT > 0.09) this.cut();
+    if (i.strike && !this.hold.strike && this.swing <= 0 && this.casting <= 0) this.blow(); this.hold.strike = i.strike; if (this.swing > 0 && this.swingT > 0.115) this.cut();
     if (i.power && !this.hold.power && this.power >= 1 && this.casting <= 0) { this.power = 0; this.casting = 1.1; this.safe = Math.max(this.safe, 1.8); this.say("cast", m.x, m.y); } this.hold.power = i.power; if (this.casting > 0) { const a = this.casting; this.casting -= dt; if (a > 0.45 && this.casting <= 0.45) this.magic(); }
     this.go(m, dt, want); if (m.dir && this.swing <= 0) this.face = m.dir;
     if (this.decoy) { this.decoy.t -= dt; if (this.decoy.t <= 0) this.decoy = null; } if (this.combo) { this.comboT -= dt; if (this.comboT <= 0) { this.combo = 0; this.mult = 1; } }
