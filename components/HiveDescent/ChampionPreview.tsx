@@ -5,14 +5,15 @@ import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Html } from "@react-three/drei";
 import type { Group } from "three";
 import ArenaCharacter, { preloadFaction } from "../arena/ArenaCharacter";
+import UniverseCharacter, { type Move, hasChampion, preloadUniverse, StandIn } from "../arena/UniverseCharacter";
 import { Atmosphere, Ground, Motes, Tunnel } from "./DescentStage";
 import { BIOMES, type Biome } from "./biomes";
 
 const FONT = "'Noto Serif JP', 'Hiragino Mincho ProN', serif";
 
-function Look({ x }: { x: number }) {
+function Look({ x, y }: { x: number; y: number }) {
   const { camera } = useThree();
-  useEffect(() => { camera.position.set(x, 1.3, 3.7); camera.lookAt(x * 0.85, 0.95, 0); }, [camera, x]);
+  useEffect(() => { camera.position.set(x, 1.3 - y * 0.4, 3.7 + y * 1.6); camera.lookAt(x * 0.85, 0.95 - y, 0); }, [camera, x, y]);
   return null;
 }
 
@@ -22,13 +23,14 @@ function Turntable({ children }: { children: React.ReactNode }) {
   return <group ref={g}>{children}</group>;
 }
 
-export default function ChampionPreview({ factionId, biome = BIOMES[0], x = 0, style }: { factionId: string; biome?: Biome; x?: number; style?: React.CSSProperties }) {
-  useEffect(() => { preloadFaction(factionId); }, [factionId]);
+export default function ChampionPreview({ factionId, own = null, moves, biome = BIOMES[0], x = 0, y = 0, style }: { /** recorded moves he goes through, again and again (the screen after a run) */ moves?: Move[]; factionId: string; own?: { body: string; sword: string } | null; y?: number; biome?: Biome; x?: number; style?: React.CSSProperties }) {
+  useEffect(() => { if (hasChampion(factionId)) preloadUniverse(factionId); else preloadFaction(factionId); }, [factionId]);
+  const act = { anim: (moves ? "win" : "idle") as "win" | "idle", animKey: 0, moves };
   return (
     <div style={{ position: "absolute", inset: 0, ...style }}>
       <Canvas dpr={[1, 1.5]} shadows gl={{ alpha: true, antialias: true }} camera={{ position: [x, 1.35, 3.6], fov: 40, near: 0.1, far: 40 }} style={{ position: "absolute", inset: 0 }}>
         <Atmosphere biome={biome} />
-        <Look x={x} />
+        <Look x={x} y={y} />
         <ambientLight color={biome.ambientColor} intensity={1.0} />
         <hemisphereLight args={[biome.keyLightColor, biome.skyBottom, 0.6]} />
         <directionalLight position={[2, 4, 3]} intensity={1.8} color={biome.keyLightColor} castShadow shadow-mapSize={[1024, 1024]} />
@@ -39,7 +41,9 @@ export default function ChampionPreview({ factionId, biome = BIOMES[0], x = 0, s
         <Motes color={biome.particleColor} />
         <Suspense fallback={<Html center zIndexRange={[5, 0]} style={{ pointerEvents: "none" }}><div style={{ fontFamily: FONT, letterSpacing: "0.4em", fontSize: 12, color: biome.particleColor, whiteSpace: "nowrap", textShadow: "0 0 20px #000", animation: "hdPulse 1.2s ease-in-out infinite" }}>◆ SUMMONING ◆</div><style>{`@keyframes hdPulse{0%,100%{opacity:.35}50%{opacity:1}}`}</style></Html>}>
           <Turntable>
-            <ArenaCharacter key={factionId} factionId={factionId} anim="idle" animKey={0} position={[0, 0, 0.2]} rotationY={0} holdOn={["lose"]} />
+            {hasChampion(factionId)
+              ? <StandIn key={own?.body || factionId} instead={<UniverseCharacter key={factionId} factionId={factionId} {...act} position={[0, 0, 0.2]} rotationY={0} />}><UniverseCharacter own={own} factionId={factionId} {...act} position={[0, 0, 0.2]} rotationY={0} /></StandIn>
+              : <ArenaCharacter key={factionId} factionId={factionId} anim="idle" animKey={0} position={[0, 0, 0.2]} rotationY={0} holdOn={["lose"]} />}
           </Turntable>
         </Suspense>
       </Canvas>

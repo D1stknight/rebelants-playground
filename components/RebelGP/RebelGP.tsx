@@ -1,196 +1,122 @@
-// components/RebelGP/RebelGP.tsx
-// Rebel Grand Prix — paddock (pick your ant + kart + track) → race → results. Entry costs REBEL, finishing place pays out.
+// components/RebelGP/RebelGP.tsx — Rebel Grand Prix: the start screen (driver, car, track, all on one page), the race, the result.
+// The entry costs REBEL, the finishing place pays out.
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { usePoints } from "../../lib/usePoints";
 import { loadProfile, getEffectivePlayerId } from "../../lib/profile";
 import { pointsConfig as defaultPointsConfig } from "../../lib/pointsConfig";
-import { CHASSIS, CUPS, GP_DEFAULT_COST, GP_PAYOUT, GP_PLACE_POINTS, ITEMS, TRACKS, type ChassisId, type TrackMeta } from "../../lib/rgpConfig";
+import { CHASSIS, CUPS, GP_DEFAULT_COST, GP_PAYOUT, GP_POWER, FACTION_PAINT, ITEMS, RONIN, TRACKS, type ChassisId, type ItemId } from "../../lib/rgpConfig";
 import { DESCENT_FACTIONS } from "../../lib/descentConfig";
-import { preloadTrack, ord } from "./engine";
-import GameBoards, { recordBoardRun } from "../GameBoards";
+import type { FactionId } from "../../lib/factionWarsSoloRules";
+import { recordBoardRun } from "../GameBoards";
+import MyRebels from "../arena/MyRebels";
+import PlayerBar from "../arena/PlayerBar";
+import { GameLegends } from "../arena/Legends";
+import { back } from "../BountyHunters/BountyHunters";
+import { useOwnRebels } from "../useOwnRebels";
+import { makeTrack, mapOf } from "./tracks";
+import { ord } from "./sim";
+import { ItemIcon } from "./icons";
+import { TITLE, TEXT } from "../HiveDescent/CardFace";
 
-function retryChunk(e: any): never {
-  try { const key = "ra:gp:chunkRetry"; const last = Number(sessionStorage.getItem(key) || 0); if (Date.now() - last > 30000) { sessionStorage.setItem(key, String(Date.now())); const u = new URL(location.href); u.searchParams.set("r", String(Date.now())); location.replace(u.toString()); } } catch {}
-  throw e;
-}
-const RaceView = dynamic(() => import("./RaceView").catch(retryChunk), { ssr: false, loading: () => <div style={{ position: "fixed", inset: 0, background: "#000", color: "#ffd166", display: "flex", alignItems: "center", justifyContent: "center", fontFamily: "'Noto Serif JP', serif", letterSpacing: "0.3em", fontSize: 12 }}>ROLLING TO THE GRID…</div> });
+function retryChunk(e: any): never { try { const key = "ra:gp:chunkRetry", last = Number(sessionStorage.getItem(key) || 0); if (Date.now() - last > 30000) { sessionStorage.setItem(key, String(Date.now())); const u = new URL(location.href); u.searchParams.set("r", String(Date.now())); location.replace(u.toString()); } } catch { /* */ } throw e; }
+const RaceView = dynamic(() => import("./RaceView").catch(retryChunk), { ssr: false, loading: () => <div style={{ position: "fixed", inset: 0, background: "#07060a" }} /> });
 
-type Phase = "lobby" | "race" | "result";
-const FONT = "'Noto Serif JP', 'Hiragino Mincho ProN', serif";
-const BEST_KEY = "ra:gp:best";
+const OPEN = typeof location !== "undefined" && /testing|localhost/.test(location.hostname);   // on Testing every cup can be tried
 type Best = Record<string, { place: number; time: number }>;
-function loadBest(): Best { try { return JSON.parse(localStorage.getItem(BEST_KEY) || "{}"); } catch { return {}; } }
-function fmt(t: number) { const m = Math.floor(t / 60), s = t - m * 60; return `${m}:${s.toFixed(2).padStart(5, "0")}`; }
+/** places from the first version count for the cups; its times do not, the circuits are new */
+function loadBest(): Best { try { const n = JSON.parse(localStorage.getItem("ra:gp:best2") || "{}"), o = JSON.parse(localStorage.getItem("ra:gp:best") || "{}"); for (const k in o) if (!n[k]) n[k] = { place: Number(o[k]?.place) || 8, time: 0 }; return n; } catch { return {}; } }
+const clock = (t: number) => `${Math.floor(t / 60)}:${(t % 60).toFixed(2).padStart(5, "0")}`, get = (k: string, d: string) => { try { return localStorage.getItem(k) || d; } catch { return d; } }, put = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* */ } };
 
-const RebelGP: React.FC = () => {
-  const [pid, setPid] = useState("guest");
-  useEffect(() => { const u = () => { try { setPid(getEffectivePlayerId(loadProfile()) || "guest"); } catch { setPid("guest"); } }; u(); window.addEventListener("ra:identity-changed", u); return () => window.removeEventListener("ra:identity-changed", u); }, []);
-  const { balance, spend, earn, refresh, runOf } = usePoints(pid);
-  const [cfg, setCfg] = useState<any>(defaultPointsConfig);
-  useEffect(() => { (async () => { try { const r = await fetch("/api/config", { cache: "no-store" }); const j = await r.json().catch(() => null); if (r.ok && j?.pointsConfig) setCfg((p: any) => ({ ...p, ...j.pointsConfig })); } catch {} })(); }, []);
-  const cost = Number(cfg?.gpCost ?? GP_DEFAULT_COST);
+const CSS = `#rebel-support{display:none!important}
+.gp{position:fixed;inset:0;z-index:40;color:#f7f1e8;font:500 15.5px/1.4 ${TEXT};overflow:hidden;background:radial-gradient(ellipse 60% 62% at 50% 44%,color-mix(in srgb,var(--c) 26%,#16121c),#0a080d 72%)}.gp *{box-sizing:border-box}.gp button{font:inherit;color:inherit;cursor:pointer;background:none;border:0;padding:0;text-align:left}.gp button:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.gp h1{margin:0;font:800 30px/1 ${TITLE};color:#ffe3ab}.gp h2{margin:0;font:800 clamp(34px,3.7vw,54px)/1 ${TITLE}}.gp h3{margin:0 0 8px;font:800 18px/1.1 ${TITLE};color:#ffe3ab}
+.gp .top{position:absolute;left:26px;right:26px;top:16px;display:flex;align-items:center;gap:14px;z-index:4}.gp .top>i{flex:1}.gp .b{min-height:42px;padding:0 16px!important;border-radius:10px;border:1px solid rgba(255,255,255,.22)!important;background:rgba(12,9,15,.7)!important;font-weight:700!important;display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.gp canvas{position:absolute;left:0;top:58px;height:calc(100% - 330px);width:100%;cursor:grab;touch-action:pan-y}
+.gp .l{position:absolute;left:26px;top:78px;width:282px;z-index:2}.gp .fs{display:grid;grid-template-columns:repeat(4,1fr);gap:7px}.gp .f{border-radius:10px;overflow:hidden;border:2px solid rgba(255,255,255,.14)!important;background:linear-gradient(#2a2430,#120e16)!important;text-align:center!important;position:relative;font-size:12px!important;font-weight:700!important;padding-bottom:3px!important}.gp .f span{display:block;height:58px;padding-top:4px}.gp .f img{height:100%;width:100%;object-fit:contain;object-position:50% 100%}.gp .f.th img{object-fit:cover}.gp .f[aria-pressed=true]{border-color:#ffd77a!important;background:linear-gradient(#5a4526,#1d1610)!important}.gp .f mark{position:absolute;left:0;right:0;top:0;background:#b3231c;color:#fff;font-size:10.5px;line-height:15px}
+.gp .own{margin-top:9px;width:100%;justify-content:center;border-color:#ffd77a!important;color:#ffd77a!important}.gp .ds{margin-top:11px;font-size:15px}.gp .ds b{color:#fff}.gp .ro{margin-top:9px;padding:8px 12px;border-left:4px solid #ff5a50;background:rgba(120,14,18,.45);border-radius:0 9px 9px 0;font-size:14.5px}
+.gp .r{position:absolute;right:26px;top:78px;width:282px;z-index:2}.gp .cs{display:grid;gap:6px}.gp .c{display:flex!important;align-items:center;gap:10px;min-height:44px;padding:0 13px!important;border-radius:10px;border:2px solid rgba(255,255,255,.14)!important;background:rgba(12,9,15,.62)!important;font-weight:700!important}.gp .c small{margin-left:auto;font-size:13px;opacity:.75;font-weight:500}.gp .c[aria-pressed=true]{border-color:#ffd77a!important;background:rgba(96,72,34,.6)!important}
+.gp .st{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;align-items:center;margin-top:12px;font-size:14px}.gp .st i{height:8px;border-radius:4px;background:rgba(255,255,255,.14);overflow:hidden;display:block}.gp .st i::after{content:"";display:block;height:100%;width:var(--w);background:#ffd77a;border-radius:4px;transition:width .3s}
+.gp .nm{position:absolute;left:0;right:0;bottom:262px;text-align:center;pointer-events:none;z-index:2;text-shadow:0 3px 16px #000}.gp .nm p{margin:5px 0 0;font-size:16px}
+.gp .bt{position:absolute;left:0;right:0;bottom:0;height:244px;padding:14px 26px 18px;display:grid;grid-template-rows:auto 1fr;gap:11px;z-index:3}.gp .cu{display:flex;gap:7px;overflow-x:auto;scrollbar-width:none;justify-content:center}.gp .cu button{flex:0 0 auto;min-height:38px;padding:0 13px;border-radius:9px;border:2px solid transparent;background:rgba(255,255,255,.08);font-weight:700;font-size:14.5px}.gp .cu button[aria-pressed=true]{border-color:var(--k);color:var(--k);background:rgba(0,0,0,.5)}.gp .cu button.x{opacity:.5}
+.gp .ts{display:flex;gap:12px;justify-content:center;align-items:stretch;min-height:0}.gp .t{position:relative;width:236px;border-radius:13px;overflow:hidden;border:2px solid rgba(255,255,255,.16)!important;background:#14101a center/cover;padding:11px 13px!important;display:flex!important;flex-direction:column;justify-content:flex-end}.gp .t::before{content:"";position:absolute;inset:0;background:linear-gradient(rgba(6,4,9,.12),rgba(6,4,9,.9) 78%)}.gp .t>*{position:relative}.gp .t b{font:800 19px/1.1 ${TITLE}}.gp .t small{font-size:13.5px;opacity:.9}.gp .t svg{position:absolute;right:9px;top:8px;width:66px;height:66px;filter:drop-shadow(0 1px 4px #000)}.gp .t[aria-pressed=true]{border-color:var(--k)!important;box-shadow:0 0 0 2px var(--k)}
+.gp .go{border-radius:14px!important;min-width:262px;padding:0 26px!important;background:linear-gradient(#ffd77a,#e0901c)!important;color:#1b1204!important;font:800 30px/1.05 ${TITLE}!important;text-align:center!important}.gp .go small{display:block;font:700 15px/1.3 ${TEXT};margin-top:6px}.gp .go:disabled{filter:grayscale(.85) brightness(.6);cursor:not-allowed}
+.gp .ov{position:absolute;inset:0;z-index:20;background:rgba(8,6,12,.98);overflow:auto;padding:26px}.gp .in{max-width:940px;margin:0 auto}.gp .hw{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:22px 30px;margin-top:20px}.gp .hw p{margin:0 0 6px}.gp .li{display:grid;grid-template-columns:34px 1fr;gap:9px 12px;align-items:center}.gp .py{display:grid;grid-template-columns:auto auto;gap:4px 18px;justify-content:start}
+.gp .rs{position:absolute;inset:0;display:grid;grid-template-columns:1fr min(480px,44vw);align-items:center}.gp .rs canvas{left:-16%;width:100%;top:11%;height:78%;-webkit-mask:linear-gradient(90deg,#000 80%,transparent 98%);mask:linear-gradient(90deg,#000 80%,transparent 98%)}.gp .rs .q{grid-column:2;padding-right:44px;z-index:2}.gp .rs h2{font-size:clamp(70px,9vw,132px)}.gp .rs dl{display:grid;grid-template-columns:auto 1fr;gap:7px 20px;font-size:18px;margin:20px 0}.gp .rs dt{opacity:.75}.gp .rs dd{margin:0;font-weight:800}
+@media(max-width:1180px) and (min-width:821px) and (min-height:561px){.gp .t{width:200px}.gp .go{min-width:200px;font-size:24px!important}.gp .l,.gp .r{width:236px}}
+@media(max-height:720px) and (min-width:821px) and (min-height:561px){.gp .f span{height:44px}.gp .ds,.gp .st{display:none}.gp .bt{height:206px}.gp .nm{bottom:212px}.gp canvas{height:calc(100% - 270px)}.gp .t svg{width:52px;height:52px}.gp .c{min-height:37px}}
+@media(max-width:820px),(max-height:560px){.gp .f{font-size:10.5px!important}.gp{overflow-y:auto;position:relative;min-height:100vh;inset:auto}.gp .top{position:relative;left:0;right:0;top:0;padding:12px 14px;flex-wrap:wrap;gap:8px}.gp h1{font-size:23px;flex:1 1 100%;order:-1}.gp .top .plb{order:-1}.gp h1{flex:1 1 calc(100% - 198px)!important;order:-2!important;min-width:0;font-size:21px!important;white-space:nowrap}.gp .top>i{display:none}.gp .top .b{flex:1 1 auto;justify-content:center;padding:0 10px!important}.gp canvas,.gp .rs canvas{-webkit-mask:none;mask:none;position:relative;left:0;width:100%;height:210px;top:0}.gp .nm{position:relative;bottom:0;margin-top:16px}.gp .l,.gp .r{position:relative;left:0;right:0;top:0;width:auto;padding:12px 14px 0}.gp .fs{grid-template-columns:repeat(6,1fr)}.gp .f span{height:46px}.gp .cs{grid-template-columns:1fr 1fr}.gp .c small{display:none}.gp .bt{position:relative;height:auto;padding:16px 14px 104px;background:none}.gp .cu{justify-content:flex-start}.gp .ts{flex-wrap:wrap}.gp .t{width:100%;height:92px}.gp .go{position:fixed;left:14px;right:14px;bottom:calc(12px + env(safe-area-inset-bottom));min-height:70px;z-index:9;font-size:24px!important}.gp .rs{position:relative;display:block}.gp .rs .q{padding:0 18px 30px}}@media(min-width:700px) and (max-height:560px){.gp h1{flex:1 1 auto!important}}`;
 
-  const [phase, setPhase] = useState<Phase>("lobby");
-  const [cup, setCup] = useState<number>(1);
-  const [track, setTrack] = useState<TrackMeta>(TRACKS[0]);
-  const [faction, setFaction] = useState<string>(() => { try { return localStorage.getItem("ra:gp:faction") || localStorage.getItem("ra:bh:faction") || "samurai"; } catch { return "samurai"; } });
-  const [chassis, setChassis] = useState<ChassisId>(() => { try { return (localStorage.getItem("ra:gp:chassis") as ChassisId) || "soldier"; } catch { return "soldier"; } });
-  useEffect(() => { try { localStorage.setItem("ra:gp:faction", faction); localStorage.setItem("ra:gp:chassis", chassis); } catch {} }, [faction, chassis]);
-  const [best, setBest] = useState<Best>({});
-  useEffect(() => { setBest(loadBest()); }, []);
-  const [starting, setStarting] = useState(false);
-  const [err, setErr] = useState("");
-  const [result, setResult] = useState<{ place: number; time: number; paid: number; trackId: string } | null>(null);
-  const [narrow, setNarrow] = useState(false);
-  useEffect(() => { const f = () => setNarrow(window.innerWidth < 720); f(); window.addEventListener("resize", f); return () => window.removeEventListener("resize", f); }, []);
-  useEffect(() => { preloadTrack(track.id, [faction], [chassis]); }, [track, faction, chassis]);
+// the first season's fifteen tracks were other roads: their times stay in a tab of their own
+const FIRST: [string, string][] = [["j1", "Canopy Loop"], ["j2", "River Bend"], ["j3", "Grub Hollow GP"], ["s1", "Drain Circuit"], ["s2", "Acid Run"], ["s3", "The Sump 500"], ["f1", "Outer Wall Sprint"], ["f2", "Cannon Gallery"], ["f3", "Warden's Keep"], ["t1", "Brood Chambers"], ["t2", "Royal Gauntlet"], ["t3", "Corrupted Throne"], ["g1", "Picnic Table"], ["g2", "Lawnmower Alley"], ["g3", "Rebel Grand Prix"]];
+const BOARD_TRACKS = TRACKS.map((t) => ({ id: t.id, name: t.name, group: CUPS[t.cup - 1].name.replace(" Cup", "") })).concat(FIRST.map(([id, name]) => ({ id: `old-${id}`, name, group: "First season" })));
 
-  // a cup unlocks when every track of the previous cup has been finished top 3
-  const cupUnlocked = useCallback((c: number) => c === 1 || TRACKS.filter((t) => t.cup === c - 1).every((t) => (best[t.id]?.place ?? 99) <= 3), [best]);
-  const cupPoints = (c: number) => TRACKS.filter((t) => t.cup === c).reduce((s, t) => s + (best[t.id] ? GP_PLACE_POINTS[best[t.id].place - 1] : 0), 0);
-  const canStart = balance >= cost && !starting && cupUnlocked(track.cup);
+/** the car on its stand; drag it round */
+function Stand({ faction, chassis, own }: { faction: string; chassis: ChassisId; own: any }) {
+  const cv = useRef<HTMLCanvasElement>(null), g = useRef<any>(null), want = useRef<any>(null); want.current = [faction, chassis, own];
+  useEffect(() => { let dead = false, raf = 0, last = performance.now(); const low = matchMedia("(pointer:coarse)").matches || innerWidth < 760; void import("./garage").then(({ Garage }) => { if (dead || !cv.current) return; try { g.current = new (Garage as any)(cv.current, low); } catch { return; } void g.current.show(...want.current); const loop = (n: number) => { if (dead) return; raf = requestAnimationFrame(loop); if (!document.hidden) g.current.frame(Math.min(0.05, (n - last) / 1000)); last = n; }; raf = requestAnimationFrame(loop); }); return () => { dead = true; cancelAnimationFrame(raf); g.current?.dispose(); g.current = null; }; }, []);
+  useEffect(() => { void g.current?.show(faction, chassis, own); }, [faction, chassis, own]);
+  const x = useRef<number | null>(null); return <canvas ref={cv} aria-label="Your car" onPointerDown={(e) => { x.current = e.clientX; (e.target as HTMLElement).setPointerCapture(e.pointerId); if (g.current) g.current.drag = true; }} onPointerMove={(e) => { if (x.current === null || !g.current) return; const d = e.clientX - x.current; x.current = e.clientX; g.current.a += d * 0.009; g.current.v = d * 0.2; }} onPointerUp={() => { x.current = null; if (g.current) g.current.drag = false; }} onPointerCancel={() => { x.current = null; if (g.current) g.current.drag = false; }} />;
+}
+
+export default function RebelGP() {
+  const [pid, setPid] = useState("guest"); useEffect(() => { const u = () => { try { setPid(getEffectivePlayerId(loadProfile()) || "guest"); } catch { setPid("guest"); } }; u(); window.addEventListener("ra:identity-changed", u); return () => window.removeEventListener("ra:identity-changed", u); }, []);
+  const pts = usePoints(pid), { balance, spend, earn, refresh, runOf } = pts, [cfg, setCfg] = useState<any>(defaultPointsConfig);
+  useEffect(() => { void (async () => { try { const r = await fetch("/api/config", { cache: "no-store" }), j = await r.json().catch(() => null); if (r.ok && j?.pointsConfig) setCfg((p: any) => ({ ...p, ...j.pointsConfig })); } catch { /* */ } })(); }, []);
+  const cost = Number(cfg?.gpCost ?? GP_DEFAULT_COST), [phase, setPhase] = useState<"lobby" | "race" | "result">("lobby"), [go, setGo] = useState(0);
+  const [faction, setFaction] = useState(() => { const f = get("ra:gp:faction", "samurai"); return FACTION_PAINT[f] ? f : "samurai"; }), [chassis, setChassis] = useState<ChassisId>(() => { const c = get("ra:gp:chassis", "soldier"); return (CHASSIS.some((x) => x.id === c) ? c : "soldier") as ChassisId; }), [tid, setTid] = useState(() => { const t = get("ra:gp:track", "j1"); return TRACKS.some((x) => x.id === t) ? t : "j1"; });
+  useEffect(() => { put("ra:gp:faction", faction); put("ra:gp:chassis", chassis); put("ra:gp:track", tid); }, [faction, chassis, tid]);
+  const { own, keepOwn, arrived, chooseOwn } = useOwnRebels(); useEffect(() => { if (arrived) setFaction(arrived.f); }, [arrived]); const me = own[faction as FactionId] || null, mine = useMemo(() => (me ? { token: me.token, body: me.body, sword: me.sword } : null), [me]);
+  const [best, setBest] = useState<Best>({}); useEffect(() => { setBest(loadBest()); }, []);
+  const [busy, setBusy] = useState(false), [err, setErr] = useState(""), [res, setRes] = useState<{ place: number; time: number; paid: number; quick: boolean } | null>(null), [ov, setOv] = useState<"" | "how" | "boards" | "rebels">("");
+  const track = TRACKS.find((t) => t.id === tid)!, cup = CUPS[track.cup - 1], ch = CHASSIS.find((c) => c.id === chassis)!, f = DESCENT_FACTIONS.find((x) => x.id === faction) || DESCENT_FACTIONS[0], won = (c: number) => TRACKS.filter((t) => t.cup === c && (best[t.id]?.place ?? 9) <= 3).length, open = (c: number) => OPEN || c === 1 || won(c - 1) >= 2;
+  const maps = useMemo(() => TRACKS.filter((t) => t.cup === track.cup).map((t) => { const m = makeTrack(t.id); return { t, d: mapOf(m).d, laps: m.laps, big: m.jumps.filter((j) => j.gap).length }; }), [track.cup]);
+  const next = TRACKS.find((t) => t.n === track.n + 1);
 
   async function start() {
-    if (!canStart) return; setStarting(true); setErr("");
-    try { if ("ontouchstart" in window || navigator.maxTouchPoints > 0) { const el: any = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI: "hide" })?.catch?.(() => {}); } } catch {}
-    const s = await spend(cost, "gp");
-    if (!s?.ok) { setStarting(false); setErr("Couldn't charge the entry fee — check your REBEL balance."); try { (document.exitFullscreen || (document as any).webkitExitFullscreen)?.call(document); } catch {} return; }
-    setStarting(false); try { window.scrollTo(0, 0); } catch {} setPhase("race");
+    if (busy || balance < cost || !open(track.cup)) return; setBusy(true); setErr(""); try { if (matchMedia("(pointer:coarse)").matches) { const el: any = document.documentElement; (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI: "hide" })?.catch?.(() => {}); } } catch { /* */ }
+    const s = await spend(cost, "gp"); setBusy(false); if (!s?.ok) { setErr("The entry fee could not be paid. Check your REBEL and try again."); setPhase("lobby"); return; } try { window.scrollTo(0, 0); } catch { /* */ } setGo((n) => n + 1); setPhase("race");
   }
   const onEnd = useCallback(async (r: { place: number; time: number }) => {
-    const paid = Math.round(cost * (GP_PAYOUT[r.place - 1] ?? 0));
-    setResult({ ...r, paid, trackId: track.id }); setPhase("result");
-    try { if (document.fullscreenElement || (document as any).webkitFullscreenElement) (document.exitFullscreen || (document as any).webkitExitFullscreen)?.call(document); } catch {}
-    const key = Date.now();
-    if (paid > 0) { try { await earn(paid, "gp"); } catch {} }
-    try {
-      const prof = loadProfile(); const pname = (prof?.discordName || prof?.name || "guest").trim() || "guest";
-      await recordBoardRun({ game: "gp", playerId: pid, playerName: pname, runId: runOf("gp"), stats: { place: r.place, timeMs: Math.round((r.time || 0) * 1000), trackId: track.id } });
-      await fetch("/api/wins/add", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: `${key}-${Math.random().toString(36).slice(2, 7)}`, ts: key, game: "gp", runId: runOf("gp"), playerId: pid, playerName: pname, rarity: r.place === 1 ? (track.cup >= 4 ? "ultra" : "rare") : r.place <= 3 ? "common" : "none", pointsAwarded: paid, survivors: 9 - r.place, prize: null }) });
-    } catch {}
-    try { const b = loadBest(); const prev = b[track.id]; if (!prev || r.place < prev.place || (r.place === prev.place && r.time < prev.time)) b[track.id] = { place: r.place, time: r.time }; localStorage.setItem(BEST_KEY, JSON.stringify(b)); setBest(b); } catch {}
-    window.dispatchEvent(new Event("ra:leaderboards-refresh"));
-    await refresh().catch(() => {});
+    const paid = Math.round(cost * (GP_PAYOUT[r.place - 1] ?? 0)), b = loadBest(), was = b[track.id], quick = r.time > 0 && !!was?.time && r.time < was.time; setRes({ ...r, paid, quick }); setPhase("result");
+    try { if (document.fullscreenElement || (document as any).webkitFullscreenElement) (document.exitFullscreen || (document as any).webkitExitFullscreen)?.call(document); } catch { /* */ }
+    if (r.time > 0) { b[track.id] = { place: Math.min(r.place, was?.place ?? 9), time: was?.time ? Math.min(was.time, r.time) : r.time }; put("ra:gp:best2", JSON.stringify(b)); setBest(b); }
+    const ts = Date.now(), runId = runOf("gp"); if (paid > 0) { try { await earn(paid, "gp"); } catch { /* */ } }
+    try { const prof = loadProfile(), pname = (prof?.discordName || prof?.name || "guest").trim() || "guest"; await recordBoardRun({ game: "gp", playerId: pid, playerName: pname, runId, stats: { place: r.place, timeMs: Math.round((r.time || 0) * 1000), trackId: track.id } });
+      await fetch("/api/wins/add", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: `${ts}-${Math.random().toString(36).slice(2, 7)}`, ts, game: "gp", runId, playerId: pid, playerName: pname, rarity: r.place === 1 ? (track.cup >= 4 ? "ultra" : "rare") : r.place <= 3 ? "common" : "none", pointsAwarded: paid, survivors: 9 - r.place, prize: null }) }); } catch { /* */ }
+    window.dispatchEvent(new Event("ra:leaderboards-refresh")); await refresh().catch(() => {});
   }, [cost, earn, pid, refresh, runOf, track]);
 
-  if (phase === "race") return <RaceView trackId={track.id} faction={faction} chassis={chassis} onEnd={onEnd} onQuit={() => onEnd({ place: 8, time: 0 })} />;
-
-  if (phase === "result" && result) {
-    const t = TRACKS.find((x) => x.id === result.trackId) || track; const next = TRACKS.find((x) => x.n === t.n + 1); const podium = result.place <= 3;
-    const c = CUPS.find((x) => x.id === t.cup)!;
-    return (
-      <div style={{ minHeight: "100vh", color: "#fff", fontFamily: FONT, background: `radial-gradient(ellipse at center, ${podium ? "#3a2a00" : "#1a1030"} 0%, #05000a 60%, #000 100%)`, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", padding: 20, textAlign: "center" }}>
-        <div style={{ fontSize: 12, color: podium ? "#fbbf24" : "#a78bfa", letterSpacing: "0.5em", marginBottom: 14 }}>{podium ? "🏆 PODIUM FINISH" : "🏁 RACE COMPLETE"}</div>
-        <h1 style={{ fontSize: "clamp(44px, 10vw, 96px)", margin: 0, fontWeight: 900, letterSpacing: "0.04em", color: result.place === 1 ? "#ffd700" : podium ? "#e0e0e0" : "#c4b5fd", textShadow: `0 0 40px ${podium ? "#ffd70066" : "#a78bfa55"}`, lineHeight: 1 }}>{ord(result.place).toUpperCase()}</h1>
-        <div style={{ fontSize: 15, color: "rgba(255,255,255,0.8)", marginTop: 12, fontStyle: "italic", maxWidth: 520 }}>{t.name} · {c.name}{result.time > 0 ? ` · ${fmt(result.time)}` : ""}</div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 10, marginTop: 28, width: "100%", maxWidth: 480 }}>
-          {[{ l: "PAID OUT", v: `+${result.paid}`, c: "#fbbf24" }, { l: "CUP POINTS", v: `+${GP_PLACE_POINTS[result.place - 1]}`, c: c.accent }, { l: "CUP TOTAL", v: `${cupPoints(t.cup)}/30`, c: "#c4b5fd" }].map((s) => (<div key={s.l} style={{ background: "rgba(0,0,0,0.45)", border: `1px solid ${s.c}33`, borderRadius: 12, padding: "12px 8px" }}><div style={{ fontSize: 22, fontWeight: 900, color: s.c }}>{s.v}</div><div style={{ fontSize: 9, letterSpacing: "0.25em", opacity: 0.55, marginTop: 4 }}>{s.l}</div></div>))}
-        </div>
-        {result.place > 3 && <div style={{ fontSize: 11, opacity: 0.6, marginTop: 14 }}>Top 3 on every track of the cup unlocks the next cup.</div>}
-        <div style={{ display: "flex", gap: 10, marginTop: 26, flexWrap: "wrap", justifyContent: "center" }}>
-          <button type="button" onClick={() => setPhase("lobby")} style={{ fontFamily: FONT, padding: "14px 28px", border: "1px solid rgba(255,255,255,0.2)", borderRadius: 12, background: "rgba(255,255,255,0.06)", color: "#fff", fontWeight: 900, fontSize: 13, letterSpacing: "0.15em", cursor: "pointer" }}>↻ PADDOCK</button>
-          <button type="button" onClick={() => { setPhase("lobby"); setTimeout(() => start(), 50); }} disabled={balance < cost} style={{ fontFamily: FONT, padding: "14px 28px", border: "none", borderRadius: 12, background: "linear-gradient(180deg, #a78bfa 0%, #5b3fb0 100%)", color: "#fff", fontWeight: 900, fontSize: 13, letterSpacing: "0.15em", cursor: "pointer", opacity: balance < cost ? 0.5 : 1 }}>🏁 RACE AGAIN · {cost}</button>
-          {next && next.cup === t.cup && <button type="button" onClick={() => { setTrack(next); setPhase("lobby"); }} style={{ fontFamily: FONT, padding: "14px 28px", border: "none", borderRadius: 12, background: "linear-gradient(180deg, #ffd700 0%, #aa6600 100%)", color: "#000", fontWeight: 900, fontSize: 13, letterSpacing: "0.15em", cursor: "pointer" }}>NEXT: {next.name.toUpperCase()} →</button>}
-        </div>
-        <div style={{ width: "100%", maxWidth: 520, marginTop: 26, textAlign: "left" }}><GameBoards game="gp" playerId={pid} accent={podium ? "#ffd700" : "#a78bfa"} font={FONT} compact /></div>
-      </div>
-    );
+  if (phase === "race") return <RaceView key={go} track={track} faction={faction} chassis={chassis} own={mine} accent={cup.accent} onEnd={onEnd} onQuit={() => void onEnd({ place: 8, time: 0 })} />;
+  const vars = { ["--c" as any]: FACTION_PAINT[faction].paint, ["--k" as any]: cup.accent } as React.CSSProperties;
+  if (phase === "result" && res) {
+    const good = res.place <= 3; return <div className="gp" style={vars}><style dangerouslySetInnerHTML={{ __html: CSS }} /><div className="rs"><Stand faction={faction} chassis={chassis} own={mine} />
+      <div className="q"><div style={{ color: cup.accent, fontSize: 19, fontWeight: 700 }}>{track.name}</div><h2 style={{ color: good ? "#ffd77a" : "#fff" }}>{res.time ? ord(res.place) : "Out"}</h2>
+        <dl><dt>You won</dt><dd style={{ color: res.paid > cost ? "#8ff07a" : undefined }}>{res.paid.toLocaleString()} REBEL{res.paid ? "" : ", 8th gets nothing"}</dd><dt>Entry was</dt><dd>{cost} REBEL</dd>{res.time > 0 && <><dt>Your time</dt><dd>{clock(res.time)}{res.quick ? ", your best!" : ""}</dd></>}</dl>
+        <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}><button type="button" className="go" style={{ minHeight: 74 }} onClick={() => void start()} disabled={busy || balance < cost}>Race again<small>{cost} REBEL</small></button>{next && open(next.cup) && <button type="button" className="b" style={{ minHeight: 74 }} onClick={() => { setTid(next.id); setPhase("lobby"); }}>Next: {next.name}</button>}<button type="button" className="b" style={{ minHeight: 74 }} onClick={() => setPhase("lobby")}>Change car or track</button></div>{err && <p style={{ color: "#ff9d8f" }}>{err}</p>}</div></div></div>;
   }
-
-  // ── paddock
-  const cupTracks = TRACKS.filter((t) => t.cup === cup); const cupMeta = CUPS.find((c) => c.id === cup)!;
+  const bars: [string, number][] = [["Top speed", (ch.top * (faction === "ronin" ? RONIN.top : 1) - 0.92) / 0.18], ["Pull", (ch.accel - 0.6) / 0.75], ["Corners", (ch.handling - 0.6) / 0.65], ["Weight", (ch.weight - 0.4) / 1.2]], locked = !open(track.cup), poor = balance < cost;
   return (
-    <div style={{ minHeight: "100vh", color: "#fff", overflowX: "hidden", fontFamily: FONT, background: "radial-gradient(ellipse at 50% 0%, #1e1240 0%, #0a0616 50%, #000 100%)", position: "relative" }}>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", padding: "14px 18px" }}>
-        <a href="/" style={{ color: "rgba(255,255,255,0.65)", textDecoration: "none", fontSize: 12, fontWeight: 700, letterSpacing: "0.15em" }}>← PLAYGROUND</a>
-        <div style={{ background: "rgba(0,0,0,0.5)", border: "1px solid rgba(251,191,36,0.35)", borderRadius: 999, padding: "6px 14px", fontSize: 13, fontWeight: 800, color: "#fbbf24" }}>⚡ {(balance || 0).toLocaleString()} <span style={{ fontSize: 10, opacity: 0.7 }}>REBEL</span></div>
-      </div>
-      <div style={{ textAlign: "center", padding: "20px 16px 8px" }}>
-        <div style={{ fontSize: 11, color: "#ffd166", letterSpacing: "0.45em", fontWeight: 700 }}>◆ FORMULA REBEL ◆</div>
-        <h1 style={{ fontSize: "clamp(40px, 8vw, 88px)", margin: "8px 0 0", fontWeight: 900, letterSpacing: "0.04em", lineHeight: 0.95, background: "linear-gradient(180deg, #fff 0%, #ffd166 55%, #c0392b 100%)", WebkitBackgroundClip: "text", WebkitTextFillColor: "transparent" }}>REBEL<br />GRAND PRIX</h1>
-        <div style={{ fontSize: "clamp(13px, 1.8vw, 16px)", color: "rgba(255,255,255,0.75)", marginTop: 16, maxWidth: 560, marginLeft: "auto", marginRight: "auto", lineHeight: 1.55 }}>
-          Five cups, fifteen circuits, eight cars on the grid. Lights out, drift the corners, grab the boxes, and put a Homing Wasp in whoever is ahead of you. Finishing place pays out in REBEL.
-        </div>
-      </div>
-
-      {/* driver */}
-      <div style={{ maxWidth: 1000, margin: "22px auto 0", padding: "0 16px" }}>
-        <div style={{ fontSize: 11, color: "#a78bfa", letterSpacing: "0.4em", textAlign: "center", marginBottom: 10 }}>◆ YOUR DRIVER ◆</div>
-        <div style={narrow ? { display: "flex", gap: 6, overflowX: "auto", padding: "6px 2px 4px", WebkitOverflowScrolling: "touch", scrollbarWidth: "none" } as React.CSSProperties : { display: "flex", gap: 6, justifyContent: "center", flexWrap: "wrap" }}>
-          {DESCENT_FACTIONS.map((f) => { const on = f.id === faction; return (
-            <button key={f.id} type="button" onClick={() => setFaction(f.id)} title={f.name} style={{ fontFamily: FONT, width: 68, flex: "0 0 auto", padding: 0, background: on ? "rgba(255,209,102,0.15)" : "rgba(0,0,0,0.5)", border: on ? "1px solid #ffd166" : "1px solid rgba(255,255,255,0.12)", borderRadius: 10, color: "#fff", cursor: "pointer", overflow: "hidden", boxShadow: on ? "0 0 16px rgba(255,209,102,0.4)" : "none", transform: on ? "translateY(-4px)" : "none", transition: "all .15s" }}>
-              <div style={{ height: 60, display: "flex", alignItems: "flex-end", justifyContent: "center", paddingTop: 4 }}><img src={`/descent/portraits/${f.id}.png`} alt={f.name} style={{ height: "94%", objectFit: "contain", filter: on ? "none" : "brightness(0.6) saturate(0.6)" }} /></div>
-              <div style={{ fontSize: 7, fontWeight: 800, letterSpacing: "0.08em", padding: "4px 2px 6px", color: on ? "#ffd166" : "rgba(255,255,255,0.7)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{f.name.toUpperCase()}</div>
-            </button>); })}
-        </div>
-      </div>
-
-      {/* kart */}
-      <div style={{ maxWidth: 1000, margin: "24px auto 0", padding: "0 16px" }}>
-        <div style={{ fontSize: 11, color: "#a78bfa", letterSpacing: "0.4em", textAlign: "center", marginBottom: 10 }}>◆ YOUR CAR · 5 CHASSIS ◆</div>
-        <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "repeat(auto-fit, minmax(230px, 1fr))", gap: 8 }}>
-          {CHASSIS.map((k) => { const on = k.id === chassis; return (
-            <button key={k.id} type="button" onClick={() => setChassis(k.id)} style={{ fontFamily: FONT, textAlign: "left", padding: "10px 12px", borderRadius: 12, border: on ? "2px solid #ffd166" : "1px solid rgba(255,255,255,0.12)", background: on ? "linear-gradient(180deg, rgba(255,209,102,0.15), rgba(10,8,16,0.9))" : "rgba(10,8,16,0.8)", color: "#fff", cursor: "pointer", boxShadow: on ? "0 0 22px rgba(255,209,102,0.3)" : "none", display: "flex", gap: 12, alignItems: "center" }}>
-              <div style={{ width: 128, height: 66, flex: "0 0 auto", backgroundImage: `url(/rgp/cars/car_${faction}_${k.id}.webp)`, backgroundSize: `${16 * 200}px 103px`, backgroundPosition: `-${6 * 200 + 36}px -26px`, backgroundRepeat: "no-repeat", filter: on ? "drop-shadow(0 6px 10px rgba(0,0,0,.6))" : "brightness(0.7)" }} />
-              <div style={{ flex: 1 }}>
-                <div style={{ fontSize: 13, fontWeight: 900, letterSpacing: "0.08em", color: on ? "#ffd166" : "#fff" }}>{k.name.toUpperCase()}</div>
-                <div style={{ fontSize: 9, opacity: 0.6, fontStyle: "italic", marginTop: 2 }}>{k.blurb}</div>
-                <div style={{ display: "grid", gridTemplateColumns: "44px 1fr", gap: "2px 6px", marginTop: 6, fontSize: 8, letterSpacing: "0.15em", alignItems: "center" }}>
-                  {[["SPEED", k.top], ["ACCEL", k.accel], ["TURN", k.handling], ["WEIGHT", k.weight]].map(([l, v]) => (<React.Fragment key={l as string}><span style={{ opacity: 0.6 }}>{l}</span><div style={{ height: 5, background: "rgba(255,255,255,0.12)", borderRadius: 3 }}><div style={{ width: `${Math.min(100, ((v as number) / 1.5) * 100)}%`, height: "100%", borderRadius: 3, background: on ? "#ffd166" : "#a78bfa" }} /></div></React.Fragment>))}
-                </div>
-              </div>
-            </button>); })}
-        </div>
-      </div>
-
-      {/* cups + tracks */}
-      <div style={{ maxWidth: 1000, margin: "26px auto 0", padding: "0 16px" }}>
-        <div style={{ fontSize: 11, color: "#a78bfa", letterSpacing: "0.4em", textAlign: "center", marginBottom: 12 }}>◆ PICK YOUR RACE · 5 CUPS · 15 TRACKS ◆</div>
-        <div style={{ display: "flex", gap: 6, justifyContent: narrow ? "flex-start" : "center", overflowX: "auto", paddingBottom: 6, scrollbarWidth: "none" } as React.CSSProperties}>
-          {CUPS.map((c) => { const on = c.id === cup; const locked = !cupUnlocked(c.id); const pts = cupPoints(c.id); return (
-            <button key={c.id} type="button" onClick={() => { setCup(c.id); const first = TRACKS.find((t) => t.cup === c.id)!; setTrack(first); }} style={{ fontFamily: FONT, flex: "0 0 auto", padding: "8px 14px", borderRadius: 999, border: on ? `1px solid ${c.accent}` : "1px solid rgba(255,255,255,0.12)", background: on ? `${c.accent}22` : "rgba(0,0,0,0.5)", color: on ? c.accent : locked ? "rgba(255,255,255,0.4)" : "#fff", fontWeight: 800, fontSize: 11, letterSpacing: "0.12em", cursor: "pointer", whiteSpace: "nowrap" }}>{locked ? "🔒 " : pts >= 24 ? "🏆 " : ""}{c.name.toUpperCase()}{pts > 0 ? <span style={{ opacity: 0.6, fontSize: 9 }}> · {pts}/30</span> : null}</button>); })}
-        </div>
-        {!cupUnlocked(cup) && <div style={{ textAlign: "center", fontSize: 11, color: "#ff99aa", marginTop: 6 }}>🔒 Finish top 3 on all three {CUPS[cup - 2].name} tracks to unlock.</div>}
-        <div style={{ display: "grid", gridTemplateColumns: narrow ? "1fr" : "repeat(3, minmax(0, 1fr))", gap: 8, marginTop: 10 }}>
-          {cupTracks.map((t) => { const on = track.id === t.id; const bb = best[t.id]; const locked = !cupUnlocked(t.cup); return (
-            <button key={t.id} type="button" disabled={locked} onClick={() => setTrack(t)} style={{ fontFamily: FONT, textAlign: "left", padding: 0, borderRadius: 12, border: on ? `2px solid ${cupMeta.accent}` : "1px solid rgba(255,255,255,0.12)", background: "rgba(10,8,16,0.85)", color: "#fff", cursor: locked ? "not-allowed" : "pointer", opacity: locked ? 0.45 : 1, boxShadow: on ? `0 0 22px ${cupMeta.accent}55` : "none", overflow: "hidden", display: "flex", flexDirection: narrow ? "row" : "column" }}>
-              <div style={{ width: narrow ? 110 : "100%", height: narrow ? 90 : 120, flex: "0 0 auto", backgroundImage: `url(/rgp/tracks/${t.id}/thumb.png)`, backgroundSize: "cover", backgroundPosition: "center", filter: on ? "none" : "brightness(0.75)" }} />
-              <div style={{ padding: "10px 12px" }}>
-                <div style={{ fontSize: 9, letterSpacing: "0.25em", fontWeight: 800, color: cupMeta.accent }}>RACE {((t.n - 1) % 3) + 1} · {t.diff <= 5 ? "ROOKIE" : t.diff <= 10 ? "VETERAN" : "ELITE"}</div>
-                <div style={{ fontSize: 13, fontWeight: 900, letterSpacing: "0.04em", marginTop: 4 }}>{t.name.toUpperCase()}</div>
-                <div style={{ fontSize: 9, marginTop: 6, color: "#fbbf24", fontWeight: 800 }}>{bb ? `BEST ${ord(bb.place).toUpperCase()} · ${fmt(bb.time)}` : "NOT RACED YET"}</div>
-              </div>
-            </button>); })}
-        </div>
-      </div>
-
-      {/* start */}
-      <div style={{ maxWidth: 640, margin: "26px auto 0", padding: "0 16px", textAlign: "center", ...(narrow ? { position: "sticky", bottom: 0, zIndex: 5, background: "linear-gradient(180deg, rgba(5,2,12,0) 0%, rgba(5,2,12,0.96) 30%)", paddingTop: 14, paddingBottom: "max(12px, env(safe-area-inset-bottom))" } : {}) }}>
-        <button type="button" onClick={start} disabled={!canStart} style={{ fontFamily: FONT, width: "100%", padding: narrow ? "16px 18px" : "20px 24px", fontSize: "clamp(15px, 3.5vw, 21px)", fontWeight: 900, letterSpacing: "0.15em", color: canStart ? "#000" : "#fff", border: "none", borderRadius: 14, background: canStart ? "linear-gradient(180deg, #ffe08a 0%, #ffb700 55%, #b06a00 100%)" : "linear-gradient(180deg, rgba(60,50,90,0.5) 0%, rgba(30,20,50,0.7) 100%)", cursor: canStart ? "pointer" : "not-allowed", boxShadow: canStart ? "0 0 40px rgba(255,209,102,0.45), inset 0 1px 0 rgba(255,255,255,0.4)" : "none", opacity: canStart ? 1 : 0.6 }}>
-          🏁 RACE · {track.name.toUpperCase()} · {cost} REBEL
-        </button>
-        {!canStart && !starting && balance < cost && <div style={{ marginTop: 10, fontSize: 12, color: "#ff99aa" }}>⚠ Need {cost} REBEL to race. You have {balance}.</div>}
-        {err && <div style={{ marginTop: 10, fontSize: 12, color: "#ff99aa" }}>{err}</div>}
-        {!narrow && <div style={{ marginTop: 14, fontSize: 11, color: "rgba(255,255,255,0.5)", lineHeight: 1.7 }}>
-          Payout by place: {GP_PAYOUT.slice(0, 4).map((m, i) => `${ord(i + 1)} ×${m}`).join(" · ")} · 5th–7th keep a little · 8th nothing<br />
-          Cup points 10/8/6/5/4/3/2/1 · top 3 on all three tracks unlocks the next cup
-        </div>}
-      </div>
-
-      {/* how to */}
-      <div style={{ maxWidth: 1000, margin: "30px auto 0", padding: "0 16px", display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 10 }}>
-        {[
-          { t: "CONTROLS", c: "#c4b5fd", d: "↑ gas · ← → steer · ↓ brake · SPACE / Z drift · X / SHIFT item. On phones gas is automatic: steer with the pads, ⤴ drifts, ★ fires your item." },
-          { t: "DRIFTING", c: "#7ad4ff", d: "Hold drift while turning to hop into a slide. Hold it through the corner — release after a second for a mini-turbo. Blue boost pads on the road give a free one." },
-          { t: "ITEMS", c: "#ffd166", d: Object.values(ITEMS).map((i) => i.name).join(" · ") + ". Leaders get slicks and shields; the back of the pack gets wasps, nectar and the Queen's Wrath." },
-          { t: "THE TRACKS", c: "#f87171", d: "Grass is slow, walls hurt, water / acid / lava / corruption drop you back on the road after a dunk. Spiders patrol, crushers stomp, geysers erupt, boulders roll. Learn the rhythm." },
-          { t: "THE GRID", c: "#7ad27a", d: "You start last. Seven rival factions race you, and they get faster when you pull ahead. Finish top 3 on all three tracks of a cup to open the next one." },
-        ].map((x) => (<div key={x.t} style={{ background: "rgba(0,0,0,0.4)", border: `1px solid ${x.c}33`, borderRadius: 12, padding: "12px 14px" }}><div style={{ fontSize: 10, letterSpacing: "0.25em", color: x.c, fontWeight: 700 }}>{x.t}</div><div style={{ fontSize: 12, opacity: 0.8, marginTop: 6, lineHeight: 1.5 }}>{x.d}</div></div>))}
-      </div>
-      <GameBoards game="gp" playerId={pid} accent="#ffd166" font={FONT} title="CHAMPIONSHIP STANDINGS" tracks={TRACKS.map((t) => ({ id: t.id, name: t.name, cup: t.cup }))} />
-      <div style={{ textAlign: "center", padding: "30px 16px", fontSize: 10, color: "rgba(255,255,255,0.25)", letterSpacing: "0.1em" }}>© 2026 Rebel Ants Playground · Rebel Grand Prix</div>
+    <div className="gp" style={{ ...vars, ...back(`/rgp/bg_${track.biome}.webp`) }}><style dangerouslySetInnerHTML={{ __html: CSS }} />
+      <div className="top"><a href="/" className="b" style={{ color: "inherit", textDecoration: "none" }}>Playground</a><h1>Rebel Grand Prix</h1><i /><button type="button" className="b" onClick={() => setOv("how")}>How to race</button><button type="button" className="b" onClick={() => setOv("boards")}>Leaderboards</button><PlayerBar pts={pts} /></div>
+      <Stand faction={faction} chassis={chassis} own={mine} />
+      <div className="l"><h3>Driver</h3><div className="fs">{DESCENT_FACTIONS.map((x) => { const o = own[x.id as FactionId]; return <button key={x.id} type="button" className={`f${o?.thumb ? " th" : ""}`} aria-pressed={x.id === faction} onClick={() => setFaction(x.id)}>{x.id === "ronin" && <mark>Fastest</mark>}<span><img src={o?.thumb || `/descent/portraits/${x.id}.png`} alt="" /></span>{o ? `#${o.token}` : x.name}</button>; })}</div>
+        <button type="button" className="b own" onClick={() => setOv("rebels")}>Bring your own Rebel</button>{me && <button type="button" className="b" style={{ marginTop: 7, width: "100%", justifyContent: "center" }} onClick={() => { const o = { ...own }; delete o[faction as FactionId]; keepOwn(o); }}>Send #{me.token} home</button>}
+        <div className="ds">Power: <b>{GP_POWER[faction].name}</b>. It hits the racer ahead of you and pushes you forward.</div>
+        {faction === "ronin" && <div className="ro"><b>The fastest, but nobody protects him.</b> Shields do not work, and a hit spins him almost twice as long.</div>}</div>
+      <div className="r"><h3>Car</h3><div className="cs">{CHASSIS.map((c) => <button key={c.id} type="button" className="c" aria-pressed={c.id === chassis} onClick={() => setChassis(c.id)}>{c.name}<small>{{ scout: "quick", soldier: "all-round", tank: "heavy", drone: "slides", royal: "fast", knight: "supercar" }[c.id]}</small></button>)}</div><div className="st">{bars.map(([n, v]) => <React.Fragment key={n}><span>{n}</span><i style={{ ["--w" as any]: `${Math.round(Math.max(0.06, Math.min(1, v)) * 100)}%` }} /></React.Fragment>)}</div></div>
+      <div className="nm"><h2>{me ? `Rebel #${me.token}` : f.name}</h2><p><b>{ch.name}.</b> {ch.blurb}</p></div>
+      <div className="bt"><div className="cu">{CUPS.map((c) => <button key={c.id} type="button" className={open(c.id) ? "" : "x"} aria-pressed={c.id === track.cup} style={{ ["--k" as any]: c.accent }} onClick={() => setTid(TRACKS.find((t) => t.cup === c.id)!.id)}>{c.name.replace(" Cup", "")}</button>)}</div>
+        <div className="ts">{maps.map(({ t, d, laps, big }) => { const b = best[t.id]; return <button key={t.id} type="button" className="t" aria-pressed={t.id === tid} onClick={() => setTid(t.id)} style={{ backgroundImage: `url(/rgp/cup_${t.biome}.webp)` }}><svg viewBox="-4 -4 108 108"><path d={d} fill="none" stroke="#fff" strokeWidth={5} strokeLinejoin="round" /></svg><b>{t.name}</b><small>{laps} laps, {big} big {big === 1 ? "jump" : "jumps"}{b ? `. Best ${ord(b.place)}${b.time ? `, ${clock(b.time)}` : ""}` : ""}</small></button>; })}
+          <button type="button" className="go" onClick={() => void start()} disabled={busy || poor || locked}>{busy ? "To the grid…" : locked ? "Locked" : "Race"}<small>{err || (locked ? `Top 3 on two ${CUPS[track.cup - 2].name} tracks opens it` : poor ? `You need ${cost} REBEL` : `${cost} REBEL. 1st wins ${Math.round(cost * GP_PAYOUT[0])}`)}</small></button></div></div>
+      {ov === "rebels" && <MyRebels go="Put him in the car" onClose={() => setOv("")} onPick={async (t) => { const e = await chooseOwn(t); if (!e) setOv(""); return e; }} powers={(id) => GP_POWER[id]?.name || ""} />}
+      {ov === "boards" && <GameLegends game="gp" title="Championship Standings" art={`/rgp/bg_${track.biome}.webp`} families={["gp"]} tracks={BOARD_TRACKS} onClose={() => setOv("")} />}
+      {ov === "how" && <div className="ov"><div className="in"><div style={{ display: "flex", gap: 16, alignItems: "center" }}><h2 style={{ flex: 1 }}>How to race</h2><button type="button" className="b" onClick={() => setOv("")}>Close</button></div><div className="hw">
+        <div><h3>Driving</h3><p><b>Arrows or WASD</b> to drive. On a phone the gas is automatic.</p><p><b>Space</b> in a corner: slide. Hold it, sparks turn blue, then pink. Let go for a turbo.</p><p><b>Space in the air</b>: a flip. Land it for a turbo.</p><p>Drive close behind somebody to be pulled along.</p></div>
+        <div><h3>Your power</h3><p><b>Q</b> when the ring is full. The racer with the yellow mark is hit, and you get a push.</p><p>The ring fills by itself, faster when you slide, fly, overtake or knock over enemies.</p><p>The others have powers too. A shield stops one, but not for the Ronin.</p></div>
+        <div><h3>In the boxes</h3><div className="li">{(Object.keys(ITEMS) as ItemId[]).map((i) => <React.Fragment key={i}><ItemIcon id={i} size={30} /><span><b>{ITEMS[i].name}.</b> {ITEMS[i].blurb}</span></React.Fragment>)}</div><p style={{ marginTop: 8 }}><b>E</b> uses what you have.</p></div>
+        <div><h3>On the road</h3><p><b>Ash warriors</b>: drive through them, it costs a little speed and fills your power.</p><p><b>Warlord, Colossus, geysers</b>: a red circle shows where the blow lands. Take the other side.</p><p><b>Spiders and boulders</b> cross the road. Wait or go round.</p></div>
+        <div><h3>Prizes, for {cost} REBEL</h3><div className="py">{GP_PAYOUT.map((m, i) => <React.Fragment key={i}><span>{ord(i + 1)}</span><b>{Math.round(cost * m)} REBEL</b></React.Fragment>)}</div></div></div></div></div>}
     </div>
   );
-};
-export default RebelGP;
+}

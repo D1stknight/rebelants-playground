@@ -9,6 +9,7 @@ type BalanceRes = {
   dailyCap?: number;
   remainingDaily?: number;
   totalEarnRoom?: number;
+  signIn?: string;
 };
 
 type SpendRes = {
@@ -65,6 +66,8 @@ export function usePoints(playerId: string) {
   const [dailyCap, setDailyCap] = useState(0);
   const [remainingDaily, setRemainingDaily] = useState(0);
   const [totalEarnRoom, setTotalEarnRoom] = useState(0);
+  // the sign-in this player still needs on this device (points/balance), or null
+  const [needSignIn, setNeedSignIn] = useState<string | null>(null);
   // the run each game's entry fee opened (points/spend): its payout is paid against it (lib/server/gameRuns.ts)
   const runsRef = useRef<Record<string, string>>({});
 
@@ -83,6 +86,7 @@ export function usePoints(playerId: string) {
     if (pid !== clampPid(playerIdRef.current)) return;
 
     setBalance(Number(j?.balance || 0));
+    setNeedSignIn(j?.signIn || null);
     setEarnedToday(Number(j?.earnedToday || 0));
     setCapBank(Number(j?.capBank || 0));
     setDailyCap(Number(j?.dailyCap || 0));
@@ -113,24 +117,26 @@ export function usePoints(playerId: string) {
     };
 
     window.addEventListener("ra:identity-changed", delayedRefresh);
+    window.addEventListener("ra:points-changed", delayedRefresh); // the daily claim in the player bar
     window.addEventListener("pageshow", delayedRefresh);
     window.addEventListener("focus", delayedRefresh);
 
     return () => {
       window.removeEventListener("ra:identity-changed", delayedRefresh);
+      window.removeEventListener("ra:points-changed", delayedRefresh);
       window.removeEventListener("pageshow", delayedRefresh);
       window.removeEventListener("focus", delayedRefresh);
     };
   }, [refresh]);
 
   const spend = useCallback(
-    async (cost: number, reason?: string) => {
+    async (cost: number, reason?: string, level?: string) => {
       const pid = clampPid(playerIdRef.current);
 
       const r = await fetch("/api/points/spend", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ playerId: pid, amount: cost, reason }),
+        body: JSON.stringify({ playerId: pid, amount: cost, reason, level }),
       });
 
       const j = (await r.json().catch(() => null)) as SpendRes | null;
@@ -232,6 +238,7 @@ export function usePoints(playerId: string) {
     dailyCap,
     remainingDaily,
     totalEarnRoom,
+    needSignIn,
     spend,
     earn,
     claimDaily,

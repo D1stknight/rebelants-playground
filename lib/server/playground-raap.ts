@@ -64,7 +64,7 @@ export function createPlaygroundRaapHandler(input: {
       const ownIndex=integer(yourSide==="challenger"?m!.challengerCurrentFactionIndex:m!.opponentCurrentFactionIndex,5);
       const isYourTurn=m!.status==="active" && m!.currentTurnPlayerId===player && m!.currentTurnSide===yourSide;
       const view={challengeId:r.challengeId,status:m!.status,yourSide,currentTurnSide:m!.currentTurnSide,
-        currentTerritory:integer(m!.currentTerritory,5),challengerTeam,opponentTeam,
+        currentTerritory:integer(m!.currentTerritory,5),...(m!.rules===2 && m!.status!=="active" && m!.status!=="completed" ? {challengerTeam:yourSide==="challenger"?challengerTeam:[],opponentTeam:yourSide==="opponent"?opponentTeam:[]} : {challengerTeam,opponentTeam}),
         challengerHp:integer(m!.challengerHp,100),opponentHp:integer(m!.opponentHp,100),
         challengerCurrentFactionIndex:integer(m!.challengerCurrentFactionIndex,5),opponentCurrentFactionIndex:integer(m!.opponentCurrentFactionIndex,5),
         challengerTerritoriesWon:integer(m!.challengerTerritoriesWon,5),opponentTerritoriesWon:integer(m!.opponentTerritoriesWon,5),

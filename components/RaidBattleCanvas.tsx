@@ -3,7 +3,7 @@
 // Purely visual: outcomes are read from slots[i].survived — nothing here changes results.
 import React, { useEffect, useRef, useState } from "react";
 
-type AntRole = "scout" | "soldier" | "carrier" | "guard" | "bomber";
+type AntRole = "scout" | "soldier" | "carrier" | "guard" | "bomber" | "archer";
 type Slot = { role: AntRole; survived: boolean | null; boosted?: boolean };
 type FactionLike = {
   id: string; name: string;
@@ -110,7 +110,7 @@ type Particle = { x: number; y: number; vx: number; vy: number; life: number; ma
 type Bomb = { x: number; y: number; sx: number; sy: number; ex: number; ey: number; t: number; dur: number; done: boolean; onLand: () => void };
 type Feed = { id: number; text: string; tone: "good" | "bad" | "boom" };
 
-const ROLE_EMOJI: Record<AntRole, string> = { scout: "🔍", soldier: "⚔️", carrier: "🎒", guard: "🛡️", bomber: "💥" };
+const ROLE_EMOJI: Record<AntRole, string> = { scout: "🔍", soldier: "⚔️", carrier: "🎒", guard: "🛡️", bomber: "💥", archer: "🏹" };
 
 function rng(seed: number) { let s = seed >>> 0 || 1; return () => { s = (Math.imul(s, 1664525) + 1013904223) >>> 0; return s / 4294967296; }; }
 const easeOut = (t: number) => 1 - Math.pow(1 - t, 3);
@@ -142,8 +142,8 @@ export default function RaidBattleCanvas({ slots, faction, enemy, stepMs = 1150,
 
     // ── assets
     const sprites: Record<string, HTMLCanvasElement | null> = {};
-    const roles: AntRole[] = ["scout", "soldier", "carrier", "guard", "bomber"];
-    roles.forEach(r => { loadSprite(faction.roles[r].img).then(c => { sprites["ally_" + r] = c; }); loadSprite(enemy.roles[r].img).then(c => { sprites["enemy_" + r] = c; }); });
+    const roles: AntRole[] = ["scout", "soldier", "carrier", "guard", "bomber", "archer"];
+    roles.forEach(r => { if (!faction.roles[r] || !enemy.roles[r]) return; loadSprite(faction.roles[r].img).then(c => { sprites["ally_" + r] = c; }); loadSprite(enemy.roles[r].img).then(c => { sprites["enemy_" + r] = c; }); });
     const bg = new Image(); bg.src = "/ui/raid-bg.jpg"; let bgReady = false; bg.onload = () => { bgReady = true; };
 
     // ── world layout (perspective ground: back rows higher + smaller)

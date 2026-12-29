@@ -27,6 +27,10 @@ export type PointsConfig = {
   shuffleFavorPity: number;      // empty eggs in a row that guarantee a common
   shuffleRoyalEnabled: boolean;  // daily Royal Egg round
   shuffleRoyalUltraMult: number; // ultra weight multiplier on the Royal Egg round
+  shuffleFollowEasy: number;     // REBEL on top for picking the marked egg, by speed (lib/shuffleRules.ts)
+  shuffleFollowFast: number;
+  shuffleFollowVeryFast: number;
+  shuffleFollowPerDay: number;   // rounds a day that can pay it
 
   rewards: {
     none: number;
@@ -76,6 +80,8 @@ export type PointsConfig = {
   tunnelPowClaw: number;        // Dig Claw per floor
   tunnelPowDecoy: number;       // Pheromone Decoy per floor
   tunnelPowRush: number;        // Sugar Rush per floor
+  tunnelPointsPerRebel: number; // points (leaderboards) that pay 1 REBEL
+  tunnelTopPrize: number;       // the most REBEL one run pays
   descentCost: number;          // Hive Descent entry
   bountyCost: number;           // Bounty Hunters entry
   gpCost: number;               // Rebel Grand Prix entry
@@ -91,6 +97,10 @@ export const pointsConfig: PointsConfig = {
   shuffleFavorPity: 5,
   shuffleRoyalEnabled: true,
   shuffleRoyalUltraMult: 3,
+  shuffleFollowEasy: 100,
+  shuffleFollowFast: 200,
+  shuffleFollowVeryFast: 300,
+  shuffleFollowPerDay: 10,
 
   // ✅ Model C default points (you can override in Admin anytime)
   rewards: {
@@ -173,6 +183,8 @@ export const pointsConfig: PointsConfig = {
   tunnelPowClaw: 1,
   tunnelPowDecoy: 1,
   tunnelPowRush: 1,
+  tunnelPointsPerRebel: 30,
+  tunnelTopPrize: 300,
   descentCost: 300,
   bountyCost: 100,
   gpCost: 100,

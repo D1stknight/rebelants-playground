@@ -8,7 +8,7 @@ import { raapDiscordPlayerSettings, readRaapDiscordPlayer } from "./raap-discord
 import type { PlaygroundRebelSelection } from "./raap-rebel-selection";
 
 type Selection = ReturnType<typeof inspectPlaygroundLearningSession>;
-type Operation = "create" | "accept" | "select-team" | "submit-move" | "heal" | "cast-spell" | "cancel" | "decline" | "forfeit";
+type Operation = "create" | "accept" | "select-team" | "submit-move" | "heal" | "cast-spell" | "cancel" | "decline" | "forfeit" | "ready";
 interface Capture { operation: Operation; playerId?: string; selection?: Selection; before: Map<string, string> }
 export interface PlaygroundMatchExperience {
   schema: "rebel.playground.pvp-experience.v1";
@@ -90,6 +90,8 @@ export function advancePlaygroundMatchExperience(previous: PlaygroundMatchExperi
     const assigned = next.assignments.find(entry => entry.playerId === context.playerId);
     if (assigned) assigned.moves++;
   }
+  // secret moves: a round is saved once for both choices, so the count comes from the match itself
+  if (match.rules === 2) for (const a of next.assignments) a.moves = match.roundHistory.filter(r => r.byPlayerId === a.playerId && !r.auto).length;
   next.revision++; next.matchDigest = hash(value);
   if (match.status === "completed") next.completed = { at, kind: match.forfeitedBy ? "FORFEIT" : "PLAYED",
     winnerPlayerId: match.winnerPlayerId || null };

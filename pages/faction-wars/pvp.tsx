@@ -33,7 +33,8 @@ function statusPill(status: PvpStatus, isMyTurn: boolean): { label: string; colo
 function MatchCard({ match, mePlayerId, onForfeit }: { match: PvpMatch; mePlayerId: string; onForfeit?: (match: PvpMatch) => void }) {
   const isChallenger = match.challengerPlayerId === mePlayerId;
   const opponentName = isChallenger ? match.opponentDisplayName : match.challengerDisplayName;
-  const isMyTurn = match.currentTurnPlayerId === mePlayerId;
+  const side = match.challengerPlayerId === mePlayerId ? "challenger" as const : "opponent" as const;
+  const isMyTurn = match.rules === 2 ? match.status === "active" && (match.duel?.startedAt ? !match.live?.picked[side] : !match.duel?.ready[side]) : match.currentTurnPlayerId === mePlayerId;
   const pill = statusPill(match.status, isMyTurn);
 
   // For pending challenges I created where opponent hasn't joined yet
@@ -408,7 +409,7 @@ export default function PvpLobbyPage() {
               filter: "drop-shadow(0 0 20px rgba(251,191,36,0.4))",
             }}>⚔️ FACTION WARS · PVP</div>
             <div style={{ fontSize: 12, letterSpacing: "0.25em", color: "rgba(255,255,255,0.35)", textTransform: "uppercase", marginTop: 4 }}>
-              CHALLENGE A FRIEND · ASYNC TURN-BASED
+              Challenge a friend · Secret moves · Same rules as the campaign
             </div>
           </div>
 
@@ -465,7 +466,7 @@ export default function PvpLobbyPage() {
                   Create a Challenge
                 </div>
                 <div style={{ fontSize: 12, lineHeight: 1.7, color: "rgba(255,255,255,0.6)", marginBottom: 14 }}>
-                  Generate a shareable link. Send it to a friend. They click, accept, pick their 5 factions, and the match starts.
+                  Generate a shareable link. Send it to a friend. They click, accept, pick five fighters in secret, and the fight starts when you are both ready. Allow about ten minutes.
                 </div>
                 {/* Wager tier picker (Layer 2A) */}
                 {pvpEnabled && pvpTiers.length > 0 && (

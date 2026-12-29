@@ -38,14 +38,14 @@ const _qa = new THREE.Quaternion(), _qb = new THREE.Quaternion();
 function wpos(o: THREE.Object3D, out = V()) { return o.getWorldPosition(out); }
 function wquat(o: THREE.Object3D, out = new THREE.Quaternion()) { return o.getWorldQuaternion(out); }
 /** world rotation that turns bone-local axes a (main) / b (secondary) onto world directions A / B */
-function basisQuat(a: THREE.Vector3, b: THREE.Vector3, A: THREE.Vector3, B: THREE.Vector3) {
+export function basisQuat(a: THREE.Vector3, b: THREE.Vector3, A: THREE.Vector3, B: THREE.Vector3) {
   const m1 = new THREE.Matrix4(), m2 = new THREE.Matrix4();
   const x1 = a.clone().normalize(), z1 = x1.clone().cross(b).normalize(), y1 = z1.clone().cross(x1);
   const x2 = A.clone().normalize(), z2 = x2.clone().cross(B).normalize(), y2 = z2.clone().cross(x2);
   m1.makeBasis(x1, y1, z1); m2.makeBasis(x2, y2, z2);
   return new THREE.Quaternion().setFromRotationMatrix(m2.multiply(m1.transpose()));
 }
-function setWorldQuat(bone: THREE.Object3D, qw: THREE.Quaternion) {
+export function setWorldQuat(bone: THREE.Object3D, qw: THREE.Quaternion) {
   bone.parent!.updateWorldMatrix(true, false);
   const pinv = wquat(bone.parent!, _qa).invert();
   bone.quaternion.copy(pinv.multiply(qw)); bone.updateMatrixWorld(true);
@@ -142,7 +142,7 @@ export class Rig {
     for (const s of ["L", "R"] as const) {
       const n = s === "L" ? "Left" : "Right"; const hb = this.b[n + "Hand"]; if (!hb) continue;
       const inv = wquat(hb).invert(); const w = wpos(hb);
-      const idx = this.b[n + "HandIndex1"], th = this.b[n + "HandThumb1"];
+      const idx = this.b[n + "HandMiddle1"] || this.b[n + "HandIndex1"], th = this.b[n + "HandThumb1"];
       const F = idx ? wpos(idx).sub(w) : w.clone().sub(wpos(this.b[n + "ForeArm"]));
       const T = th ? wpos(th).sub(w) : null;
       // no thumb bone (Ashigaru): Mixamo hands keep the thumb on the Hand bone's -X (left) / +X (right)
@@ -443,14 +443,16 @@ export class Rig {
   dirW(d: Vec3) { return V(d[0], d[1], d[2]).applyQuaternion(wquat(this.body)).normalize(); }
 
   // ── material looks ─────────────────────────────────────────────────────────
-  tint(mode: "none" | "hit" | "stone" | "gold" | "char" | "glow", color?: string, k = 1) {
+  tint(mode: "none" | "hit" | "stone" | "gold" | "char" | "glow" | "ice", color?: string, k = 1) {
     for (const m of this.mats) {
       const base = m.userData.base; if (!base) continue;
       m.color.copy(base.color); m.emissive.copy(base.emissive); m.emissiveIntensity = base.ei;
-      if (mode === "hit") { m.emissive.set("#ff2a2a"); m.emissiveIntensity = 0.9 * k; }
-      if (mode === "stone") { const g = (base.color.r + base.color.g + base.color.b) / 3; m.color.lerp(new THREE.Color(g * 0.55 + 0.25, g * 0.55 + 0.24, g * 0.5 + 0.22), k); m.emissiveIntensity = base.ei * (1 - k); }
+      if (mode === "hit") { m.emissive.set("#ff2a2a"); m.emissiveIntensity = (this.gloved ? 0.5 : 1) * (this.gloved && this.b.LeftHand.scale.x > 0.5 ? 0.45 : 0.9) * k; }
+      const solid = (mode === "gold" || mode === "ice" || mode === "stone" || mode === "char") && k > 0.55; if (solid !== !!m.userData.solid) { m.userData.solid = solid; if (solid) m.userData.was = [m.map, m.metalness, m.roughness]; const w = m.userData.was; m.map = solid ? null : w[0]; m.metalness = solid ? (mode === "gold" ? 0.95 : 0.1) : w[1]; m.roughness = solid ? (mode === "ice" ? 0.08 : mode === "gold" ? 0.28 : 0.9) : w[2]; m.needsUpdate = true; }
+      if (mode === "stone" && solid) { m.color.set("#77746c"); m.emissiveIntensity = 0; } else if (mode === "stone") { const g = (base.color.r + base.color.g + base.color.b) / 3; m.color.lerp(new THREE.Color(g * 0.55 + 0.25, g * 0.55 + 0.24, g * 0.5 + 0.22), k); m.emissiveIntensity = base.ei * (1 - k); }
       if (mode === "gold") { m.color.lerp(new THREE.Color("#ffcc55"), k); m.emissive.set("#7a4a00"); m.emissiveIntensity = 0.5 * k; }
-      if (mode === "char") { m.color.lerp(new THREE.Color("#1a1210"), k); m.emissive.set("#ff4a10"); m.emissiveIntensity = 0.35 * k; }
+      if (mode === "ice") { m.color.lerp(new THREE.Color("#a8d8ff"), k); m.emissive.set("#3a78c0"); m.emissiveIntensity = 0.45 * k; }
+      if (mode === "char") { m.color.lerp(new THREE.Color("#1a1210"), k); m.emissive.set("#ff4a10"); m.emissiveIntensity = 0.05 * k; }
       if (mode === "glow") { m.emissive.set(color || "#ffffff"); m.emissiveIntensity = 2 * k; }
     }
   }

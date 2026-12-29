@@ -223,7 +223,7 @@ export class FxSystem {
     const S = Array.from({ length: n }, (_, i) => { const a = (i / n) * Math.PI * 2; return { x: center.x + Math.cos(a) * radius, z: center.z + Math.sin(a) * radius, a, d: i * 0.04 }; });
     let t = 0; const M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
     return this.add({ update: (dt) => { t += dt; const u = t / life; if (u >= 1) return false;
-      S.forEach((s, i) => { const k = Math.min(1, Math.max(0, (t - s.d) / 0.12)); e.set(Math.sin(s.a) * inward, 0, -Math.cos(s.a) * inward); q.setFromEuler(e); const sc = height * k * (u > 0.8 ? (1 - u) / 0.2 : 1); M.compose(V(s.x, 0, s.z), q, V(1.2, sc, 1.2)); im.setMatrixAt(i, M); });
+      S.forEach((s, i) => { const k = Math.min(1, Math.max(0, (t - s.d) / 0.12)); e.set(Math.sin(s.a) * inward, 0, -Math.cos(s.a) * inward); q.setFromEuler(e); const sc = Math.max(0.002, height * k) * (u > 0.8 ? (1 - u) / 0.2 : 1); M.compose(V(s.x, 0, s.z), q, V(1.2, sc, 1.2)); im.setMatrixAt(i, M); });
       im.instanceMatrix.needsUpdate = true; m.opacity = 0.9 * (u > 0.8 ? (1 - u) / 0.2 : 1); return true; }, dispose: () => this.kill(im) });
   }
   /** a big object descending/rising (bell, keg…) driven by a function of time */

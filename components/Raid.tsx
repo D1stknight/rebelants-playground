@@ -54,9 +54,15 @@ function useRaidAudio() {
   return { muted, toggleMute, startMarch, stopMarch, sfx };
 }
 import { addWin } from "../lib/winsStore";
-import { ROLE_COST, SQUAD_SIZE, DEFAULT_ULTRA_CARRIERS, DEFAULT_ULTRA_RATIO, DEFAULT_RARE_CARRIERS, DEFAULT_RARE_RATIO, DEFAULT_COMMON_SURVIVORS, calcSquadCost, type AntRole, type AntSlot, type Rarity } from "../lib/raidRules";
+import { ALIKE, alike, calcSquadCost, CRATES, isRaidLevel, isSquad, knowsLine, raidLevel, RONIN_BONUS, SIGNS, SQUAD_SIZE, type AntRole, type AntSlot, type Fort, type RaidLevelId, type Rarity, type SignId } from "../lib/raidRules";
+import FortPanel, { SignMark } from "./Raid3D/FortPanel";
+import SquadBuilder from "./Raid3D/SquadBuilder";
 import BuyPointsModal from "./BuyPointsModal";
-import RaidBattleCanvas from "./RaidBattleCanvas";
+import PlayerBar from "./arena/PlayerBar";
+import Legends, { arcade, type LData } from "./arena/Legends";
+import RaidBattle3D from "./Raid3D/RaidBattle3D";
+import { SIGN } from "./Raid3D/signs";
+import CaptainPicker, { captainsFor, loadPicks, savePicks, type BattleCaptain, type CaptainPick } from "./Raid3D/CaptainPicker";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -68,12 +74,6 @@ type Prize =
   | { type: "nft"; label: string; meta?: any }
   | { type: "merch"; label: string; meta?: any };
 
-type RaidLeaderboards = {
-  topCommanders: { playerId: string; playerName?: string; score: number }[];
-  brutalRaids:   { playerId: string; playerName?: string; score: number }[];
-  ultraHaul:     { playerId: string; playerName?: string; ts: number }[];
-  recentRaids:   { playerId: string; playerName?: string; rarity: Rarity; survivors: number; ts: number; pointsAwarded: number }[];
-};
 
 // ── Constants ─────────────────────────────────────────────────────────────────
 
@@ -91,6 +91,7 @@ const ROLE_META: Record<AntRole, {
   carrier: { emoji: "🎒", label: "Carrier", desc: "Brings loot — MUST survive for crates", color: "#fbbf24", bgColor: "rgba(251,191,36,0.15)",   survivalDisplay: "cfg" },
   guard:   { emoji: "🛡️",  label: "Guard",   desc: "Protects adjacent Carriers (+25%)",     color: "#34d399", bgColor: "rgba(52,211,153,0.15)",   survivalDisplay: "58%" },
   bomber:  { emoji: "💥", label: "Bomber",  desc: "Dies but clears path for next 3 ants",  color: "#f472b6", bgColor: "rgba(244,114,182,0.15)",  survivalDisplay: "8%"  },
+  archer:  { emoji: "🏹", label: "Archer",  desc: "Shoots over the others from behind",     color: "#fb923c", bgColor: "rgba(251,146,60,0.15)",   survivalDisplay: "50%" },
 };
 
 const DEFAULT_SQUAD: AntRole[] = [
@@ -106,167 +107,16 @@ function pickEnemyFaction(mine: string): string {
   return pool[Math.floor(Math.random() * pool.length)] || 'ronin';
 }
 
-// ── Role Picker ───────────────────────────────────────────────────────────────
-
-function RolePicker({ squad, onChange, disabled, carrierPct, lastSquad, onLastSquad, faction }: {
-  squad: AntRole[]; onChange: (n: AntRole[]) => void; disabled: boolean; carrierPct: number;
-  lastSquad?: AntRole[] | null; onLastSquad?: (s: AntRole[]) => void;
-  faction: import('../lib/factionConfig').FactionDef;
-}) {
-  const roles = Object.keys(ROLE_META) as AntRole[];
-  const fc = faction.colors;
-  const FONT = "'Noto Serif JP', 'Hiragino Mincho ProN', serif";
-
-  return (
-    <div>
-      {/* Role selection cards */}
-      <div style={{ display:'grid', gridTemplateColumns:'repeat(5,1fr)', gap:8, marginBottom:14 }}>
-        {roles.map(role => {
-          const m = ROLE_META[role];
-          const count = squad.filter(r => r === role).length;
-          const canAdd = squad.length < SQUAD_SIZE && !disabled;
-          const imgSrc = faction.roles[role as AntRole]?.img;
-          return (
-            <button key={role} disabled={!canAdd} title={m.desc}
-              onClick={() => canAdd && onChange([...squad, role])}
-              style={{
-                position:'relative', padding:0, borderRadius:16, overflow:'hidden',
-                border: count > 0 ? `2px solid ${fc.primary}` : '2px solid rgba(255,255,255,0.08)',
-                background: count > 0 ? fc.bg : 'rgba(255,255,255,0.03)',
-                cursor: canAdd ? 'pointer' : 'not-allowed',
-                opacity: disabled ? 0.45 : 1,
-                boxShadow: count > 0 ? `0 0 20px ${fc.glow}, inset 0 0 20px ${fc.bg}` : 'none',
-                transition:'all 0.2s ease',
-                transform: count > 0 ? 'scale(1.03)' : 'scale(1)',
-                minHeight: 120,
-                display:'flex', flexDirection:'column', alignItems:'center',
-              }}>
-              {/* Character image */}
-              <div style={{ width:'100%', aspectRatio:'1', overflow:'hidden', borderRadius:'12px 12px 0 0',
-                background: count > 0 ? fc.gradient : 'rgba(0,0,0,0.3)',
-                display:'flex', alignItems:'center', justifyContent:'center', position:'relative' }}>
-                <img key={imgSrc} src={imgSrc} alt={m.label}
-                  style={{ width:'90%', height:'90%', objectFit:'contain',
-                    filter: count > 0 ? `drop-shadow(0 0 8px ${fc.glow})` : 'brightness(0.7) saturate(0.6)',
-                    transition:'all 0.3s ease' }}
-                  onError={e => { (e.target as HTMLImageElement).style.display='none'; }} />
-                {/* Faction glow overlay when selected */}
-                {count > 0 && <div style={{ position:'absolute', inset:0,
-                  background: `radial-gradient(ellipse at 50% 80%, ${fc.glow} 0%, transparent 65%)`,
-                  pointerEvents:'none' }} />}
-                {/* Count badge */}
-                {count > 0 && (
-                  <div style={{ position:'absolute', top:4, right:4,
-                    width:20, height:20, borderRadius:'50%',
-                    background: fc.primary, color:'#000',
-                    fontSize:11, fontWeight:900, display:'flex', alignItems:'center', justifyContent:'center',
-                    boxShadow: `0 0 8px ${fc.glow}`,
-                    fontFamily: FONT,
-                  }}>{count}</div>
-                )}
-              </div>
-              {/* Label + stats */}
-              <div style={{ padding:'6px 4px 8px', width:'100%', textAlign:'center' }}>
-                <div style={{ fontFamily:FONT, fontSize:10, fontWeight:900, letterSpacing:'0.12em',
-                  textTransform:'uppercase', color: count > 0 ? fc.text : 'rgba(255,255,255,0.6)',
-                  marginBottom:2 }}>{faction.roles[role as AntRole]?.label || m.label}</div>
-                <div style={{ fontFamily:FONT, fontSize:8, opacity:0.55, letterSpacing:'0.08em' }}>
-                  survive: {role === 'carrier' ? carrierPct : m.survivalDisplay}%
-                </div>
-                <div style={{ fontFamily:FONT, fontSize:9, fontWeight:900,
-                  color: count > 0 ? fc.primary : 'rgba(255,255,255,0.3)', marginTop:1 }}>
-                  {ROLE_COST[role as AntRole]} REBEL
-                </div>
-              </div>
-            </button>
-          );
-        })}
-      </div>
-
-      {/* Marching order */}
-      <div style={{ fontFamily:FONT, fontSize:9, letterSpacing:'0.2em', textTransform:'uppercase',
-        color:'rgba(255,255,255,0.4)', marginBottom:6 }}>
-        ⚔️ MARCHING ORDER — {squad.length}/{SQUAD_SIZE} · SQUAD COST: {calcSquadCost(squad)} REBEL
-      </div>
-      <div style={{ display:'flex', gap:4, flexWrap:'wrap', padding:'10px 12px', borderRadius:14,
-        background:'rgba(0,0,0,0.4)', border:`1px solid ${fc.primary}22`, minHeight:60 }}>
-        {squad.map((role, i) => {
-          const m = ROLE_META[role];
-          const imgSrc = faction.roles[role as AntRole]?.img;
-          return (
-            <button key={i} disabled={disabled}
-              title={`#${i+1} ${m.label} — click to remove`}
-              onClick={() => { if (!disabled) { const n=[...squad]; n.splice(i,1); onChange(n); }}}
-              style={{ width:40, height:52, borderRadius:10, padding:'4px 2px 3px', overflow:'hidden',
-                border: `1px solid ${fc.primary}66`,
-                background: fc.bg,
-                cursor: disabled ? 'default' : 'pointer', position:'relative',
-                boxShadow: `0 0 8px ${fc.glow}`,
-                transition:'transform 0.15s, box-shadow 0.15s',
-                display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:2,
-              }}>
-              <img key={imgSrc} src={imgSrc} alt={m.label}
-                style={{ width:'85%', height:26, objectFit:'contain' }}
-                onError={e => { (e.target as HTMLImageElement).style.display='none'; }} />
-              <div style={{ fontFamily:FONT, fontSize:6, fontWeight:900, letterSpacing:'0.05em',
-                color: fc.text, textTransform:'uppercase', lineHeight:1, marginTop:0 }}>
-                {(faction.roles[role as AntRole]?.label || m.label).slice(0,4)}
-              </div>
-              <div style={{ position:'absolute', top:2, right:2, width:12, height:12, borderRadius:'50%',
-                background:'rgba(0,0,0,0.7)', color:'rgba(255,255,255,0.5)',
-                fontSize:7, display:'flex', alignItems:'center', justifyContent:'center' }}>
-                ✕
-              </div>
-            </button>
-          );
-        })}
-        {Array.from({ length: Math.max(0, SQUAD_SIZE - squad.length) }, (_,i) => (
-          <div key={`e${i}`} style={{ width:40, height:48, borderRadius:10,
-            border: `1px dashed ${fc.primary}22`, display:'flex', alignItems:'center',
-            justifyContent:'center', fontSize:14, opacity:0.15 }}>🐜</div>
-        ))}
-      </div>
-
-      {/* Action buttons */}
-      <div style={{ display:'flex', gap:8, marginTop:10, flexWrap:'wrap' }}>
-        <button disabled={disabled} onClick={() => onChange([...DEFAULT_SQUAD])}
-          style={{ fontFamily:FONT, fontSize:10, padding:'7px 14px', borderRadius:50,
-            border: `1px solid ${fc.primary}44`, background: fc.bg,
-            color: fc.text, cursor: disabled ? 'not-allowed' : 'pointer',
-            letterSpacing:'0.12em', textTransform:'uppercase', fontWeight:900 }}>
-          ⚡ AUTO-FILL
-        </button>
-        <button disabled={disabled} onClick={() => onChange([])}
-          style={{ fontFamily:FONT, fontSize:10, padding:'7px 14px', borderRadius:50,
-            border:'1px solid rgba(255,255,255,0.1)', background:'rgba(255,255,255,0.04)',
-            color:'rgba(255,255,255,0.5)', cursor: disabled ? 'not-allowed' : 'pointer',
-            letterSpacing:'0.12em', textTransform:'uppercase', fontWeight:900 }}>
-          ✕ CLEAR
-        </button>
-        {lastSquad && lastSquad.length === SQUAD_SIZE && onLastSquad && (
-          <button disabled={disabled} onClick={() => onLastSquad([...lastSquad])}
-            style={{ fontFamily:FONT, fontSize:10, padding:'7px 14px', borderRadius:50,
-              border:'1px solid rgba(251,191,36,0.3)', background:'rgba(251,191,36,0.08)',
-              color:'#fbbf24', cursor: disabled ? 'not-allowed' : 'pointer',
-              letterSpacing:'0.12em', textTransform:'uppercase', fontWeight:900 }}
-            title="Reuse last squad — −10% survival">
-            🔁 LAST SQUAD <span style={{fontSize:8,opacity:0.65}}>(−10%)</span>
-          </button>
-        )}
-      </div>
-    </div>
-  );
-}
-
 // ── Battle Scene ──────────────────────────────────────────────────────────────
 
-function BattleScene({ slots, revealedCount, phase, ultraCarriers, ultraRatio, faction }: {
-  slots: AntSlot[]; revealedCount: number; phase: Phase;
-  ultraCarriers: number; ultraRatio: number;
+function BattleScene({ slots, revealed, phase, faction }: {
+  slots: AntSlot[]; revealed: number[]; phase: Phase;
   faction?: any;
 }) {
-  const survivors = slots.slice(0, revealedCount).filter(s => s.survived).length;
-  const carriers  = slots.slice(0, revealedCount).filter(s => s.role === "carrier" && s.survived).length;
+  // the battle goes in waves, so the report fills in by ant, not left to right
+  const seen = new Set(revealed), revealedCount = seen.size, shown = slots.filter((_, i) => seen.has(i)), last = revealed[revealed.length - 1];
+  const survivors = shown.filter(s => s.survived).length;
+  const carriers  = shown.filter(s => s.role === "carrier" && s.survived).length;
 
   return (
     <div style={{
@@ -278,17 +128,17 @@ function BattleScene({ slots, revealedCount, phase, ultraCarriers, ultraRatio, f
       <div style={{ position: "absolute", inset: 0, pointerEvents: "none",
         background: "radial-gradient(ellipse at 50% 0%, rgba(96,165,250,.05) 0%, transparent 70%)" }} />
 
-      <div style={{ display: "flex", gap: 16, marginBottom: 12, fontSize: 12, position: "relative", flexWrap: "wrap" }}>
-        <span style={{ color: "#60a5fa", fontWeight: 800 }}>🐜 {revealedCount}/{slots.length} revealed</span>
-        <span style={{ color: "#34d399", fontWeight: 800 }}>✅ {survivors} survived</span>
-        <span style={{ color: "#fbbf24", fontWeight: 800 }}>🎒 {carriers} carrier{carriers !== 1 ? "s" : ""} home</span>
+      <div style={{ display: "flex", gap: 16, marginBottom: 12, fontSize: 15, position: "relative", flexWrap: "wrap" }}>
+        <span style={{ color: "#60a5fa", fontWeight: 800 }}>{revealedCount} of {slots.length} platoons have fought</span>
+        <span style={{ color: "#34d399", fontWeight: 800 }}>{survivors} still standing</span>
+        <span style={{ color: "#fbbf24", fontWeight: 800 }}>{carriers} carrier {carriers === 1 ? "platoon" : "platoons"} with loot</span>
       </div>
 
       <div style={{ display: "flex", gap: 4, flexWrap: "wrap", position: "relative" }}>
         {slots.map((slot, i) => {
           const m = ROLE_META[slot.role];
-          const isRevealed = i < revealedCount;
-          const isActive   = i === revealedCount;
+          const isRevealed = seen.has(i);
+          const isActive   = i === last && phase === "battling";
           const survived   = slot.survived;
 
           return (
@@ -323,20 +173,16 @@ function BattleScene({ slots, revealedCount, phase, ultraCarriers, ultraRatio, f
               {slot.boosted && isRevealed && survived && (
                 <div style={{ position: "absolute", top: -6, right: -4, fontSize: 8, background: "#f472b6", borderRadius: 4, padding: "1px 3px", color: "white", fontWeight: 900 }}>💥</div>
               )}
-              <span style={{ position: "absolute", bottom: 1, left: 0, right: 0, textAlign: "center", fontSize: 7, opacity: 0.35, fontWeight: 700 }}>{i+1}</span>
+              <span style={{ position: "absolute", bottom: 1, left: 0, right: 0, textAlign: "center", fontSize: 13, lineHeight: 1.2, opacity: 0.85, fontWeight: 700 }}>{i+1}</span>
             </div>
           );
         })}
       </div>
 
       {phase === "battling" && revealedCount > 0 && (
-        <div style={{ marginTop: 12, padding: "8px 12px", borderRadius: 10, background: "rgba(0,0,0,.4)", border: "1px solid rgba(255,255,255,.07)", fontSize: 11, display: "flex", gap: 12, flexWrap: "wrap" }}>
-          <span style={{ color: "#fbbf24", fontWeight: 800 }}>
-            🎒 Ultra needs {ultraCarriers} carriers {carriers >= ultraCarriers ? "✅" : `(${carriers}/${ultraCarriers})`}
-          </span>
-          <span style={{ color: "#60a5fa", fontWeight: 800 }}>
-            👥 Ultra needs {Math.ceil(ultraRatio * SQUAD_SIZE)} survivors {survivors >= Math.ceil(ultraRatio * SQUAD_SIZE) ? "✅" : `(${survivors}/${Math.ceil(ultraRatio * SQUAD_SIZE)})`}
-          </span>
+        <div style={{ marginTop: 12, padding: "8px 12px", borderRadius: 10, background: "rgba(0,0,0,.4)", border: "1px solid rgba(255,255,255,.07)", fontSize: 14, display: "flex", gap: 16, flexWrap: "wrap" }}>
+          {(["common", "rare", "ultra"] as const).map((k) => { const g = CRATES[k], ok = survivors >= g.home && carriers >= g.carriers; return (
+            <span key={k} style={{ color: { common: "#34d399", rare: "#60a5fa", ultra: "#fbbf24" }[k], fontWeight: 800, opacity: ok ? 1 : 0.75 }}>{ok ? "✓ " : ""}{{ common: "Common", rare: "Rare", ultra: "Ultra" }[k]}: {Math.min(survivors, g.home)}/{g.home} home{g.carriers ? `, ${Math.min(carriers, g.carriers)}/${g.carriers} carriers` : ""}</span>); })}
         </div>
       )}
     </div>
@@ -372,13 +218,26 @@ function LaunchAnimation() {
 
 // ── Result Modal ──────────────────────────────────────────────────────────────
 
-function RaidResultModal({ slots, rarity, prize, onClose, ultraCarriers, ultraRatio, rareCarriers, rareRatio, commonSurvivors,
+/** why they fell: every lost ant has a reason you can answer next time */
+function Lessons({ slots, fort, knew }: { slots: AntSlot[]; fort: Fort | null; knew: boolean }) {
+  const by = new Map<SignId, number>(); let fight = 0; for (const x of slots) if (!x.survived && x.role !== "bomber") { if (x.why) by.set(x.why, (by.get(x.why) || 0) + 1); else fight++; }
+  const rows = [...by].sort((a, b) => b[1] - a[1]);
+  return (
+    <div style={{ padding: "12px 15px", borderRadius: 12, background: "rgba(0,0,0,.4)", border: "1px solid rgba(255,255,255,.12)", fontSize: 14.5, lineHeight: 1.45 }}>
+      <b style={{ fontSize: 16 }}>{rows.length ? "What cost you most" : "Your squad had an answer for everything"}</b>
+      {rows.slice(0, 3).map(([id, n]) => <div key={id} style={{ display: "flex", gap: 10, marginTop: 8 }}><SignMark id={id} size={26} color="#ffc27a" /><span><b>{n} {n === 1 ? "platoon was" : "platoons were"} {SIGNS[id].fell}.</b> {SIGNS[id].answer}.</span></div>)}
+      {knew && <div style={{ marginTop: 9 }}><b style={{ color: "#ff9d8c" }}>He knew your line:</b> 10% fewer came home. {fort?.level === "recruit" ? "Change a platoon next time." : "Change at least 6 of your 20 platoons next time."}</div>}
+      {fight > 0 && <div style={{ marginTop: 9 }}>{fight} {fight === 1 ? "platoon" : "platoons"} fell in the fight itself.</div>}
+      {fort?.secret && <div style={{ marginTop: 9 }}>The hidden sign was: <b>{SIGNS[fort.secret].name}</b>.</div>}
+    </div>
+  );
+}
+
+function RaidResultModal({ slots, rarity, prize, onClose, fort, knew,
   prizeObj, prizeNeedShipping, prizeShipMsg, prizeShipBusy, prizeClaimId, prizeShipForm, setPrizeShipForm, setPrizeShipMsg, setPrizeShipBusy, setPrizeClaimId, setPrizeNeedShipping, effectivePlayerId: eid
 }: {
   slots: AntSlot[]; rarity: Rarity; prize: Prize | null; onClose: () => void;
-  ultraCarriers: number; ultraRatio: number;
-  rareCarriers: number; rareRatio: number;
-  commonSurvivors: number;
+  /** the fortress with all its signs */ fort: Fort | null; /** the commander knew this line */ knew: boolean;
   prizeObj: any; prizeNeedShipping: boolean; prizeShipMsg: string; prizeShipBusy: boolean;
   prizeClaimId: string|undefined; prizeShipForm: any;
   setPrizeShipForm: (v:any)=>void; setPrizeShipMsg: (v:string)=>void;
@@ -389,11 +248,9 @@ function RaidResultModal({ slots, rarity, prize, onClose, ultraCarriers, ultraRa
   const carriers  = slots.filter(s => s.role === "carrier" && s.survived).length;
   const isWin     = rarity !== "none";
 
-  const title =
-    rarity === "ultra"  ? "🏆 ULTRA HAUL — LEGENDARY RAID!" :
-    rarity === "rare"   ? "⚔️ RARE LOOT — IMPRESSIVE COMMANDER!" :
-    rarity === "common" ? "✅ CRATE SECURED — WELL FOUGHT!" :
-    "💀 RAID FAILED — YOUR COLONY MOURNS";
+  const title = isWin ? "The castle is yours!" : "The castle holds", crateName = { ultra: "Ultra crate", rare: "Rare crate", common: "Common crate", none: "" }[rarity];
+  const all = slots.filter(s => s.role === "carrier").length, up = rarity === "ultra" ? null : rarity === "rare" ? "ultra" as const : rarity === "common" ? "rare" as const : "common" as const;
+  const plat = (n: number) => `${n} ${n === 1 ? "platoon" : "platoons"}`;
 
   const titleColor =
     rarity === "ultra"  ? "#fbbf24" :
@@ -410,12 +267,12 @@ function RaidResultModal({ slots, rarity, prize, onClose, ultraCarriers, ultraRa
     <div style={{ position: "fixed", inset: 0, display: "grid", placeItems: "center", background: "rgba(0,0,0,.82)", zIndex: 2147483647, backdropFilter: "blur(6px)" }}
       role="dialog" aria-modal="true">
       <div style={{
-        position: "relative", width: "min(520px, 94vw)",
-        padding: 28, borderRadius: 20,
+        position: "relative", isolation: "isolate", width: "min(860px, 95vw)",
+        padding: "20px 22px", color: "#fff", fontFamily: "'Noto Serif JP', 'Hiragino Mincho ProN', serif", borderRadius: 20,
         background: "linear-gradient(180deg, rgba(10,18,40,.99) 0%, rgba(5,10,25,.99) 100%)",
         border: `1px solid ${titleColor}44`,
         boxShadow: `0 0 60px ${titleColor}22, 0 28px 60px rgba(0,0,0,.7)`,
-        overflow: "visible", maxHeight: "90vh", overflowY: "auto",
+        overflow: "hidden", maxHeight: "96vh", overflowY: "auto",
       }}>
         {sparks.map((s, i) => (
           <span key={i} style={{
@@ -423,69 +280,37 @@ function RaidResultModal({ slots, rarity, prize, onClose, ultraCarriers, ultraRa
             width: s.size, height: s.size, borderRadius: "50%",
             background: `radial-gradient(circle, ${s.color} 0%, transparent 65%)`,
             filter: `blur(0.5px) drop-shadow(0 0 8px ${s.color})`,
-            opacity: 0, pointerEvents: "none",
+            opacity: 0, pointerEvents: "none", zIndex: -1, /* behind the words */
             animation: `pmSpark 2.8s ease-in-out ${s.delay}s infinite`,
           }} />
         ))}
 
-        <div style={{ fontSize: 18, fontWeight: 900, color: titleColor, textAlign: "center", marginBottom: 16, textShadow: `0 0 20px ${titleColor}88`, letterSpacing: "0.04em" }}>
-          {title}
+        <div style={{ textAlign: "center", marginBottom: 12 }}>
+          <div style={{ fontSize: "clamp(23px,3.4vw,32px)", lineHeight: 1.15, fontWeight: 900, color: titleColor, textShadow: `0 0 20px ${titleColor}66` }}>{title}</div>
+          <div style={{ fontSize: 17, marginTop: 5 }}><b>{survivors} of your {slots.length} platoons survived.</b> {all > 0 ? `${carriers} of ${all} carrier platoons brought loot home.` : "You sent no carriers."}</div>
         </div>
 
-        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1fr", gap: 8, marginBottom: 16, textAlign: "center" }}>
-          {[
-            { label: "SURVIVED",       value: `${survivors}/${slots.length}`, color: "#34d399", emoji: "🐜" },
-            { label: "CARRIERS HOME",  value: String(carriers),               color: "#fbbf24", emoji: "🎒" },
-            { label: "FELL IN BATTLE", value: String(slots.length-survivors), color: "#f87171", emoji: "💀" },
-          ].map(stat => (
-            <div key={stat.label} style={{ padding: "10px 6px", borderRadius: 12, background: "rgba(0,0,0,.3)", border: `1px solid ${stat.color}22` }}>
-              <div style={{ fontSize: 18 }}>{stat.emoji}</div>
-              <div style={{ fontSize: 20, fontWeight: 900, color: stat.color }}>{stat.value}</div>
-              <div style={{ fontSize: 9, opacity: 0.55, fontWeight: 700, letterSpacing: "0.06em" }}>{stat.label}</div>
-            </div>
-          ))}
+        {/* the line, in the order they went in */}
+        <div className="rr-line" role="list" aria-label="Your platoons, in the order they attacked">
+          {slots.map((slot, i) => { const m = ROLE_META[slot.role], ok = !!slot.survived; return (
+            <div key={i} role="listitem" aria-label={`Platoon ${i + 1}, ${m.label}: ${ok ? "survived" : "fell"}`} title={`Platoon ${i + 1}, ${m.label}: ${ok ? "survived" : "fell"}`} className="rr-p" style={{ border: `2px solid ${ok ? "#3fcf74" : "rgba(214,72,52,.55)"}`, background: ok ? "rgba(46,170,92,.2)" : "rgba(80,16,10,.35)" }}>
+              <b className="rr-n" style={{ opacity: ok ? 1 : 0.75 }}>{i + 1}</b>
+              <svg viewBox="0 0 100 100" className="rr-i" aria-hidden="true"><path d={SIGN[slot.role]} fillRule="evenodd" fill={ok ? "#fff" : "rgba(255,255,255,.32)"} />{!ok && <path d="M14 14L86 86M86 14L14 86" stroke="#ff6a4d" strokeWidth={11} strokeLinecap="round" />}</svg>
+              <span className="rr-l" style={{ color: ok ? "#fff" : "rgba(255,255,255,.6)" }}>{m.label}</span>
+            </div>); })}
         </div>
+        <div style={{ display: "flex", justifyContent: "center", gap: 20, margin: "7px 0 13px", fontSize: 14 }}><span><i aria-hidden="true" style={{ display: "inline-block", width: 12, height: 12, borderRadius: 3, border: "2px solid #3fcf74", background: "rgba(46,170,92,.35)", marginRight: 6, verticalAlign: "-1px" }} />Survived: {survivors}</span><span><b aria-hidden="true" style={{ color: "#ff6a4d", marginRight: 6 }}>✕</b>Fell: {slots.length - survivors}</span></div>
 
-        <div style={{ display: "flex", gap: 3, flexWrap: "wrap", justifyContent: "center", marginBottom: 16 }}>
-          {slots.map((slot, i) => {
-            const m = ROLE_META[slot.role];
-            return (
-              <div key={i} title={`${m.label} — ${slot.survived ? "survived" : "fell"}`}
-                style={{
-                  width: 30, height: 36, borderRadius: 7,
-                  border: `1px solid ${slot.survived ? `${m.color}55` : "rgba(239,68,68,.22)"}`,
-                  background: slot.survived ? m.bgColor : "rgba(239,68,68,.06)",
-                  display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", fontSize: 12,
-                }}>
-                <span style={{ filter: slot.survived ? "none" : "grayscale(.9) brightness(.45)" }}>{m.emoji}</span>
-                <span style={{ fontSize: 7 }}>{slot.survived ? "✅" : "💀"}</span>
-              </div>
-            );
-          })}
-        </div>
-
-        {isWin && (
-          <>
-            <img src={`/crates/${rarity}.png`} alt={`${rarity} crate`}
-              style={{ display: "block", width: 130, height: "auto", margin: "0 auto 12px" }} />
-            <div style={{ textAlign: "center", fontSize: 15, fontWeight: 900, color: titleColor, marginBottom: 16 }}>
-              {prize?.type === "points" ? (prize as any).label : prize?.label}
-            </div>
-          </>
-        )}
-
-        {!isWin && (
-          <div style={{ textAlign: "center", fontSize: 13, opacity: 0.65, marginBottom: 16 }}>
-            🐜 Regroup. Rebuild. Strike again.
+        <div className="rr-two">
+          <div style={{ textAlign: "center", padding: "12px 12px 14px", borderRadius: 12, background: "rgba(0,0,0,.3)", border: `1px solid ${titleColor}44`, display: "grid", alignContent: "center", justifyItems: "center" }}>
+            {isWin ? <>
+              <img src={`/crates/${rarity}.png`} alt="" className="rr-crate" style={{ display: "block", width: "auto" }} />
+              <b style={{ fontSize: 17, marginTop: 5 }}>{crateName}</b>
+              <b style={{ fontSize: 24, lineHeight: 1.2, color: titleColor }}>{prize?.type === "points" ? (prize as any).label : prize?.label}</b>
+            </> : <b style={{ fontSize: 18 }}>No crate this time</b>}
+            {up && <div style={{ fontSize: 14.5, lineHeight: 1.4, marginTop: 9, color: "rgba(255,255,255,.88)" }}>{up === "common" ? "Any crate" : up === "rare" ? "A Rare crate" : "An Ultra crate"} needs <b>{plat(CRATES[up].home)} home</b> (you had {survivors}){CRATES[up].carriers ? <> and <b>{CRATES[up].carriers} of them carriers</b> (you had {carriers})</> : ""}.</div>}
           </div>
-        )}
-
-        <div style={{ marginBottom: 16, padding: "10px 14px", borderRadius: 12, background: "rgba(0,0,0,.4)", border: "1px solid rgba(255,255,255,.07)", fontSize: 11, opacity: 0.8 }}>
-          <div style={{ fontWeight: 800, marginBottom: 4, opacity: 0.9 }}>🎯 How to win crates</div>
-          <div>🏆 Ultra: {ultraCarriers}+ carriers home AND {Math.round(ultraRatio*100)}%+ of squad survives</div>
-          <div>⚔️ Rare: {rareCarriers}+ carrier home AND {Math.round(rareRatio*100)}%+ of squad survives</div>
-          <div>✅ Common: {commonSurvivors}+ ants survive (any role)</div>
-          <div style={{ marginTop: 4, opacity: 0.7 }}>💡 Guards placed next to Carriers give +25% survival to that Carrier</div>
+          <Lessons slots={slots} fort={fort} knew={knew} />
         </div>
 
         {/* ── NFT: wallet input (Shuffle pattern) ── */}
@@ -553,157 +378,20 @@ function RaidResultModal({ slots, rarity, prize, onClose, ultraCarriers, ultraRa
               }
               onClose();
             }}
-            style={{ width:"100%", padding:14, fontSize:14, fontWeight:900, background:`linear-gradient(135deg, ${titleColor}22, rgba(15,23,42,.8))`, border:`1px solid ${titleColor}55`, color:titleColor, opacity:prizeShipBusy?0.6:1, cursor:prizeShipBusy?"default":"pointer", marginTop:4 }}>
-            {prizeShipBusy ? "Saving…" : isWin ? "🐜 Claim Loot & Return to Base" : "🐜 Return to Base"}
+            style={{ width:"100%", padding:13, fontSize:18, fontWeight:900, background:`linear-gradient(135deg, ${titleColor}22, rgba(15,23,42,.8))`, border:`1px solid ${titleColor}55`, color:titleColor, opacity:prizeShipBusy?0.6:1, cursor:prizeShipBusy?"default":"pointer", marginTop:13, fontFamily:"inherit", borderRadius:12 }}>
+            {prizeShipBusy ? "Saving…" : isWin ? "Take the loot" : "Back to camp"}
           </button>
       </div>
-      <style>{`@keyframes pmSpark{0%{transform:scale(0.3);opacity:0}20%{opacity:1}55%{transform:scale(1.15);opacity:.9}85%{transform:scale(0.6);opacity:.6}100%{transform:scale(0.2);opacity:0}}`}</style>
+      <style>{`.rr-line{display:grid;grid-template-columns:repeat(10,minmax(0,1fr));gap:6px}.rr-p{position:relative;border-radius:9px;padding:5px 2px 4px;display:grid;justify-items:center;gap:2px}.rr-n{position:absolute;top:2px;left:5px;font-size:13px;line-height:1.2}.rr-i{width:30px;height:30px}.rr-l{font-size:13px;line-height:1.2;font-weight:700}.rr-crate{height:104px}.rr-two{display:grid;grid-template-columns:minmax(0,270px) minmax(0,1fr);gap:12px}@media(max-width:700px){.rr-line{gap:3px}.rr-l{display:none}.rr-p{padding:15px 0 4px;border-radius:7px}.rr-n{left:0;right:0;text-align:center;font-size:12.5px;top:1px}.rr-i{width:19px;height:19px}.rr-crate{height:58px}.rr-two{grid-template-columns:1fr}}@keyframes pmSpark{0%{transform:scale(0.3);opacity:0}20%{opacity:1}55%{transform:scale(1.15);opacity:.9}85%{transform:scale(0.6);opacity:.6}100%{transform:scale(0.2);opacity:0}}`}</style>
     </div>
   );
 }
 
-// ── Leaderboards (4 panels always visible) ────────────────────────────────────
-
-function RaidLeaderboardPanel({ lb }: { lb: RaidLeaderboards }) {
-  function shortId(id: string, name?: string) {
-    if (name && name !== "guest") return name;
-    if (id.startsWith("discord:")) return id.slice(8,18) + "…";
-    if (id.startsWith("wallet:"))  return id.slice(7,13) + "…";
-    return id.slice(0,12) + "…";
-  }
-
-  function timeAgo(ts: number) {
-    const s = Math.floor((Date.now()-ts)/1000);
-    if (s < 60) return `${s}s ago`;
-    if (s < 3600) return `${Math.floor(s/60)}m ago`;
-    if (s < 86400) return `${Math.floor(s/3600)}h ago`;
-    return `${Math.floor(s/86400)}d ago`;
-  }
-
-  const rarityColor: Record<Rarity, string> = { ultra:"#fbbf24", rare:"#60a5fa", common:"#34d399", none:"#f87171" };
-  const medals = ["🥇","🥈","🥉","4.","5."];
-
-  const panelStyle: React.CSSProperties = {
-    flex: "1 1 220px",
-    borderRadius: 14,
-    border: "1px solid rgba(255,255,255,.1)",
-    background: "rgba(0,0,0,.35)",
-    overflow: "hidden",
-    minWidth: 0,
-  };
-
-  const headerStyle: React.CSSProperties = {
-    padding: "10px 12px",
-    borderBottom: "1px solid rgba(255,255,255,.08)",
-    fontSize: 11, fontWeight: 900,
-    letterSpacing: "0.06em",
-    background: "rgba(0,0,0,.2)",
-  };
-
-  const rowStyle: React.CSSProperties = {
-    display: "flex", justifyContent: "space-between", alignItems: "center",
-    padding: "6px 12px", borderBottom: "1px solid rgba(255,255,255,.04)",
-    fontSize: 12,
-  };
-
-  const emptyStyle: React.CSSProperties = {
-    padding: "20px 12px", fontSize: 12, opacity: 0.35, textAlign: "center",
-  };
-
-  const scrollStyle: React.CSSProperties = {
-    maxHeight: 180, overflowY: "auto",
-  };
-
-  return (
-    <div style={{ marginTop: 20 }}>
-      <div style={{ fontSize: 12, fontWeight: 800, opacity: 0.7, marginBottom: 10, letterSpacing: "0.06em" }}>
-        ⚔️ RAID LEADERBOARDS
-      </div>
-      <div style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
-
-        {/* Top Commanders */}
-        <div style={panelStyle}>
-          <div style={{ ...headerStyle, color: "#fbbf24" }}>🏆 Top Commanders</div>
-          <div style={{ ...scrollStyle }}>
-            {lb.topCommanders.length === 0
-              ? <div style={emptyStyle}>No raids yet. Be first. 🐜</div>
-              : lb.topCommanders.slice(0,5).map((e,i) => (
-                <div key={i} style={rowStyle}>
-                  <span style={{ opacity: 0.55, width: 22 }}>{medals[i]}</span>
-                  <span style={{ flex: 1, marginLeft: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{shortId(e.playerId, e.playerName)}</span>
-                  <span style={{ color: "#fbbf24", fontWeight: 900, marginLeft: 8, whiteSpace: "nowrap" }}>{e.score} REBEL</span>
-                </div>
-              ))
-            }
-          </div>
-          <div style={{ padding: "4px 12px 8px", fontSize: 9, opacity: 0.35 }}>Total REBEL earned across all games</div>
-        </div>
-
-        {/* Most Brutal */}
-        <div style={panelStyle}>
-          <div style={{ ...headerStyle, color: "#34d399" }}>💀 Most Brutal</div>
-          <div style={scrollStyle}>
-            {lb.brutalRaids.length === 0
-              ? <div style={emptyStyle}>No raids yet. 🐜</div>
-              : lb.brutalRaids.slice(0,5).map((e,i) => (
-                <div key={i} style={rowStyle}>
-                  <span style={{ opacity: 0.55, width: 22 }}>{medals[i]}</span>
-                  <span style={{ flex: 1, marginLeft: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{shortId(e.playerId, e.playerName)}</span>
-                  <span style={{ color: "#34d399", fontWeight: 900, marginLeft: 8, whiteSpace: "nowrap" }}>{e.score} wins 🐜</span>
-                </div>
-              ))
-            }
-          </div>
-          <div style={{ padding: "4px 12px 8px", fontSize: 9, opacity: 0.35 }}>Most total wins across all games</div>
-        </div>
-
-        {/* Ultra Hall */}
-        <div style={panelStyle}>
-          <div style={{ ...headerStyle, color: "#fbbf24" }}>✨ Ultra Hall of Fame</div>
-          <div style={scrollStyle}>
-            {lb.ultraHaul.length === 0
-              ? <div style={emptyStyle}>No Ultra hauls yet. Can you be first? 🏆</div>
-              : lb.ultraHaul.slice(0,5).map((e,i) => (
-                <div key={i} style={rowStyle}>
-                  <span style={{ fontSize: 14 }}>✨</span>
-                  <span style={{ flex: 1, marginLeft: 8, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{shortId(e.playerId, e.playerName)}</span>
-                  <span style={{ color: "#fbbf24", fontWeight: 900, fontSize: 10, marginLeft: 8, whiteSpace: "nowrap" }}>{timeAgo(e.ts)}</span>
-                </div>
-              ))
-            }
-          </div>
-          <div style={{ padding: "4px 12px 8px", fontSize: 9, opacity: 0.35 }}>Players who landed an Ultra crate on this game</div>
-        </div>
-
-        {/* Recent Raids */}
-        <div style={panelStyle}>
-          <div style={{ ...headerStyle, color: "#60a5fa" }}>🐜 Recent Raids</div>
-          <div style={scrollStyle}>
-            {lb.recentRaids.length === 0
-              ? <div style={emptyStyle}>Quiet at the front. For now. 🐜</div>
-              : lb.recentRaids.slice(0,5).map((e,i) => (
-                <div key={i} style={rowStyle}>
-                  <span style={{ color: rarityColor[e.rarity], fontSize: 13, width: 18 }}>
-                    {e.rarity==="ultra"?"🏆":e.rarity==="rare"?"⚔️":e.rarity==="common"?"✅":"💀"}
-                  </span>
-                  <span style={{ flex: 1, marginLeft: 6, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap", fontSize: 11 }}>{shortId(e.playerId, e.playerName)}</span>
-                  <span style={{ color: "#34d399", fontSize: 10, marginLeft: 4, whiteSpace: "nowrap" }}>{e.pointsAwarded > 0 ? `+${e.pointsAwarded} REBEL` : '💀 No loot'}/{SQUAD_SIZE}🐜</span>
-                  <span style={{ opacity: 0.35, fontSize: 9, marginLeft: 6, whiteSpace: "nowrap" }}>{timeAgo(e.ts)}</span>
-                </div>
-              ))
-            }
-          </div>
-          <div style={{ padding: "4px 12px 8px", fontSize: 9, opacity: 0.35 }}>Latest raids on this game only</div>
-        </div>
-
-      {/* Copyright */}
-      <div style={{ textAlign:"center", padding:"10px 0 6px", fontSize:10, opacity:0.28, color:"white", letterSpacing:"0.05em", userSelect:"none", pointerEvents:"none" }}>
-        © 2026 Rebel Ants LLC · Developed by Miguel Concepcion
-      </div>
-      </div>
-    </div>
-  );
-}
+// ── Leaderboards ── the raid's own two and the arcade's four, on the screen every game has (components/arena/Legends.tsx)
+const raidLegends = (s: any): LData | null => {
+  if (!s) return null; const raids = (s.recentWins || []).filter((w: any) => w?.game === "expedition"), who = (w: any) => ({ playerId: String(w.playerId || "guest"), playerName: w.playerName || "guest" }), when = (ts: number) => { const m = Math.max(1, Math.round((Date.now() - ts) / 60000)); return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`; }, all = arcade(s), by = (id: string) => all.boards.find((b) => b.id === id)!;
+  return { groups: [{ name: "The Raid", boards: [{ ...by("earned"), label: "Top Commanders" }, { ...by("wins"), label: "Most Brutal" }, { id: "ultra", label: "Ultra Hall of Fame", say: "Players who brought home an Ultra crate from a raid", empty: "No Ultra haul yet. Be the first.", rows: raids.filter((w: any) => w.rarity === "ultra").map((w: any) => ({ ...who(w), text: when(w.ts) })) }, { id: "raids", label: "Recent Raids", say: "The latest raids", rows: raids.map((w: any) => ({ ...who(w), text: w.pointsAwarded > 0 ? `+${Number(w.pointsAwarded).toLocaleString()} REBEL` : w.prize?.label || "No loot", sub: `${w.rarity === "none" ? "lost" : `${w.rarity} crate`}, ${when(w.ts)}` })) }] }, { ...all, boards: [by("balance"), by("recent")] }] };
+};
 
 // ── Main Component ─────────────────────────────────────────────────────────────
 
@@ -748,7 +436,7 @@ export default function Raid() {
     return () => { cancelled=true; };
   }, []);
 
-  const { balance, devGrant, refresh, remainingDaily, capBank, dailyCap, totalEarnRoom } = usePoints(effectivePlayerId);
+  const pts = usePoints(effectivePlayerId), { balance, devGrant, refresh, remainingDaily, capBank, dailyCap, totalEarnRoom } = pts;
 
   const [profile, setProfile] = useState<any>(()=>{ try{return loadProfile();}catch{return {};} });
   useEffect(() => {
@@ -820,6 +508,7 @@ export default function Raid() {
     if (!effectivePlayerId) return;
     fetch(`/api/points/claim?playerId=${encodeURIComponent(effectivePlayerId)}`,{cache:"no-store"})
       .then(r=>r.json()).then(j=>{ if(j?.ok) setDailyClaimed(!!j.claimed); }).catch(()=>{});
+    const h = () => setDailyClaimed(true); window.addEventListener("ra:claimed", h); return () => window.removeEventListener("ra:claimed", h); // claimed in the player bar
   }, [effectivePlayerId]);
 
   async function claimDailyNow() {
@@ -831,7 +520,7 @@ export default function Raid() {
       const j = await r.json().catch(()=>null);
       if (!r.ok||!j?.ok){setClaimStatus(j?.error||"Claim failed.");return;}
       setClaimStatus(j?.alreadyClaimed?"Already claimed ✅":`+${j?.added||(pointsConfig as any).dailyClaim} ${(pointsConfig as any).currency} ✅`);
-      setDailyClaimed(true); await refresh();
+      setDailyClaimed(true); window.dispatchEvent(new Event("ra:claimed")); await refresh();
     } catch(e:any){setClaimStatus(e?.message||"Error");}
     finally{setClaimBusy(false);}
   }
@@ -873,7 +562,7 @@ export default function Raid() {
   const [showRules, setShowRules] = useState(false);
 
   // Game state
-  const [squad, setSquad]                 = useState<AntRole[]>([]);
+  const [squad, setSquad]                 = useState<AntRole[]>([...DEFAULT_SQUAD]);
   const [lastSquad,setLastSquad]=useState<AntRole[]|null>(()=>{if(typeof window==="undefined")return null;try{const v=localStorage.getItem(LAST_SQUAD_KEY);return v?JSON.parse(v):null;}catch{return null;}});
   const [phase, setPhase]                 = useState<Phase>("idle");
   const battleDoneRef = useRef<(() => void) | null>(null);
@@ -881,8 +570,22 @@ export default function Raid() {
   const { muted: raidMuted, toggleMute: toggleRaidMute, startMarch, stopMarch, sfx: raidSfx } = useRaidAudio();
   const [busy, setBusy]                   = useState(false);
   const [slots, setSlots]                 = useState<AntSlot[]>([]);
-  const [revealedCount, setRevealedCount] = useState(0);
+  const [revealed, setRevealed] = useState<number[]>([]); const revealedCount = revealed.length;
+  const [picks, setPicks] = useState<CaptainPick[]>([{ kind: "cast", role: "soldier" }]), [captains, setCaptains] = useState<BattleCaptain[]>([]), [capPlace, setCapPlace] = useState<number | null>(null);
+  useEffect(() => { setPicks(loadPicks()); }, []);
   const [rarity, setRarity]               = useState<Rarity>("none");
+  const [crate, setCrate] = useState(""), [selPlace, setSelPlace] = useState<number | null>(null), lineRef = useRef<HTMLElement | null>(null), stageRef = useRef<HTMLDivElement | null>(null);
+  // launching takes you to the fight, and a finished raid back to the next fortress
+  const wasPhase = useRef<Phase>("idle"), [stageH, setStageH] = useState<number | undefined>(undefined);
+  useEffect(() => { const from = wasPhase.current; wasPhase.current = phase; if (phase === from) return; if (phase === "launching") setStageH(window.innerWidth < 760 ? undefined : Math.max(420, Math.min(760, window.innerHeight - 90))); const go = () => stageRef.current?.scrollIntoView({ block: "start" }); if (phase === "launching" || phase === "battling") requestAnimationFrame(() => requestAnimationFrame(go)); else if (phase === "idle") window.scrollTo(0, 0); }, [phase]);
+  // the fortress in front of you, one for each level (dealt and kept by the server: pages/api/raid/scout.ts)
+  const [level, setLevelState] = useState<RaidLevelId>("recruit"), [forts, setForts] = useState<Partial<Record<RaidLevelId, Fort>>>({}), [scoutErr, setScoutErr] = useState(""), [raided, setRaided] = useState<Fort | null>(null), [knew, setKnew] = useState(false), [scoutTry, setScoutTry] = useState(0), fort = forts[level] || null;
+  useEffect(() => { try { const l = localStorage.getItem("ra:raid:level"); if (isRaidLevel(l)) setLevelState(l); } catch { /* ok */ } }, []);
+  const setLevel = (l: RaidLevelId) => { setLevelState(l); try { localStorage.setItem("ra:raid:level", l); } catch { /* ok */ } };
+  useEffect(() => { setForts({}); }, [effectivePlayerId]);
+  useEffect(() => { if (fort || !effectivePlayerId) return; let off = false; setScoutErr("");
+    void fetch(`/api/raid/scout?playerId=${encodeURIComponent(effectivePlayerId)}&level=${level}`, { cache: "no-store" }).then((r) => r.json()).then((j) => { if (off) return; if (isSquad(j?.last)) setLastSquad(j.last); if (j?.ok && j.fort) setForts((f) => ({ ...f, [level]: j.fort })); else setScoutErr(j?.error || "Your scouts are not back yet."); }).catch(() => { if (!off) setScoutErr("Your scouts are not back yet."); });
+    return () => { off = true; }; }, [fort, level, effectivePlayerId, scoutTry]);
   const [prize, setPrize]                 = useState<Prize|null>(null);
   const [showResult, setShowResult]       = useState(false);
   const [showBuyPoints, setShowBuyPoints] = useState(false);
@@ -898,40 +601,17 @@ export default function Raid() {
   const squadCost  = calcSquadCost(squad);
   const totalCost  = cost + squadCost;
   const needMore   = Math.max(0, totalCost - balance);
-  const ultraCarriersThreshold = Number(cfg?.raidUltraCarriers ?? DEFAULT_ULTRA_CARRIERS);
-  const ultraRatioThreshold    = Number(cfg?.raidUltraRatio    ?? DEFAULT_ULTRA_RATIO);
-  const rareCarriersThreshold  = Number(cfg?.raidRareCarriers  ?? DEFAULT_RARE_CARRIERS);
-  const rareRatioThreshold     = Number(cfg?.raidRareRatio     ?? DEFAULT_RARE_RATIO);
-  const commonSurvivorsThreshold = Number(cfg?.raidCommonSurvivors ?? DEFAULT_COMMON_SURVIVORS);
 
   // Leaderboards
-  const [lb, setLb] = useState<RaidLeaderboards>({ topCommanders:[], brutalRaids:[], ultraHaul:[], recentRaids:[] });
+  const [lb, setLb] = useState<any>(null); // api/leaderboard/summary
 
   const loadLb = useCallback(async () => {
     try {
-      const r = await fetch("/api/leaderboard/summary",{cache:"no-store"});
+      const r = await fetch("/api/leaderboard/summary?top=15",{cache:"no-store"});
       const j = await r.json().catch(()=>null);
       if (!r.ok||!j?.ok) return;
 
-      // Filter recentWins to expedition only
-      const allRecent = Array.isArray(j.recentWins) ? j.recentWins : [];
-      const raidRecent = allRecent.filter((w:any) => w?.game === "expedition");
-
-      // Ultra haul: expedition wins with ultra rarity
-      const ultraWins = raidRecent
-        .filter((w:any) => w?.rarity === "ultra")
-        .map((w:any) => ({ playerId: w.playerId, playerName: w.playerName, ts: w.ts }));
-
-      setLb({
-        topCommanders: Array.isArray(j.earned) ? j.earned : [],
-        brutalRaids:   Array.isArray(j.wins)   ? j.wins   : [],
-        ultraHaul:     ultraWins,
-        recentRaids:   raidRecent.map((w:any) => ({
-          playerId: w.playerId, playerName: w.playerName,
-          rarity: w.rarity, survivors: w.survivors||0,
-          ts: w.ts, pointsAwarded: w.pointsAwarded||0,
-        })),
-      });
+      setLb(j);
     } catch {}
   }, []);
 
@@ -950,7 +630,7 @@ export default function Raid() {
       const j = r ? await r.json().catch(() => null) : null;
       return { status: r?.status || 0, j };
     };
-    let out = await post({ squad });
+    let out = await post({ squad, level, faction: factionId, fort: fort?.id });
     // the crate's REBEL could not be paid yet: the raid is saved, ask again
     for (let k = 0; k < 3 && out.status === 502 && out.j?.raidId; k++) {
       await new Promise(r => setTimeout(r, 1500));
@@ -960,9 +640,9 @@ export default function Raid() {
   }
 
   async function launchRaid() {
-    if (busy||squad.length<SQUAD_SIZE||balance<cost) return;
+    if (busy||squad.length<SQUAD_SIZE||balance<cost||!fort) return;
     setBusy(true); setPhase("launching"); startMarch(); setRaidMsg("");
-    setSlots([]); setRevealedCount(0); setShowResult(false);
+    setSlots([]); setRevealed([]); setShowResult(false);
 
   if(typeof window!=="undefined"){try{localStorage.setItem(LAST_SQUAD_KEY,JSON.stringify(squad));setLastSquad([...squad]);}catch{}}
     const prof  = loadProfile();
@@ -972,20 +652,20 @@ export default function Raid() {
     const out = await raidOnServer(pid);
     if (!out?.ok) {
       stopMarch(); setPhase("idle"); setBusy(false);
-      setRaidMsg(out?.error || "The raid could not launch. Try again.");
+      setRaidMsg(out?.error || "The raid could not launch. Try again."); if (out?.fort) setForts((f) => ({ ...f, [level]: out.fort }));
       await refresh().catch(() => {});
       return;
     }
     await new Promise(r=>setTimeout(r,900));
 
     const battleSlots: AntSlot[] = out.slots;
-    setSlots(battleSlots); setPhase("battling");
+    setCaptains(captainsFor(picks, squad, factionId, faction.name)); setSlots(battleSlots); setCrate(String(out.rarity || "")); setRaided(out.fort || fort); setKnew(!!out.repeat); const fought = level; setForts((f) => ({ ...f, [fought]: out.next || undefined })); setPhase("battling");
 
     // ── Live battle: RaidBattleCanvas drives the reveal (onUnitResolved) and resolves this promise when the war is over
   setEnemyFactionId(pickEnemyFaction(factionId));
   await Promise.race([
     new Promise<void>(resolve => { battleDoneRef.current = resolve; }),
-    new Promise<void>(resolve => setTimeout(resolve, 45000)), // safety: never hang the raid if the canvas fails
+    new Promise<void>(resolve => setTimeout(resolve, 125000)), // safety: never hang the raid (up to 22 s loading, then about 48 s of battle; longer if frames are slow)
   ]);
   battleDoneRef.current = null;
   void REVEAL_MS;
@@ -1023,18 +703,18 @@ export default function Raid() {
     }).catch(()=>{});
 
     window.dispatchEvent(new Event("ra:leaderboards-refresh"));
-    if (r === "ultra" || r === "rare") raidSfx.ultra(); else raidSfx.fail();
+    if (r !== "none") raidSfx.ultra(); else raidSfx.fail(); // any crate = the castle was taken
     setRarity(r); setPrize(pz); setPhase("revealed"); setShowResult(true); setBusy(false);
   }
 
   function resetRaid() {
     stopMarch();
     setShowResult(false); setPhase("idle");
-    setSlots([]); setRevealedCount(0);
+    setSlots([]); setRevealed([]);
     setRarity("none"); setPrize(null);
   setPrizeObj(null); setPrizeNeedShipping(false); setPrizeShipMsg(""); setPrizeShipBusy(false); setPrizeClaimId(undefined);
   setPrizeShipForm({ name:"",email:"",phone:"",address1:"",address2:"",city:"",state:"",zip:"",country:"" });
-    setSquad([...DEFAULT_SQUAD]);
+    setSquad([...squad]); // the last squad stays: change it for the next fortress
     if(typeof window!=="undefined"){try{const v=localStorage.getItem(LAST_SQUAD_KEY);setLastSquad(v?JSON.parse(v):null);}catch{}}
     if (typeof window !== "undefined") { try { const v = localStorage.getItem("ra:raid:lastSquad"); setLastSquad(v ? JSON.parse(v) : null); } catch {} }
   }
@@ -1068,7 +748,10 @@ export default function Raid() {
     sohei:    { id:'sohei',    name:'Sohei',    colors:{ primary:'#f97316', secondary:'#7c2d12', bg:'rgba(249,115,22,0.1)', glow:'rgba(249,115,22,0.45)', text:'#fdba74', gradient:'linear-gradient(135deg,#2c0a00,#7c2d12,#c2410c)' }, roles:{ scout:{img:'/factions/sohei/sohei_scout.PNG?v=2',label:'Scout'}, soldier:{img:'/factions/sohei/sohei_soldier.PNG?v=2',label:'Soldier'}, carrier:{img:'/factions/sohei/sohei_carrier.PNG?v=2',label:'Carrier'}, guard:{img:'/factions/sohei/sohei_guard.PNG?v=2',label:'Guard'}, bomber:{img:'/factions/sohei/sohei_bomber.PNG?v=2',label:'Bomber'} } },
     yamabushi:{ id:'yamabushi',name:'Yamabushi',colors:{ primary:'#14b8a6', secondary:'#134e4a', bg:'rgba(20,184,166,0.1)', glow:'rgba(20,184,166,0.45)', text:'#5eead4', gradient:'linear-gradient(135deg,#042f2e,#134e4a,#0f766e)' }, roles:{ scout:{img:'/factions/yamabushi/yamabushi_scout.PNG?v=2',label:'Scout'}, soldier:{img:'/factions/yamabushi/yamabushi_soldier.PNG?v=2',label:'Soldier'}, carrier:{img:'/factions/yamabushi/yamabushi_carrier.PNG?v=2',label:'Carrier'}, guard:{img:'/factions/yamabushi/yamabushi_guard.PNG?v=2',label:'Guard'}, bomber:{img:'/factions/yamabushi/yamabushi_bomber.PNG?v=2',label:'Bomber'} } },
   };
+  for (const id of Object.keys(FACTION_DATA)) FACTION_DATA[id].roles.archer ||= { img: `/raid3d/archer_${id}.webp`, label: "Archer" };
   const faction = FACTION_DATA[factionId] ?? FACTION_DATA['ashigaru'];
+  // fetch the 3D battle while the squad is being picked, so the raid starts without a wait
+  React.useEffect(() => { const t = setTimeout(() => { import("./Raid3D/war").then((m: any) => m.preloadRaid(factionId, captainsFor(picks, squad.length ? squad : DEFAULT_SQUAD, factionId, "").map((c) => c.url))).catch(() => {}); }, 1200); return () => clearTimeout(t); }, [factionId, picks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Expose current faction to BattleScene via window (client-only)
   if (typeof window !== 'undefined') {
@@ -1098,15 +781,15 @@ export default function Raid() {
       <div style={{ position:'fixed', inset:0, zIndex:1, pointerEvents:'none', background:'radial-gradient(ellipse at 50% 20%, rgba(6,182,212,0.08) 0%, transparent 60%)' }} />
 
       {/* ── HEADER ── */}
-      <header style={{ position:'relative', zIndex:20, maxWidth:980, margin:'0 auto', padding:'16px 20px 0', display:'flex', alignItems:'center', justifyContent:'space-between', fontFamily: "'Noto Serif JP', 'Hiragino Mincho ProN', serif" }}>
+      <header style={{ position:'relative', zIndex:20, maxWidth:1120, margin:'0 auto', padding:'10px 16px 0', display:'flex', alignItems:'center', justifyContent:'space-between', fontFamily: "'Noto Serif JP', 'Hiragino Mincho ProN', serif" }}>
         <Link href="/" style={{ display:'flex', alignItems:'center', gap:10, textDecoration:'none', color:'white' }}>
           <span style={{ fontSize:20, filter:'drop-shadow(0 0 8px rgba(34,211,238,0.6))' }}>←</span>
-          <span style={{ fontSize:11, fontWeight:900, letterSpacing:'0.2em', textTransform:'uppercase', color:'rgba(255,255,255,0.5)' }}>REBEL ANTS</span>
+          <span style={{ fontSize:11, fontWeight:900, letterSpacing:'0.2em', textTransform:'uppercase', color:'rgba(255,255,255,0.7)' }} className="rd-home">REBEL ANTS</span>
         </Link>
+        <h1 style={{ margin:0, whiteSpace:'nowrap', fontSize:'clamp(20px,3.2vw,32px)', fontWeight:900, letterSpacing:'0.08em', color:'#7fe3ff', textShadow:'0 0 22px rgba(34,211,238,.55)' }}>THE RAID</h1>
         <div style={{ display:'flex', alignItems:'center', gap:12 }}>
-          <div style={{ fontSize:13, fontWeight:900, letterSpacing:'0.1em', color:'#fbbf24', filter:'drop-shadow(0 0 8px rgba(251,191,36,0.5))' }}>
-            ⚡ {balance} <span style={{ fontSize:10, color:'rgba(251,191,36,0.6)' }}>REBEL</span>
-          </div>
+          <style>{"@media(max-width:900px){.lb-go{display:none}}"}</style><a href="#boards" className="lb-go" style={{ fontWeight: 700, fontSize: 14, color: "#fff", textDecoration: "none", padding: "11px 15px", borderRadius: 999, border: "1px solid rgba(255,255,255,.28)", background: "rgba(0,0,0,.55)", fontFamily: "'Zen Kaku Gothic New',system-ui,sans-serif" }}>Leaderboards</a>
+          <PlayerBar pts={pts} link={false} small />
           <button onPointerDown={e=>{e.preventDefault();toggleRaidMute();}}
             style={{ background:'rgba(0,0,0,0.4)', border:'1px solid rgba(255,255,255,0.15)', borderRadius:20, padding:'6px 12px', cursor:'pointer', fontSize:15, color:'rgba(255,255,255,0.8)', minWidth:40, minHeight:40, touchAction:'manipulation' }}>
             {raidMuted ? '🔇' : '🔊'}
@@ -1115,32 +798,15 @@ export default function Raid() {
       </header>
 
       {/* ── MAIN ── */}
-      <div style={{ position:'relative', zIndex:10, maxWidth:980, margin:'0 auto', padding:'12px 16px 40px', fontFamily: "'Noto Serif JP', 'Hiragino Mincho ProN', serif" }}>
+      <div style={{ position:'relative', zIndex:10, maxWidth:1120, margin:'0 auto', padding:'8px 12px 40px', fontFamily: "'Noto Serif JP', 'Hiragino Mincho ProN', serif" }}>
 
-        {/* Title */}
-        <div style={{ textAlign:'center', marginBottom:20 }}>
-          <div style={{ fontSize:'clamp(26px,5vw,52px)', fontWeight:900, letterSpacing:'0.12em', textTransform:'uppercase',
-            background:'linear-gradient(135deg,#e0f2fe,#38bdf8,#0ea5e9,#22d3ee,#67e8f9)',
-            WebkitBackgroundClip:'text', WebkitTextFillColor:'transparent', backgroundClip:'text',
-            filter:'drop-shadow(0 0 24px rgba(34,211,238,0.5))' }}>⚔️ THE RAID</div>
-          <div style={{ fontSize:12, letterSpacing:'0.25em', color:'rgba(255,255,255,0.35)', textTransform:'uppercase', marginTop:6 }}>
-            🐜 ASSEMBLE YOUR SQUAD · MARCH INTO ENEMY TERRITORY · WIN LOOT OR DIE TRYING
-          </div>
-        </div>
-
-        {/* Mission briefing */}
-        <div style={{ marginBottom:16, padding:'12px 18px', borderRadius:14, background:'rgba(239,68,68,0.08)', border:'1px solid rgba(239,68,68,0.25)', display:'flex', alignItems:'center', gap:10 }}>
-          <span style={{ fontSize:18 }}>⚠️</span>
-          <div style={{ fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", fontSize:11, letterSpacing:'0.1em', textTransform:'uppercase', color:'rgba(255,180,180,0.85)' }}>
-            BRUTAL DIFFICULTY — Carriers only have {Math.round(Number(cfg?.raidCarrierSurvival ?? 25) * 100)}% survival chance. Send warriors to protect them.
-          </div>
-        </div>
-
+        {/* what is on now is always here: the march, then the fight */}
+        <div ref={stageRef} style={{ scrollMarginTop: 8 }} />
         {/* ── BATTLE SCENE ── */}
         {(phase==='battling'||phase==='revealed') && slots.length>0 && (
           <div style={{ marginBottom:16 }}>
-          <RaidBattleCanvas key={`${factionId}-${enemyFactionId}-${slots.length}`} slots={slots} faction={faction} enemy={FACTION_DATA[enemyFactionId] ?? FACTION_DATA['ronin']}
-            onUnitResolved={(i, s) => { setRevealedCount(i + 1); if (s) raidSfx.survive(); else raidSfx.die(); }}
+          <RaidBattle3D key={`${factionId}-${enemyFactionId}-${slots.length}`} slots={slots} captains={captains} crate={crate} taunt={knew ? "You again, with the same line!" : raided?.knows ? "I know your line, ant!" : undefined} signs={raided ? [...raided.signs, ...(raided.secret ? [raided.secret] : [])] : []} height={stageH} faction={faction} enemy={FACTION_DATA[enemyFactionId] ?? FACTION_DATA['ronin']}
+            onUnitResolved={(i, s) => { setRevealed(v => (v.includes(i) ? v : [...v, i])); if (s) raidSfx.survive(); else raidSfx.die(); }}
             onComplete={() => { battleDoneRef.current?.(); }} />
           <div style={{ height:12 }} />
           <div style={{ marginBottom:16, borderRadius:20, overflow:'hidden',
@@ -1151,8 +817,7 @@ export default function Raid() {
             <div style={{ fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", fontSize:11, fontWeight:900, letterSpacing:'0.25em', textTransform:'uppercase', color: faction.colors.text, marginBottom:14, filter:`drop-shadow(0 0 8px ${faction.colors.glow})` }}>
               ⚔️ BATTLE REPORT
             </div>
-            <BattleScene slots={slots} revealedCount={revealedCount} phase={phase}
-              ultraCarriers={ultraCarriersThreshold} ultraRatio={ultraRatioThreshold} faction={faction} />
+            <BattleScene slots={slots} revealed={revealed} phase={phase} faction={faction} />
           </div>
           </div>
         )}
@@ -1166,107 +831,31 @@ export default function Raid() {
         )}
 
         
-        {/* ── SQUAD BUILDER ── */}
-        <div style={{ marginBottom:16, borderRadius:20, overflow:'hidden',
-          background:'linear-gradient(135deg, rgba(3,10,28,0.9), rgba(5,15,35,0.95))',
-          border:`1px solid ${faction.colors.primary}33`,
-          boxShadow:`0 0 40px ${faction.colors.glow.replace('0.5','0.06')}, inset 0 1px 0 ${faction.colors.primary}22`,
-          transition:'border-color 0.4s, box-shadow 0.4s',
-        }}>
-          {/* Squad builder header + faction dropdown */}
-          <div style={{ padding:'14px 20px 12px', borderBottom:`1px solid ${faction.colors.primary}15`, display:'flex', alignItems:'center', justifyContent:'space-between', flexWrap:'wrap', gap:12 }}>
-            <div style={{ fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", fontSize:12, fontWeight:900, letterSpacing:'0.25em', textTransform:'uppercase', color: faction.colors.text, filter:`drop-shadow(0 0 8px ${faction.colors.glow})` }}>
-              ⚔️ ASSEMBLE YOUR SQUAD
-            </div>
-
-            {/* Faction Dropdown */}
-            <div style={{ position:'relative', display:'flex', alignItems:'center', gap:10 }}>
-              <span style={{ fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", fontSize:9, letterSpacing:'0.2em', textTransform:'uppercase', color:'rgba(255,255,255,0.4)' }}>FACTION</span>
-              <select
-                value={factionId}
-                onChange={e => setFactionId(e.target.value as any)}
-                style={{
-                  fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif",
-                  fontSize:11, fontWeight:900, letterSpacing:'0.12em',
-                  background:'rgba(0,0,0,0.6)',
-                  border:`1px solid ${faction.colors.primary}55`,
-                  borderRadius:10, padding:'7px 32px 7px 12px',
-                  color: faction.colors.text,
-                  cursor:'pointer', outline:'none', appearance:'none',
-                  boxShadow:`0 0 12px ${faction.colors.glow.replace('0.5','0.2')}`,
-                  textTransform:'uppercase',
-                  minWidth:140,
-                }}>
-                {[
-                  {id:'ashigaru',name:'⛩ ASHIGARU',available:true},
-                  {id:'ronin',name:'🗡 RONIN',available:true},
-                  {id:'samurai',name:'⚔️ SAMURAI',available:true},
-                  {id:'bushi',name:'🏯 BUSHI',available:true},
-                  {id:'warrior',name:'🛡 WARRIORS',available:true},
-                  {id:'shogun',name:'👑 SHOGUN',available:true},
-                  {id:'buke',name:'🌿 BUKE',available:true},
-                  {id:'kenshi',name:'💧 KENSHI',available:true},
-                  {id:'wokou',name:'🌊 WOKOU',available:true},
-                  {id:'sohei',name:'🔥 SOHEI',available:true},
-                  {id:'yamabushi',name:'🌌 YAMABUSHI',available:true},
-                ].map(f => (
-                  <option key={f.id} value={f.id} disabled={!f.available}
-                    style={{ background:'#0a0f1e', color: f.available ? '#fff' : 'rgba(255,255,255,0.3)' }}>
-                    {f.name}
-                  </option>
-                ))}
-              </select>
-              {/* Dropdown arrow */}
-              <div style={{ position:'absolute', right:10, top:'50%', transform:'translateY(-50%)', pointerEvents:'none', color: faction.colors.text, fontSize:9 }}>▼</div>
-            </div>
-          </div>
-
-          <div style={{ padding:'16px 20px' }}>
-            <RolePicker
-              lastSquad={lastSquad} onLastSquad={(s) => setSquad(s)}
-              squad={squad} onChange={setSquad}
-              disabled={isBattling}
-              carrierPct={Math.round(Number(cfg?.raidCarrierSurvival ?? 0.20) * (Number(cfg?.raidCarrierSurvival ?? 0.20) <= 1 ? 100 : 1))}
-              faction={faction}
-            />
-          </div>
-        </div>
+        {phase === "idle" && <FortPanel level={level} onLevel={setLevel} fort={fort} squad={squad} disabled={isBattling} error={scoutErr} onRetry={() => setScoutTry((n) => n + 1)}/>}
+        {/* ── WHO GOES, AND THE LINE ── */}
+        {phase === "idle" && (() => { const box: React.CSSProperties = { marginBottom: 10, borderRadius: 14, padding: "12px 14px", background: "linear-gradient(135deg, rgba(3,10,28,.92), rgba(5,15,35,.96))", border: `1px solid ${faction.colors.primary}55` }, h: React.CSSProperties = { margin: 0, fontSize: 19, fontWeight: 900, color: faction.colors.text };
+          const keep = (p: CaptainPick[]) => { setPicks(p); savePicks(p); };
+          return <>
+            <section aria-label="Who goes" style={box}>
+              <div style={{ display: "flex", alignItems: "center", flexWrap: "wrap", gap: "8px 14px" }}><h2 style={h}>2. Who goes</h2>
+                <label style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 14.5 }}>20 platoons of <select value={factionId} onChange={e => setFactionId(e.target.value as any)} style={{ font: "inherit", fontSize: 16, fontWeight: 800, padding: "7px 10px", borderRadius: 10, background: "#0a1220", color: faction.colors.text, border: `1px solid ${faction.colors.primary}88`, cursor: "pointer" }}>{FACTION_IDS.map(f => <option key={f} value={f} style={{ color: "#fff" }}>{FACTION_DATA[f].name}{f === "ronin" ? " (strongest)" : ""}</option>)}</select></label>
+                <CaptainPicker picks={picks} onChange={setPicks} squad={squad} faction={faction} disabled={isBattling} place={capPlace} onPlace={setCapPlace} onShow={(i) => { setSelPlace(i); lineRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }} /></div>
+              {factionId === "ronin" && <div style={{ marginTop: 8, fontSize: 14.5, lineHeight: 1.35 }}><b style={{ color: "#ff9d8c" }}>The strongest of all:</b> {Math.round(RONIN_BONUS * 100)} more of every 100 come home. <b>But no master, so nobody shields his carriers:</b> guards do not help them.</div>}
+            </section>
+            <section ref={lineRef} aria-label="Put them in line" style={{ ...box, scrollMarginTop: 12 }}>
+              <h2 style={{ ...h, marginBottom: 4 }}>3. Your order of attack</h2>
+              <SquadBuilder squad={squad} onChange={setSquad} picks={picks} onPicks={keep} disabled={isBattling} lastSquad={isSquad(lastSquad) ? lastSquad : null} faction={faction} fort={fort} auto={DEFAULT_SQUAD} onCaptain={setCapPlace} sel={selPlace} onSel={setSelPlace} />
+            </section>
+          </>; })()}
 
         {/* ── ACTION ROW ── */}
-        <div style={{ display:'flex', gap:10, flexWrap:'wrap', alignItems:'center', marginTop:16, marginBottom:12 }}>
-          <button onClick={launchRaid}
-            disabled={busy||squad.length<SQUAD_SIZE||needMore>0}
-            title={squad.length<SQUAD_SIZE ? `Need ${SQUAD_SIZE} ants` : needMore>0 ? 'Not enough points' : ''}
-            style={{
-              fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", position:'relative', minWidth:240, height:52,
-              display:'inline-flex', alignItems:'center', justifyContent:'center',
-              fontSize:13, fontWeight:900, letterSpacing:'0.2em', textTransform:'uppercase',
-              background: (busy||squad.length<SQUAD_SIZE||needMore>0) ? 'rgba(6,182,212,0.08)' : 'linear-gradient(135deg,#0369a1,#0ea5e9,#22d3ee)',
-              border: (busy||squad.length<SQUAD_SIZE||needMore>0) ? '2px solid rgba(6,182,212,0.2)' : '2px solid rgba(34,211,238,0.6)',
-              borderRadius:50, color:'white',
-              cursor: (busy||squad.length<SQUAD_SIZE||needMore>0) ? 'not-allowed' : 'pointer',
-              opacity: (busy||squad.length<SQUAD_SIZE||needMore>0) ? 0.45 : 1,
-              boxShadow: (busy||squad.length<SQUAD_SIZE||needMore>0) ? 'none' : '0 0 20px rgba(6,182,212,0.5), 0 0 40px rgba(6,182,212,0.2)',
-              animation: (!busy&&squad.length>=SQUAD_SIZE&&needMore===0) ? 'btnTealGlow 2.5s ease-in-out infinite' : 'none',
-              transition:'all 0.2s',
-            }}>
-            <span style={{ visibility:'hidden', position:'absolute' }}>LAUNCH RAID (cost: {totalCost} REBEL)</span>
-            <span style={{ position:'absolute', inset:0, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:2 }}>
-              {phase==='launching' ? (
-                <span>🐜 MARCHING…</span>
-              ) : phase==='battling' ? (
-                <span>⚔️ BATTLE IN PROGRESS…</span>
-              ) : squad.length<SQUAD_SIZE ? (
-                <span>{`SQUAD NEEDS ${SQUAD_SIZE-squad.length} MORE`}</span>
-              ) : (
-                <>
-                  <span style={{ fontSize:14, lineHeight:1 }}>⚔️ LAUNCH RAID</span>
-                  <span style={{ fontSize:9, opacity:0.85, fontWeight:700, letterSpacing:'0.15em', lineHeight:1 }}>{`COST: ${totalCost} ${cfg?.currency}`}</span>
-                </>
-              )}
-            </span>
-          </button>
-
+        {phase === "idle" && <div style={{ position: "sticky", bottom: 0, zIndex: 30, display: "flex", alignItems: "center", gap: "6px 14px", flexWrap: "wrap", margin: "0 -4px 14px", padding: "9px 84px calc(9px + env(safe-area-inset-bottom)) 10px", borderRadius: "14px 14px 0 0", background: "rgba(3,9,22,.96)", borderTop: "1px solid rgba(34,211,238,.35)" }}>
+          <button type="button" onClick={launchRaid} disabled={busy || squad.length < SQUAD_SIZE || needMore > 0 || !fort} style={{ font: "inherit", fontSize: 18, fontWeight: 900, minHeight: 48, padding: "0 30px", borderRadius: 12, border: 0, color: "#04121c", background: "linear-gradient(180deg,#8df0ff,#22b8e6)", cursor: "pointer", opacity: busy || squad.length < SQUAD_SIZE || needMore > 0 || !fort ? 0.45 : 1 }}>Launch raid</button>
+          <span style={{ fontSize: 15 }}><b>{totalCost} REBEL</b> <span style={{ opacity: 0.78 }}>({cost} entry, {squadCost} squad)</span></span>
+          {(() => { const a = isSquad(lastSquad) ? alike(squad, lastSquad) : 0, n = a - ALIKE + 1; if (!a || raidMsg || needMore > 0) return null; return knowsLine(level, squad, lastSquad) ? <span role="status" style={{ fontSize: 15, color: "#ffa08f", fontWeight: 700 }}>He knows this line: 10% fewer come home. {level === "recruit" ? "Change any platoon to surprise him." : `Change ${n} more ${n === 1 ? "platoon" : "platoons"} to surprise him.`}</span> : level !== "recruit" ? <span role="status" style={{ fontSize: 15, color: "#8fe3a8", fontWeight: 700 }}>He does not know this line.</span> : null; })()}
+          {(raidMsg || needMore > 0) && <span role="status" style={{ fontSize: 15, color: "#ffa08f", fontWeight: 700 }}>{raidMsg || `You need ${needMore} more REBEL`}</span>}
+        </div>}
+        <div style={{ display:'flex', gap:10, flexWrap:'wrap', alignItems:'center', marginTop:6, marginBottom:12 }}>
           <button type="button" onClick={()=>setShowBuyPoints(true)}
             style={{ fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", padding:'10px 16px', fontSize:11, fontWeight:900, letterSpacing:'0.15em', textTransform:'uppercase', background:'rgba(251,191,36,0.1)', border:'1px solid rgba(251,191,36,0.3)', borderRadius:50, color:'#fbbf24', cursor:'pointer', whiteSpace:'nowrap' }}>
             💎 BUY POINTS
@@ -1285,9 +874,7 @@ export default function Raid() {
             </button>
           )}
 
-          {needMore>0 && <span style={{ fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", fontSize:11, color:'#f87171', letterSpacing:'0.1em', textTransform:'uppercase' }}>NEED {needMore} MORE</span>}
         </div>
-        {raidMsg && <div style={{ fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", fontSize:12, color:'#f87171', margin:'-4px 0 12px' }}>{raidMsg}</div>}
 
         
         {/* ── Plays & Daily Cap ── */}
@@ -1316,9 +903,9 @@ export default function Raid() {
         <div style={{ display:'flex', gap:14, flexWrap:'wrap', alignItems:'center', marginBottom:12, padding:'12px 16px', borderRadius:14, background:'rgba(255,255,255,0.03)', border:'1px solid rgba(34,211,238,0.1)' }}>
           <div style={{ display:'flex', gap:10, flexWrap:'wrap' }}>
             {[
-              {label:'ULTRA',val:`+${cfg?.rewards?.ultra}`,col:'#fbbf24'},
-              {label:'RARE',val:`+${cfg?.rewards?.rare}`,col:'#22d3ee'},
-              {label:'COMMON',val:`+${cfg?.rewards?.common}`,col:'#34d399'},
+              {label:'ULTRA',val:`+${raidLevel(level).pay.ultra}`,col:'#fbbf24'},
+              {label:'RARE',val:`+${raidLevel(level).pay.rare}`,col:'#22d3ee'},
+              {label:'COMMON',val:`+${raidLevel(level).pay.common}`,col:'#34d399'},
               {label:'LAUNCH',val:String(cost),col:'#f87171'},
               {label:'SQUAD',val:String(squadCost),col:'#f87171'},
             ].map(item => (
@@ -1342,7 +929,7 @@ export default function Raid() {
         </div>
 
         <div style={{ borderRadius:18, border:'1px solid rgba(34,211,238,0.15)', background:'rgba(3,10,28,0.7)', backdropFilter:'blur(12px)', padding:16, boxShadow:'0 0 30px rgba(6,182,212,0.08)' }}>
-          <RaidLeaderboardPanel lb={lb} />
+          <div id="boards" style={{ marginTop: 20 }}><Legends title="Legends of the Raid" art="/legends/raid.webp" accent="#7fe3ff" families={["raid"]} data={raidLegends(lb)} /></div>
         </div>
 
         <div style={{ textAlign:'center', padding:'16px 0 4px', fontSize:10, opacity:0.25, color:'white', letterSpacing:'0.06em', userSelect:'none', fontFamily:"'Noto Serif JP', 'Hiragino Mincho ProN', serif", textTransform:'uppercase' }}>
@@ -1353,9 +940,7 @@ export default function Raid() {
       {/* ── MODALS ── */}
       {showResult && slots.length>0 && (
         <RaidResultModal slots={slots} rarity={rarity} prize={prize} onClose={resetRaid}
-          ultraCarriers={ultraCarriersThreshold} ultraRatio={ultraRatioThreshold}
-          rareCarriers={rareCarriersThreshold} rareRatio={rareRatioThreshold}
-          commonSurvivors={commonSurvivorsThreshold}
+          fort={raided} knew={knew}
           prizeObj={prizeObj} prizeNeedShipping={prizeNeedShipping}
           prizeShipMsg={prizeShipMsg} prizeShipBusy={prizeShipBusy}
           prizeClaimId={prizeClaimId} prizeShipForm={prizeShipForm}
@@ -1394,6 +979,7 @@ export default function Raid() {
         .btn:hover:not(:disabled) { background:rgba(6,182,212,0.2); }
         .btn:disabled { opacity:0.4; cursor:not-allowed; }
         .ant-card { background:transparent!important; border:none!important; box-shadow:none!important; padding:0!important; }
+        @media(max-width:760px){.rd-home{display:none}}
         @keyframes raidFloat { 0%{transform:translateY(0) scale(1);opacity:inherit} 80%{opacity:inherit} 100%{transform:translateY(-100vh) scale(0.1);opacity:0} }
         @keyframes btnTealGlow { 0%,100%{box-shadow:0 0 20px rgba(6,182,212,0.5),0 0 40px rgba(6,182,212,0.2)} 50%{box-shadow:0 0 30px rgba(6,182,212,0.8),0 0 60px rgba(6,182,212,0.3)} }
         @keyframes raidPulse { 0%,100%{opacity:0.7;transform:scale(1)} 50%{opacity:1;transform:scale(1.02)} }

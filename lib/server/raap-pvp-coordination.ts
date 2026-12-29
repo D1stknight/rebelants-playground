@@ -120,6 +120,13 @@ export function withPlaygroundHumanTournamentWriter(handler: (req: NextApiReques
   };
 }
 
+/** A read that has to finish a round whose time is up (secret-move matches): the same single writer, when coordination is on. */
+export async function runAsPlaygroundWriter<T>(id: string, run: () => Promise<T>): Promise<T> {
+  if (!enabled() || writers.getStore()) return run();
+  const { redis } = await import("./redis.js");
+  return withPlaygroundMatchWriter(redis, id, "human:" + randomUUID(), run);
+}
+
 /** Same request/response and original game handler. No new wallet prompt or
  * ownership request on a human move. Invalid requests retain their old errors. */
 export function withPlaygroundHumanWriter(handler: (req: NextApiRequest, res: NextApiResponse) => unknown) {

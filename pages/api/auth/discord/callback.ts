@@ -1,4 +1,5 @@
 import { raapDiscordPlayerCookie, raapDiscordPlayerSettings } from "../../../../lib/server/raap-discord-player";
+import { saveDiscordPic } from "../../../../lib/server/cards";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { DISCORD_SESSION_COOKIE, sessionSetCookie, signDiscordSession } from "../../../../lib/player-session";
 
@@ -73,6 +74,9 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
 
   const discordUserId = String(me.id);
   const discordName = String(me.global_name || me.username || "discord");
+
+  // the round picture on the boards and in the player bar; a sign-in never waits on it or fails over it
+  await Promise.race([saveDiscordPic(discordUserId, me.avatar).catch(() => 0), new Promise((r) => setTimeout(r, 1200))]);
 
   // Additional optional, authenticated game-learning identity. Preserve the
   // original login/profile and redirect even when RAAP is not configured.

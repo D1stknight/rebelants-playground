@@ -102,7 +102,7 @@ export class SpiderKit {
     s.fangs.forEach((f, i) => { f.rotation.x = (i ? -1 : 1) * (0.1 + Math.max(0, Math.sin(t * 7 + i)) * 0.25); });
     s.palps.forEach((p, i) => { p.rotation.z = -1.2 + Math.sin(t * 5 + i * 1.7) * 0.2; });
     // legs: foot target per gait; IK to place femur/tibia instances
-    const world = s.root.matrixWorld; s.root.updateMatrixWorld(true); const bodyY = s.body.position.y;
+    s.root.updateMatrix(); const world = s.root.matrix; const bodyY = s.body.position.y;
     for (const L of s.legs) {
       const u = (s.phase + L.group * 0.5) % 1; const stride = 6.5 * Math.max(0.15, s.walk);
       let fx: number, fy: number;

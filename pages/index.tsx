@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
 import HallButton from "../components/hall/HallButton";
+import PlayerBar from "../components/arena/PlayerBar";
 import { OLD_NAME_PIN_NOTE } from '../lib/commanderPins';
 import { loadProfile, saveProfile, signOutProfile } from '../lib/profile';
 import { getEffectivePlayerId } from '../lib/profile';
@@ -26,13 +27,13 @@ const GAMES = [
   { id:'shuffle',title:"QUEEN'S EGG SHUFFLE",desc:"FOLLOW THE QUEEN'S EGG. TRUST YOUR EYES. CLAIM HER CRATES.",               icon:'🥚',  path:'/shuffle',       color:'#a855f7', glow:'rgba(168,85,247,0.4)', badge:'EGG HUNT',     bg:'rgba(168,85,247,0.08)'  },
   { id:'descent',title:'HIVE DESCENT',        desc:'DESCEND THROUGH 10 FLOORS. FACE THE QUEEN. WIN OR DIE.', icon:'🐜',  path:'/descent',     color:'#ff3399', glow:'rgba(255,51,153,0.45)',badge:'ROGUELITE', bg:'rgba(255,51,153,0.08)' },
   { id:'bounty', title:'BOUNTY HUNTERS',      desc:'RUN. GUN. TAKE THE HEAD. FOUR BOARDS OF CORRUPTED HIVE, FOUR WANTED BOSSES.', icon:'🏹',  path:'/bounty',      color:'#a78bfa', glow:'rgba(167,139,250,0.45)', badge:'RUN & GUN', bg:'rgba(167,139,250,0.08)' },
-  { id:'gp',     title:'REBEL GRAND PRIX',    desc:'KART RACING. FIVE CUPS, FIFTEEN TRACKS, EIGHT ANTS ON THE GRID. DRIFT. BOX. WASP.', icon:'🏁',  path:'/grand-prix',  color:'#ffd166', glow:'rgba(255,209,102,0.45)', badge:'KART RACING', bg:'rgba(255,209,102,0.08)' },
-  { id:'siege',  title:'THE SIEGE',           desc:'HOLD THE GATE. TWELVE WAVES OF THE SPIDER HORDE, ONE WALL, ELEVEN DEFENDERS. SEE YOU ON THE BATTLEMENTS.', icon:'🏰',  path:'/siege',       color:'#e8a04a', glow:'rgba(232,160,74,0.45)', badge:'SIEGE DEFENSE', bg:'rgba(232,160,74,0.08)' },
+  { id:'gp',     title:'REBEL GRAND PRIX',    desc:'THIRTY TRACKS, HUGE JUMPS, EIGHT REBELS. HIT THE ONE AHEAD WITH YOUR POWER.', icon:'🏁',  path:'/grand-prix',  color:'#ffd166', glow:'rgba(255,209,102,0.45)', badge:'RACING', bg:'rgba(255,209,102,0.08)' },
+  { id:'siege',  title:'THE SIEGE',           desc:'HOLD THE GATE. LAUNCH FROM THE WALL, THEN JUMP DOWN AND FIGHT WITH SWORD AND BOW. TWELVE WAVES AND A COLOSSUS.', icon:'🏰',  path:'/siege/war',       color:'#e8a04a', glow:'rgba(232,160,74,0.45)', badge:'SIEGE DEFENSE', bg:'rgba(232,160,74,0.08)' },
 ];
 
 const ECONOMY = [
   { icon:'🎮', title:'CONNECT DISCORD', desc:'LINK YOUR DISCORD ACCOUNT TO TRACK YOUR WINS, USE YOUR REBEL POINTS AND STAY CONNECTED WITH THE COLONY.', color:'#5865F2' },
-  { icon:'💎', title:'CONNECT WALLET',  desc:'CONNECT YOUR APECHAIN WALLET TO PURCHASE REBEL POINTS WHEN NEEDED AND CLAIM NFT AND MERCH PRIZES.', color:'#f97316' },
+  { icon:'💎', title:'POINTS & PRIZES', desc:'BUY REBEL POINTS BY CARD, WITH APE OR WITH ETH. ADD A WALLET AND YOUR NFT PRIZES GO STRAIGHT TO IT.', color:'#f97316' },
   { icon:'⚔️', title:'PLAY & COLLECT',   desc:'CHOOSE YOUR GAME. BATTLE HARD. EARN REBEL POINTS. CLIMB THE LEADERBOARDS AND WIN REAL PRIZES.', color:'#ef4444' },
 ];
 
@@ -164,6 +165,7 @@ export default function LandingPage() {
       } catch {}
     };
     refresh();
+    window.addEventListener('ra:claimed', refresh); return () => window.removeEventListener('ra:claimed', refresh); // claimed in the player bar
   }, [effectiveId]);
 
   // Countdown tick
@@ -264,7 +266,7 @@ export default function LandingPage() {
       const r = await fetch('/api/points/claim', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ playerId: effectiveId, amount: dailyClaimAmount }) });
       const j = await r.json().catch(()=>null);
       if (!r.ok || !j?.ok) { setClaimMsg(j?.error === 'already_claimed' ? 'Already claimed today!' : 'Claim failed'); }
-      else { setClaimMsg(`+${j.added || 200} REBEL claimed!`); await pts.refresh(); }
+      else { setClaimMsg(`+${j.added || 200} REBEL claimed!`); window.dispatchEvent(new Event('ra:claimed')); await pts.refresh(); }
     } catch { setClaimMsg('Error — try again'); }
     setTimeout(() => setClaimMsg(''), 3000);
   }, [effectiveId, pts]);
@@ -334,33 +336,37 @@ export default function LandingPage() {
   }, []);
 
   useEffect(() => {
+    const ORDER = ['TOP COMMANDER', 'TOP WARLORD', 'LONGEST STREAK', 'RICHEST COMMANDER', 'PERFECT CAMPAIGNS', 'PVP CHAMPION', 'SIEGE HIGH SCORE', 'DEEPEST DELVER', 'MOST WANTED', 'GRAND PRIX CHAMPION', 'TUNNEL LEGEND', 'SHARPEST EYES'];
+    const put = (e: Legend[]) => setLegends((prev) => [...prev.filter((x) => !e.some((y) => y.label === x.label)), ...e].sort((a, b) => ORDER.indexOf(a.label) - ORDER.indexOf(b.label)));
     fetch('/api/faction-wars/leaderboard', { cache: 'no-store' })
       .then(r => r.json())
       .then(d => {
         if (!d?.ok || !d?.lb) return;
         const lb = d.lb;
-        const e: Legend[] = [];
-        if (lb.warlords?.[0])  e.push({ label:'TOP WARLORD',        icon:'🏆', player: lb.warlords[0].playerName,  value: lb.warlords[0].score  + ' TERRITORIES' });
-        if (lb.streaks?.[0])   e.push({ label:'LONGEST STREAK',     icon:'🔥', player: lb.streaks[0].playerName,   value: lb.streaks[0].score   + ' WINS'        });
-        if (lb.richest?.[0])   e.push({ label:'RICHEST COMMANDER',  icon:'💰', player: lb.richest[0].playerName,   value: lb.richest[0].score   + ' REBEL'       });
-        if (lb.perfect?.[0])   e.push({ label:'PERFECT CAMPAIGNS',  icon:'👑', player: lb.perfect[0].playerName,   value: lb.perfect[0].score   + ' PERFECT'     });
-        if (lb.pvpWins?.[0])   e.push({ label:'PVP CHAMPION',       icon:'⚔️', player: lb.pvpWins[0].playerName,   value: lb.pvpWins[0].score   + ' WINS'        });
-        setLegends((prev) => [...e, ...prev.filter((x) => !e.some((y) => y.label === x.label))]);
+        const e: Legend[] = [], many = (n: number, one: string, more: string) => `${Number(n || 0).toLocaleString()} ${Number(n) === 1 ? one : more}`, top = (label: string, icon: string, row: any, value: string) => { if (row && Number(row.score) > 0) e.push({ label, icon, player: row.playerName || 'A REBEL', value }); };
+        top('TOP WARLORD', '🏆', lb.warlords?.[0], many(lb.warlords?.[0]?.score, 'TERRITORY', 'TERRITORIES'));
+        top('LONGEST STREAK', '🔥', lb.streaks?.[0], many(lb.streaks?.[0]?.score, 'WIN', 'WINS'));
+        top('RICHEST COMMANDER', '💰', lb.rich?.[0], many(lb.rich?.[0]?.score, 'REBEL', 'REBEL'));
+        top('PERFECT CAMPAIGNS', '👑', lb.perfect?.[0], many(lb.perfect?.[0]?.score, 'PERFECT', 'PERFECT'));
+        top('PVP CHAMPION', '⚔️', lb.pvpWins?.[0], many(lb.pvpWins?.[0]?.score, 'WIN', 'WINS'));
+        put(e);
       }).catch(() => {});
-    // the newer games' boards (/api/boards/[game]): their #1 on the headline board
+    // the other games: number one on their headline board
     const tops: [string, string, string, string, (v: number) => string][] = [
-      ['descent', 'floor', 'DEEPEST DELVER',      '🕳️', (v) => 'FLOOR ' + v],
-      ['bounty',  'board', 'MOST WANTED',         '🎯', (v) => 'BOARD ' + v],
-      ['gp',      'wins',  'GRAND PRIX CHAMPION', '🏁', (v) => v + ' WINS'],
-      ['siege',   'score', 'SIEGE HIGH SCORE',    '🏰', (v) => v.toLocaleString() + ' PTS'],
+      ['war',     'points', 'SIEGE HIGH SCORE',    '🏰', (v) => v.toLocaleString() + ' PTS'],
+      ['descent', 'floor',  'DEEPEST DELVER',      '🕳️', (v) => 'FLOOR ' + v],
+      ['bounty',  'board',  'MOST WANTED',         '🎯', (v) => 'BOARD ' + v],
+      ['gp',      'wins',   'GRAND PRIX CHAMPION', '🏁', (v) => v + (v === 1 ? ' WIN' : ' WINS')],
+      ['shuffle', 'right',  'SHARPEST EYES',       '🥚', (v) => v + (v === 1 ? ' RIGHT EGG' : ' RIGHT EGGS')],
     ];
     tops.forEach(([game, board, label, icon, fmt]) => {
       fetch('/api/boards/' + game + '?n=3', { cache: 'no-store' }).then(r => r.json()).then(d => {
         const row = d?.boards?.find((x: any) => x.id === board)?.rows?.[0];
-        if (!row) return;
-        setLegends((prev) => [...prev.filter((x) => x.label !== label), { label, icon, player: row.playerName, value: fmt(Number(row.value)) }]);
+        if (row && Number(row.value) > 0) put([{ label, icon, player: row.playerName, value: fmt(Number(row.value)) }]);
       }).catch(() => {});
     });
+    fetch('/api/tunnel/leaderboard', { cache: 'no-store' }).then(r => r.json()).then(d => { const row = d?.overall?.runs?.[0]; if (row && Number(row.value ?? row.score) > 0) put([{ label: 'TUNNEL LEGEND', icon: '🐜', player: row.playerName || 'A REBEL', value: Number(row.value ?? row.score).toLocaleString() + ' PTS' }]); }).catch(() => {});
+    fetch('/api/leaderboard/summary', { cache: 'no-store' }).then(r => r.json()).then(d => { const row = d?.earned?.[0]; if (row && Number(row.score) > 0) put([{ label: 'TOP COMMANDER', icon: '🗡️', player: row.playerName || row.name || 'A REBEL', value: Number(row.score).toLocaleString() + ' REBEL EARNED' }]); }).catch(() => {});
   }, []);
 
   return (
@@ -503,6 +509,9 @@ export default function LandingPage() {
             </div>
           </div>
         )}
+
+        {/* who is playing (top left, as in Rebel Universe) */}
+        <div style={{ position:'fixed', top:14, left:14, zIndex:90 }}><PlayerBar link={false} /></div>
 
         {/* ── MUTE BUTTON ── */}
         <button

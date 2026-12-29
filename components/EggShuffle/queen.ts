@@ -1,0 +1,29 @@
+// @ts-nocheck
+// components/EggShuffle/queen.ts — the Queen: sculpted in parts (tools/queen3d), so she turns her head, blinks, speaks and lifts her staff.
+import * as THREE from "three";
+import { loader } from "../SiegeWar/rig";
+const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), NECK = V(0, 1.585, 0), SR = V(-0.182, 1.44, -0.008), SL = V(0.182, 1.44, -0.008), TIP = V(-0.415, 1.875, 0.3), HS = 1.13, onHead = (x, y, z) => V(x, y, z).sub(NECK).multiplyScalar(HS).add(NECK);
+function cloth(sway) {
+  const u = { uT: { value: 0 } }, m = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 1, side: THREE.DoubleSide }); m.userData.u = u; m.onBeforeCompile = (s) => { Object.assign(s.uniforms, u); s.vertexShader = "attribute vec4 _col;attribute vec4 _mat;varying vec3 vC;varying vec3 vM;uniform float uT;\n" + s.vertexShader.replace("#include <begin_vertex>", `#include <begin_vertex>\nvC=_col.rgb*_col.rgb;vM=_mat.rgb;`).replace("#include <project_vertex>", sway ? "{vec4 w=modelMatrix*vec4(transformed,1.);float k=smoothstep(3.6,1.,w.y);w.z+=sin(uT*1.1+w.x*2.1+w.y*1.3)*.035*k;w.x+=sin(uT*.8+w.y*1.7)*.02*k;vec4 mvPosition=viewMatrix*w;gl_Position=projectionMatrix*mvPosition;}\nvec4 mvPosition=modelViewMatrix*vec4(transformed,1.);" : "#include <project_vertex>"); s.fragmentShader = "varying vec3 vC;varying vec3 vM;\n" + s.fragmentShader.replace("#include <color_fragment>", "diffuseColor.rgb=vC;").replace("#include <roughnessmap_fragment>", "float roughnessFactor=max(.04,vM.y);").replace("#include <metalnessmap_fragment>", "float metalnessFactor=vM.x;").replace("#include <emissivemap_fragment>", "totalEmissiveRadiance+=vC*vM.z*.5;"); }; m.customProgramCacheKey = () => "queen" + (sway ? 1 : 0); return m;
+}
+export class Queen {
+  static async load(low) { return new Queen(await loader.loadAsync(`/shuffle3d/queen${low ? "_lite" : ""}.glb`), low); }
+  constructor(g, low) {
+    this.root = new THREE.Group(); this.m = cloth(false); this.mc = cloth(true); const part = (n, at) => { const p = new THREE.Group(), o = g.scene.getObjectByName(n); p.position.copy(at); const h = new THREE.Group(); h.position.copy(at).negate(); h.add(o); p.add(h); o.traverse((x) => { if (x.isMesh) { x.material = n === "cape" ? this.mc : this.m; x.castShadow = !low; x.receiveShadow = !low; x.frustumCulled = false; } }); return [p, h]; };
+    const [body] = part("body", V()), [cape] = part("cape", V()), [head, hh] = part("head", NECK), [arm, ah] = part("armR", SR), [left] = part("armL", SL); ah.add(part("staff", V())[0]); this.trunk = new THREE.Group(); this.trunk.add(body, cape, head, arm, left); this.root.add(this.trunk); this.head = head; this.arm = arm; this.left = left; this.tipO = new THREE.Object3D(); this.tipO.position.copy(TIP); ah.add(this.tipO);
+    const skin = new THREE.MeshStandardMaterial({ color: new THREE.Color(0.3, 0.12, 0.058), roughness: 0.5 }); this.lids = [-1, 1].map((s) => { const l = new THREE.Mesh(new THREE.SphereGeometry(0.0503, 20, 10, 0, 6.3, 0, 1.5), skin); l.position.copy(onHead(s * 0.054, 1.742, 0.0855)); l.rotation.order = "YXZ"; l.rotation.y = s * 0.1; l.visible = false; hh.add(l); return l; });
+    this.lips = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 10), new THREE.MeshStandardMaterial({ color: "#1c0205", roughness: 0.6 })); this.lips.position.copy(onHead(0, 1.6535, 0.1275)); this.lips.visible = false; hh.add(this.lips); this.s = { yaw: 0, pit: 0, lift: 0, aim: 0, hand: 0, lean: 0 }; this.next = 2; this.bl = 9; this.t = 0; this.mood = ""; this.mt = 9; this.look = null; this.lift = 0; this.say = null;
+  }
+  feel(m) { this.mood = m; this.mt = 0; }
+  /** env: loudness 25 times a second, from the recording */
+  speak(env) { this.say = env; this.st = 0; }
+  tip(o) { return this.tipO.getWorldPosition(o); }
+  update(dt, t) {
+    this.t += dt; this.mt += dt; const s = this.s, e = (k, to, r) => (s[k] += (to - s[k]) * Math.min(1, dt * r)); let yaw = 0.1 * Math.sin(t * 0.4), pit = 0.03 * Math.sin(t * 0.7) + 0.1, lift = this.lift, hand = 0.05 * Math.sin(t * 0.9), aim = 0, lean = 0;
+    if (this.look) { const p = this.root.worldToLocal(this.look.clone()).sub(NECK); yaw = Math.max(-0.95, Math.min(0.95, Math.atan2(p.x, p.z))); pit = Math.max(-0.35, Math.min(0.5, -Math.atan2(p.y, Math.hypot(p.x, p.z)))) * 0.8; aim = yaw * 0.45; }
+    if (this.mt < 3) { const k = Math.min(1, this.mt * 4) * Math.min(1, (3 - this.mt) * 2); if (this.mood === "happy") { pit += Math.sin(this.mt * 7) * 0.1 * k; hand -= 0.5 * k; lift += 0.5 * k; } else if (this.mood === "sad") { yaw += Math.sin(this.mt * 5) * 0.28 * k; pit += 0.14 * k; hand += 0.15 * k; } else if (this.mood === "wow") { pit -= 0.14 * k; lift += 1 * k; hand -= 0.8 * k; lean = -0.03 * k; } }
+    e("yaw", yaw, 6); e("pit", pit, 7); e("lift", lift, 6); e("aim", aim, 5); e("hand", hand, 5); e("lean", lean, 5); this.head.rotation.set(s.pit, s.yaw, 0.03 * Math.sin(t * 0.6)); this.arm.rotation.set(-0.42 * s.lift, s.aim, 0.05 * s.lift); this.arm.position.y = SR.y + 0.035 * s.lift; this.left.rotation.set(s.hand, 0.1 * Math.sin(t * 0.5), 0); this.trunk.rotation.set(s.lean, s.yaw * 0.14, 0.006 * Math.sin(t * 0.8)); this.trunk.scale.set(1, 1 + 0.003 * Math.sin(t * 1.6), 1);
+    if ((this.next -= dt) < 0) { this.next = 2 + Math.random() * 3.5; this.bl = 0; } this.bl += dt; const b = this.bl < 0.2 ? Math.sin((this.bl / 0.2) * Math.PI) : this.mood === "sad" && this.mt < 3 ? 0.35 : 0; for (const l of this.lids) { l.visible = b > 0.02; l.rotation.x = -0.75 + 1.75 * b; }
+    let o = 0; if (this.say) { this.st += dt; const i = this.st * 25; o = i < this.say.length ? this.say[Math.floor(i)] : 0; if (i > this.say.length) this.say = null; } this.mo = (this.mo || 0) + (o - (this.mo || 0)) * Math.min(1, dt * 24); this.lips.visible = this.mo > 0.08; this.lips.scale.set(0.0185 - 0.003 * this.mo, 0.0015 + 0.0062 * this.mo, 0.010); this.m.userData.u.uT.value = this.mc.userData.u.uT.value = t;
+  }
+}

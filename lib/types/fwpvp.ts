@@ -7,6 +7,24 @@
 // game. Once both modes are stable we can deduplicate.
 
 import type { FactionId } from "../factionWarsCore";
+import type { DuelSide } from "../factionWarsDuel";
+
+/** rules: 2 (Dec 2026): both players choose in secret and both moves play at once (lib/factionWarsDuel.ts, lib/server/fwpvp-duel.ts) */
+export interface PvpDuel {
+  /** rounds played in this territory */
+  round: number;
+  ready: { challenger: boolean; opponent: boolean };
+  /** the clock runs once both pressed Ready */
+  startedAt: number | null; deadline: number | null;
+  /** missed choices in a row */
+  missed: { challenger: number; opponent: number };
+  sides: { challenger: DuelSide; opponent: DuelSide };
+}
+/** a player's own forged Rebel, for looks only: he fights with his faction's moves and strength */
+export interface PvpOwnRebel { token: string; faction: FactionId; body: string; sword: string; thumb: string | null }
+export type PvpOwn = Partial<Record<FactionId, PvpOwnRebel>>;
+/** what the match routes add for the screens; never stored */
+export interface PvpLive { now: number; picked: { challenger: boolean; opponent: boolean }; locked: { challenger: boolean; opponent: boolean }; finishers: Record<string, string> }
 
 export type PvpStatus =
   | "pending"          // challenger created, opponent has not accepted
@@ -42,6 +60,9 @@ export interface PvpRound {
   byPlayerId: string;
   // Timestamp
   at: number;
+  // rules 2: did this side out-read the other, and was the move picked by the clock
+  read?: -1 | 0 | 1;
+  auto?: boolean;
 }
 
 export interface PvpTerritoryResult {
@@ -58,6 +79,14 @@ export interface PvpTerritoryResult {
 }
 
 export interface PvpMatch {
+  /** absent: the turn-by-turn rules of older matches */
+  rules?: 2;
+  duel?: PvpDuel;
+  challengerOwn?: PvpOwn;
+  opponentOwn?: PvpOwn;
+  live?: PvpLive;
+  /** why a match ended without a result: nobody picked a team or pressed Ready for a day, or both walked away */
+  cancelledReason?: "no_show" | "both_away";
   // Unique 12-char id used in shareable URL
   challengeId: string;
   status: PvpStatus;
@@ -199,6 +228,7 @@ export interface PvpMatch {
 
   // ── Forfeit / cancellation tracking (set when match ends abnormally) ──
   forfeitedBy?: string;     // playerId of forfeiting player
+  forfeitReason?: "clock" | "no_show";  // rules 2: lost by not choosing, or never came
   payoutPlayerId?: string;  // playerId who received the pot on completion
   cancelledAt?: number;     // ms timestamp when match was cancelled
 }

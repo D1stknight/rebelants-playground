@@ -9,14 +9,22 @@
 // Every board is a sorted set; the player's own numbers live in one hash per game.
 import { randomBytes } from "crypto";
 import { redis } from "./redis";
+import { descentLevel } from "../descentLevels";
 
-export type BoardGame = "descent" | "bounty" | "gp" | "siege";
-export const BOARD_GAMES: BoardGame[] = ["descent", "bounty", "gp", "siege"];
+export type BoardGame = "shuffle" | "descent" | "bounty" | "gp" | "siege" | "war"; // war = the rebuilt Siege (/siege/war), scored differently, so on boards of its own
+export const BOARD_GAMES: BoardGame[] = ["shuffle", "descent", "bounty", "gp", "siege", "war"];
 export const isBoardGame = (g: unknown): g is BoardGame => typeof g === "string" && (BOARD_GAMES as string[]).includes(g);
 
 // "best": keep the player's highest (or lowest, for times) result; "sum": add every run
 export type BoardDef = { id: string; label: string; unit: string; kind: "best" | "sum"; low?: boolean; time?: boolean };
 export const BOARDS: Record<BoardGame, BoardDef[]> = {
+  // written by the prize roll itself (pages/api/prizes/roll.ts), never by the page
+  shuffle: [
+    { id: "right", label: "Sharpest Eyes", unit: "right eggs", kind: "sum" },
+    { id: "streak", label: "Longest Streak", unit: "right eggs in a row", kind: "best" },
+    { id: "ultras", label: "Ultra Eggs", unit: "ultra eggs", kind: "sum" },
+    { id: "earned", label: "Fullest Nest", unit: "REBEL", kind: "sum" },
+  ],
   descent: [
     { id: "floor", label: "Deepest Descent", unit: "floor", kind: "best" },
     { id: "slain", label: "Queen Slayers", unit: "kills of the Queen", kind: "sum" },
@@ -35,6 +43,12 @@ export const BOARDS: Record<BoardGame, BoardDef[]> = {
     { id: "earned", label: "Prize Money", unit: "REBEL", kind: "sum" },
     { id: "races", label: "Most Races", unit: "races", kind: "sum" },
   ],
+  war: [
+    { id: "points", label: "High Score", unit: "points", kind: "best" },
+    { id: "wave", label: "Furthest Wave", unit: "wave", kind: "best" },
+    { id: "kills", label: "Most Husks", unit: "husks", kind: "sum" },
+    { id: "held", label: "Gate Holders", unit: "victories", kind: "sum" },
+  ],
   siege: [
     { id: "score", label: "High Score", unit: "points", kind: "best" },
     { id: "wave", label: "Furthest Wave", unit: "wave", kind: "best" },
@@ -45,7 +59,7 @@ export const BOARDS: Record<BoardGame, BoardDef[]> = {
 
 const K = {
   board: (g: BoardGame, b: string) => `ra:gb:${g}:${b}`,
-  track: (trackId: string) => `ra:gb:gp:track:${trackId}`, // fastest race per track (ms, lower is better)
+  track: (trackId: string) => (trackId.startsWith("old-") ? `ra:gb:gp:track:${trackId.slice(4)}` : `ra:gb:gp2:track:${trackId}`), // fastest race per track (ms, lower is better); gp2: the circuits of December 2026
   stats: (g: BoardGame, pid: string) => `ra:gb:${g}:stats:${pid}`,
   names: "ra:gb:names",
   recent: (g: BoardGame) => `ra:gb:${g}:recent`,
@@ -55,9 +69,9 @@ const K = {
 const clampInt = (v: unknown, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.floor(Number(v) || 0)));
 
 // ── The Siege: a session per defence ───────────────────────────────────────────────
-export type SiegeSession = { id: string; userId: string; playerId: string; faction: string; startedAt: number };
-export async function openSiegeSession(o: { userId: string; playerId: string; faction: string }): Promise<SiegeSession> {
-  const s: SiegeSession = { id: `s${Date.now().toString(36)}${randomBytes(9).toString("hex")}`, userId: o.userId, playerId: o.playerId, faction: String(o.faction || "").slice(0, 24), startedAt: Date.now() };
+export type SiegeSession = { id: string; userId: string; playerId: string; faction: string; startedAt: number; game?: "siege" | "war"; /** endless: what the defence it carries on from had already earned */ base?: { wave: number; score: number; kills: number } };
+export async function openSiegeSession(o: { userId: string; playerId: string; faction: string; game?: "siege" | "war"; base?: SiegeSession["base"] }): Promise<SiegeSession> {
+  const s: SiegeSession = { id: `s${Date.now().toString(36)}${randomBytes(9).toString("hex")}`, userId: o.userId, playerId: o.playerId, faction: String(o.faction || "").slice(0, 24), startedAt: Date.now(), game: o.game || "siege", ...(o.base ? { base: o.base } : {}) };
   await redis.set(K.siege(s.id), JSON.stringify(s), { ex: 4 * 60 * 60 });
   return s;
 }
@@ -84,6 +98,27 @@ export function checkSiege(stats: any, sess: SiegeSession) {
   return { wave, score, kills, held };
 }
 
+// ── The rebuilt Siege: 12 waves with the Colossus at the end, then endless ──
+export const WAR_WAVES = 12;
+/** the most it can honestly show: 25 s a wave at the very least, about 600 husks and 1,800 points a wave (the game shows a third of what it counts), 3,000 for holding the gate */
+export function checkWar(stats: any, sess: SiegeSession) {
+  const secs = Math.max(0, (Date.now() - sess.startedAt) / 1000), b = sess.base || { wave: 0, score: 0, kills: 0 };
+  const wave = clampInt(stats.wave, 0, b.wave + Math.floor(secs / 25) + 1), fresh = Math.max(0, wave - b.wave) + 1;
+  const score = clampInt(stats.score, 0, b.score + fresh * 1800 + (stats.won ? 3000 : 0)), total = clampInt(stats.kills, 0, b.kills + fresh * 600);
+  // for the badges: the round's own husks, not the endless crowd behind them
+  const own = clampInt(stats.own, 0, fresh * 170);
+  // a victory counts once: when the twelfth wave breaks, not again when the endless fight after it ends
+  return { wave, score, kills: Math.max(0, total - b.kills), total, own, held: !sess.base && !!stats.won && wave >= WAR_WAVES };
+}
+export async function saveWarHold(sess: SiegeSession, r: { wave: number; score: number; total: number }) { await redis.set(`ra:gb:war:hold:${sess.id}`, JSON.stringify({ userId: sess.userId, wave: r.wave, score: r.score, kills: r.total }), { ex: 60 * 60 }); }
+/** a held gate can be carried into endless mode once */
+export async function takeWarHold(id: unknown, userId: string): Promise<SiegeSession["base"] | null> {
+  const s = String(id || ""); if (!/^s[0-9a-z]{6,14}[0-9a-f]{18}$/.test(s)) return null;
+  const key = `ra:gb:war:hold:${s}`; const raw = await redis.get(key); if (!raw) return null;
+  const h = (typeof raw === "string" ? JSON.parse(raw) : raw) as any; if (h.userId !== userId) return null; await redis.del(key);
+  return { wave: Number(h.wave) || 0, score: Number(h.score) || 0, kills: Number(h.kills) || 0 };
+}
+
 // ── Recording a finished run ─────────────────────────────────────────────────────────
 type Entry = { game: BoardGame; playerId: string; playerName: string; values: Record<string, number>; best: Record<string, number>; extra?: { trackId?: string; trackMs?: number }; summary: string };
 
@@ -93,7 +128,9 @@ export function entryFor(game: BoardGame, s: any, paid: number): { values: Recor
     const floor = clampInt(s.floor, 0, 10);
     const won = !!s.victory && floor >= 10;
     const kills = clampInt(s.kills, 0, 80);
-    return { values: { slain: won ? 1 : 0, kills, earned: paid }, best: { floor }, summary: won ? "slew the Queen" : `reached floor ${floor}` };
+    // Recruit is for learning: it does not count for the deepest floor or the Queen
+    const easy = s.level === "recruit", on = s.level ? ` on ${descentLevel(s.level).name}` : "";
+    return { values: { slain: won && !easy ? 1 : 0, kills, earned: paid }, best: easy ? {} : { floor }, summary: (won ? "slew the Queen" : `reached floor ${floor}`) + on };
   }
   if (game === "bounty") {
     const board = clampInt(s.boardN, 1, 12);
@@ -104,7 +141,7 @@ export function entryFor(game: BoardGame, s: any, paid: number): { values: Recor
   if (game === "gp") {
     const place = clampInt(s.place, 1, 8);
     const ms = clampInt(s.timeMs, 0, 60 * 60 * 1000);
-    const trackId = String(s.trackId || "").replace(/[^a-z0-9_-]/gi, "").slice(0, 24);
+    const trackId = String(s.trackId || "").replace(/[^a-z0-9_]/gi, "").slice(0, 24); // no "-": the first season's times ("old-") are closed
     return {
       values: { wins: place === 1 ? 1 : 0, podiums: place <= 3 ? 1 : 0, earned: paid, races: 1 },
       best: {},
@@ -112,8 +149,8 @@ export function entryFor(game: BoardGame, s: any, paid: number): { values: Recor
       summary: `finished P${place}`,
     };
   }
-  // siege: already checked by checkSiege
-  return { values: { kills: s.kills, held: s.held ? 1 : 0 }, best: { score: s.score, wave: s.wave }, summary: s.held ? "held the gate" : `fell on wave ${s.wave}` };
+  // siege and war: already checked by checkSiege / checkWar
+  return { values: { kills: s.kills, held: s.held ? 1 : 0 }, best: { score: s.score, points: s.score, wave: s.wave }, summary: s.held ? "held the gate" : `fell on wave ${s.wave + (game === "war" ? 1 : 0)}` };
 }
 
 export async function recordBoards(e: Entry) {
@@ -142,7 +179,7 @@ export async function recordBoards(e: Entry) {
   if (game === "gp" && e.extra?.trackId && e.extra.trackMs) {
     // fastest race per track: stored negated so the highest score is the quickest time
     await redis.zadd(K.track(e.extra.trackId), { gt: true }, { score: -e.extra.trackMs, member: pid });
-    const key = `t:${e.extra.trackId}`;
+    const key = `t2:${e.extra.trackId}`;
     const prev = Number((await redis.hget(st, key)) || 0);
     if (!prev || e.extra.trackMs < prev) await redis.hset(st, { [key]: e.extra.trackMs });
   }

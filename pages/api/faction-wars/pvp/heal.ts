@@ -1,3 +1,4 @@
+import { lockedMatch, shownMatch } from "../../../../lib/server/fwpvp-duel";
 import { withPlaygroundMatchExperience } from "../../../../lib/server/raap-fwpvp-experience";
 import { withSignedPlayer } from "../../../../lib/server/player-auth";
 // POST /api/faction-wars/pvp/heal
@@ -80,6 +81,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     return res.status(200).json({
       ok: true,
       ...result,
+      match: await shownMatch(result.match, req),
       balance: newBalance,
     });
   } catch (e: any) {
@@ -88,4 +90,4 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 }
 
-export default withSignedPlayer("playerId", withPlaygroundMatchExperience("heal", handler));
+export default withSignedPlayer("playerId", withPlaygroundMatchExperience("heal", lockedMatch(handler)));

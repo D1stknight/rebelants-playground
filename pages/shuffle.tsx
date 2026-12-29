@@ -1,16 +1,16 @@
 import dynamic from "next/dynamic";
 import Head from "next/head";
 
-const Shuffle = dynamic(() => import("../components/Shuffle"), { ssr: false });
+const ShuffleGame = dynamic(() => import("../components/EggShuffle/ShuffleGame"), { ssr: false });
 
 export default function ShufflePage() {
   return (
     <>
       <Head>
-        <title>Shuffle — Rebel Ants Playground</title>
-        <meta name="description" content="5 eggs. We shuffle. You pick one for a prize." />
+        <title>Queen&apos;s Egg Shuffle | Rebel Ants Playground</title>
+        <meta name="description" content="The Queen marks one of five eggs, the beetles mix them up. Follow the right one and break it open." />
       </Head>
-      <Shuffle />
+      <ShuffleGame />
     </>
   );
 }

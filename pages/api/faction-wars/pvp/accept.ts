@@ -1,3 +1,4 @@
+import { lockedMatch, shownMatch } from "../../../../lib/server/fwpvp-duel";
 import { gauntletBadge } from "../../../../lib/server/fw-badges";
 import { signInKind } from "../../../../lib/server/player-auth";
 import { withPlaygroundMatchExperience } from "../../../../lib/server/raap-fwpvp-experience";
@@ -77,10 +78,10 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     await addPlayerMatch(opponentPlayerId, challengeId);
     if (signInKind(opponentPlayerId) && match.challengerPlayerId !== opponentPlayerId) await gauntletBadge(match.challengerPlayerId).catch(() => undefined);
 
-    return res.status(200).json({ ok: true, match });
+    return res.status(200).json({ ok: true, match: await shownMatch(match, req) });
   } catch (e: any) {
     return res.status(500).json({ ok: false, error: e?.message || "Internal error" });
   }
 }
 
-export default withSignedPlayer("opponentPlayerId", withPlaygroundMatchExperience("accept", handler));
+export default withSignedPlayer("opponentPlayerId", withPlaygroundMatchExperience("accept", lockedMatch(handler)));

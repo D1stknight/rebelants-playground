@@ -11,6 +11,7 @@
 
 import type { NextApiRequest, NextApiResponse } from "next";
 import { listPlayerMatchIds, listHiddenMatchIds, getMatch } from "../../../../lib/server/fwpvp";
+import { shownMatch } from "../../../../lib/server/fwpvp-duel";
 import type { PvpMatch, PvpStatus } from "../../../../lib/types/fwpvp";
 
 const STATUS_ORDER: Record<PvpStatus, number> = {
@@ -42,6 +43,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   const capped = ids.filter((id) => !hidden.has(id)).slice(0, 100);
   const matches = (await Promise.all(capped.map((id) => getMatch(id))))
     .filter((m): m is PvpMatch => m !== null);
+  // teams stay secret until both are locked, and each row says whether you have chosen
+  for (let i = 0; i < matches.length; i++) matches[i] = await shownMatch(matches[i], req);
 
   matches.sort((a, b) => {
     const sa = STATUS_ORDER[a.status] ?? 99;

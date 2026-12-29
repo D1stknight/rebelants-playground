@@ -30,8 +30,9 @@ const BountyPage: NextPage = () => (
   <>
     <Head>
       <title>Bounty Hunters — Rebel Ants Playground</title>
-      <meta name="description" content="Run and gun through four boards of the corrupted hive. Take the boss's head, collect the bounty." />
+      <meta name="description" content="Hunt the wanted of the hive with blade and bow or with a gun, through jungle, sewers, fortress and throne." />
       <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@700;800&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" />
     </Head>
     <BountyBoundary><BountyHunters /></BountyBoundary>
   </>

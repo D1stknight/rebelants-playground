@@ -22,33 +22,18 @@ export default function BuyPointsModal({
 }) {
   const { address, isConnected } = useAccount();
 
-// ✅ Persist connected wallet into profile so the whole app can use it as identity
-useEffect(() => {
-  if (typeof window === "undefined") return;
+  // a connected wallet is kept as the address prizes go to. It does not change who is signed in, and an address typed
+  // for an earlier prize is only forgotten when a wallet that was connected here is disconnected
+  const had = useRef(false);
+  const [who, setWho] = useState("");
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (address) { had.current = true; saveProfile({ walletAddress: address.toLowerCase() }); }
+    else if (had.current) { had.current = false; saveProfile({ walletAddress: undefined }); }
+  }, [address]);
+  useEffect(() => { const u = () => setWho(String(loadProfile().primaryId || "")); u(); window.addEventListener("ra:identity-changed", u); return () => window.removeEventListener("ra:identity-changed", u); }, [open]);
+  const signedIn = /^(discord|name|wallet):/.test(who);
 
-  // CONNECTED
-  if (address) {
-    const normalized = address.toLowerCase();
-    saveProfile({ walletAddress: normalized });
-
-    window.dispatchEvent(
-      new CustomEvent("ra:identity-changed", {
-        detail: { walletAddress: normalized },
-      })
-    );
-    return;
-  }
-
-  // DISCONNECTED
-  saveProfile({ walletAddress: undefined });
-
-  window.dispatchEvent(
-    new CustomEvent("ra:identity-changed", {
-      detail: { walletAddress: null },
-    })
-  );
-}, [address]);
-  
   const { signMessageAsync } = useSignMessage();
   const [status, setStatus] = useState<string>("");
 
@@ -131,8 +116,8 @@ async function linkWalletNow() {
 const currentPrimary = String(current.primaryId || "").trim();
 const newPid = String(j.playerId || `wallet:${wallet}`);
 
-// ✅ If Discord is already primary, do NOT overwrite it
-if (currentPrimary.startsWith("discord:")) {
+// whoever is signed in with Discord or a name stays who he is (a name used to be swapped for a new wallet account here)
+if (/^(discord|name):/.test(currentPrimary)) {
   saveProfile({ walletAddress: wallet });
 } else {
   saveProfile({ walletAddress: wallet, primaryId: newPid });
@@ -210,20 +195,16 @@ if (typeof window !== "undefined") {
 
         <div style={{ marginTop: 18, paddingTop: 12, borderTop: "1px solid rgba(255,255,255,.12)", fontSize: 13, opacity: 0.9 }}>
           <div style={{ fontWeight: 800, marginBottom: 6 }}>Wallet for prizes and rewards</div>
-          <ConnectButton />
+          <ConnectButton chainStatus="none" showBalance={false} />
         </div>
 
         {isConnected && address ? (
           <div style={{ marginTop: 10, display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
-            <button
-              className="btn"
-              type="button"
-              onClick={linkWalletNow}
-              style={{ padding: "10px 12px", fontSize: 13 }}
-              title="One-time link: migrates guest points to wallet identity"
-            >
-              Link Wallet for Payments and Prizes
-            </button>
+            {signedIn ? <span style={{ fontSize: 14, color: "#8ff0a4", fontWeight: 700 }}>Saved. Your prizes go to this wallet. You stay signed in as you are.</span> : (
+              <button className="btn" type="button" onClick={linkWalletNow} style={{ padding: "10px 12px", fontSize: 14 }}>
+                Sign in with this wallet
+              </button>
+            )}
             <button
               className="btn"
               type="button"
@@ -237,9 +218,6 @@ if (typeof window !== "undefined") {
             >
               Copy Wallet
             </button>
-            <span style={{ fontSize: 12, opacity: 0.85 }}>
-              This is one-time. After linking, your points follow this wallet.
-            </span>
           </div>
         ) : null}
 

@@ -6,10 +6,12 @@
 //    were already paid within the run (points/earn), and a battle the server did not see wins no NFT or merch.
 //  - only the admin page and the server's own code (RAAP's solo campaign) may name the rarity (?force=).
 // An NFT or merch prize is saved as won (lib/server/prizesWon.ts); a claim takes the prize from there.
+import { recordBoards } from "../../../lib/server/gameBoards";
 import type { NextApiRequest, NextApiResponse } from "next";
 import { redis } from "../../../lib/server/redis";
 import { pointsConfig as defaultConfig } from "../../../lib/pointsConfig";
-import { ROUND_KEY, FAVOR_KEY, ROYAL_KEY, dayKey } from "../shuffle/start";
+import { followPay, isSpeed } from "../../../lib/shuffleRules";
+import { ROUND_KEY, FAVOR_KEY, FOLLOW_KEY, ROYAL_KEY, dayKey } from "../shuffle/start";
 import { actingPlayer, isAdminRequest, isInternalRequest } from "../../../lib/server/player-auth";
 import { readRun, type Run } from "../../../lib/server/gameRuns";
 import { saveWonPrize } from "../../../lib/server/prizesWon";
@@ -60,7 +62,8 @@ const RUN_TTL = 6 * 60 * 60;
 
 // A Shuffle roll's points go to the run's account once (the same idempotency key on a retry).
 async function payRoll(run: Run, result: any): Promise<{ ok: boolean; credited: number; balance?: number }> {
-  const pts = result?.prize?.type === "points" ? Math.max(0, Math.floor(Number(result.prize.points || 0))) : 0;
+  // the egg's own points, and what following the right egg earned on top
+  const pts = (result?.prize?.type === "points" ? Math.max(0, Math.floor(Number(result.prize.points || 0))) : 0) + Math.max(0, Math.floor(Number(result?.follow || 0)));
   if (pts <= 0) return { ok: true, credited: 0 };
   const credit = await economyCredit({
     userId: run.userId,
@@ -143,12 +146,17 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       rarity = force as Rarity;
     } else {
       // ── shell-game round (pages/api/shuffle/start): did the player pick the marked egg? is this the daily Royal Egg?
-      let tracked = false, royal = false, roundOk = false;
+      let tracked = false, royal = false, roundOk = false, ronin = false, follow = 0;
       if (body.roundId) {
         const rawRound = await redis.get(ROUND_KEY(String(body.roundId)));
         const round: any = rawRound ? (typeof rawRound === "string" ? JSON.parse(rawRound) : rawRound) : null;
         if (round && round.playerId === playerId) {
-          roundOk = true; tracked = Number(body.pick) === Number(round.marked); royal = !!round.royal;
+          roundOk = true; tracked = Number(body.pick) === Number(round.marked); royal = !!round.royal; ronin = !!round.ronin;
+          // a round of the 3D page pays for a good eye: once per round, some rounds a day, and not before the beetles can have stopped
+          if (tracked && isSpeed(round.speed) && run?.game === "shuffle" && Date.now() - Number(round.ts || 0) >= Number(round.least || 0)) {
+            const k = FOLLOW_KEY(playerId, dayKey()), n = await redis.incr(k); if (n === 1) await redis.expire(k, 60 * 60 * 48);
+            if (n <= Number(cfg.shuffleFollowPerDay ?? 10)) follow = followPay(cfg, round.speed, ronin);
+          }
           await redis.del(ROUND_KEY(String(body.roundId)));            // one roll per round
           if (royal) await redis.set(ROYAL_KEY(playerId, dayKey()), "1", { ex: 60 * 60 * 36 });
         }
@@ -166,10 +174,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       }
       // queen's favor (pity): consecutive empty eggs fill the meter; a full meter guarantees at least a common and resets
       const favorMax = Math.max(1, Number(cfg.shuffleFavorPity ?? 5)); let favor = Number((await redis.get(FAVOR_KEY(playerId))) || 0); let pity = false;
-      if (rolledRarity === "none") { favor += 1; if (favor >= favorMax) { rolledRarity = "common"; pity = true; favor = 0; } } else favor = 0;
-      await redis.set(FAVOR_KEY(playerId), String(favor), { ex: 60 * 60 * 24 * 30 });
+      // the Ronin's bargain: more for the right egg, nothing at all for a wrong one, and no favor from the Queen
+      if (ronin) { if (!tracked) rolledRarity = "none"; } else if (rolledRarity === "none") { favor += 1; if (favor >= favorMax) { rolledRarity = "common"; pity = true; favor = 0; } } else favor = 0;
+      if (!ronin) await redis.set(FAVOR_KEY(playerId), String(favor), { ex: 60 * 60 * 24 * 30 });
       rarity = rolledRarity;
-      extra = { tracked: tracked && roundOk, blessed, pity, royal, favor, favorMax };
+      extra = { tracked: tracked && roundOk, blessed, pity, royal, favor, favorMax, follow, ronin };
     }
 
     const prize = await prizeFor(rarity, cfg, currency, run?.game === "faction-wars");
@@ -183,6 +192,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     rolling = null; // rolled: a repeat answers this result
     if (run.game !== "shuffle") return res.status(200).json({ ...result, credited: 0 });
     await shuffleBadges(run.userId, result).catch(() => undefined);
+    await shuffleBoards(run, result, String(body.playerName || "")).catch(() => undefined);
     const pay = await payRoll(run, result);
     if (!pay.ok) return res.status(502).json({ ok: false, error: "Economy credit failed: pick again in a moment." });
     if (pay.credited > 0) {
@@ -196,6 +206,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     console.error("prizes/roll error:", err);
     return res.status(500).json({ ok: false, error: "Server error" });
   }
+}
+
+/** The Egg Shuffle's own boards, from what was decided above. */
+async function shuffleBoards(run: Run, r: any, name: string) {
+  const pid = run.playerId, k = `ra:shuffle:streak:${pid}`, streak = r.tracked ? await redis.incr(k) : (await redis.del(k), 0);
+  const names = (await redis.hget("ra:player_names_v1", pid).catch(() => null)) as string | null, pts = (r.prize?.type === "points" ? Number(r.prize.points || 0) : 0) + Number(r.follow || 0);
+  await recordBoards({ game: "shuffle", playerId: pid, playerName: name.trim().slice(0, 40) || names || pid.replace(/^(discord|name|wallet):/, "").slice(0, 18), values: { right: r.tracked ? 1 : 0, ultras: r.rarity === "ultra" ? 1 : 0, earned: pts }, best: { streak }, summary: r.rarity === "ultra" ? "opened an ultra egg" : r.rarity === "rare" ? "opened a rare egg" : r.tracked ? "followed the right egg" : r.rarity === "none" ? "got an empty egg" : "got a good egg" });
 }
 
 /** Badges from a Shuffle roll (decided on the server above). */

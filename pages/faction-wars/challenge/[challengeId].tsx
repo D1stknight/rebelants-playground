@@ -7,6 +7,7 @@ import type { PvpMatch, PvpRound } from "../../../lib/types/fwpvp";
 import { ChatDrawer, useChatState } from "../../../components/PvpChatPanel";
 import { FACTIONS, FACTION_IDS, TEAM_SIZE, TERRITORY_COUNT, MAX_HP, type FactionId, type Move, type RoundResult, type TerritoryResult, type Rarity } from "../../../lib/factionWarsCore";
 import FactionWarsBattleScene, { type BattleSceneState, type BattleSceneActions } from "../../../components/FactionWarsBattleScene";
+import { DuelCard, DuelFight, DuelRules, DuelTeam } from "../../../components/FactionWarsDuel";
 import { useFWAudio } from "../../../lib/useFWAudio";
 import { useMovePeek, noTouchSelect } from "../../../components/fight/useMovePeek";
 import { recordCompletedPlaygroundMatch } from "../../../lib/raap-completed-match";
@@ -220,7 +221,7 @@ function ActiveMatchView({
       territory: tr.territory,
       defender: oppFactionForT,
       playerFaction: myFactionForT,
-      rounds: [],
+      rounds: Array(tr.rounds || 0).fill(null) as any[],
       playerHpFinal: myHpFinal,
       enemyHpFinal: oppHpFinal,
       won,
@@ -530,6 +531,7 @@ function ActiveMatchView({
       <div ref={sceneRef} className={theySpelledMe ? "fw-spelled-me" : undefined}>
         <FactionWarsBattleScene
           state={battleSceneState}
+          arenaSeed={match.challengeId}
           actions={inertActions}
           enableHealing={false}
           showMovePicker={false}
@@ -711,7 +713,7 @@ function PendingCompletionView({ match, mePlayerId }: { match: PvpMatch; mePlaye
       territory: tr.territory,
       defender: oppFactionForT,
       playerFaction: myFactionForT,
-      rounds: [],
+      rounds: Array(tr.rounds || 0).fill(null) as any[],
       playerHpFinal: myHpFinal,
       enemyHpFinal: oppHpFinal,
       won,
@@ -810,6 +812,7 @@ function PendingCompletionView({ match, mePlayerId }: { match: PvpMatch; mePlaye
       </div>
       <FactionWarsBattleScene
         state={battleSceneState}
+        arenaSeed={match.challengeId}
         actions={inertActions}
         enableHealing={false}
         showMovePicker={false}
@@ -844,7 +847,7 @@ function CompletedMatchView({ match, mePlayerId, sfx, stopMusic }: { match: PvpM
       territory: tr.territory,
       defender: oppFactionForT,
       playerFaction: myFactionForT,
-      rounds: [],
+      rounds: Array(tr.rounds || 0).fill(null) as any[],
       playerHpFinal: myHpFinal,
       enemyHpFinal: oppHpFinal,
       won,
@@ -1049,6 +1052,7 @@ function CompletedMatchView({ match, mePlayerId, sfx, stopMusic }: { match: PvpM
       )}
       <FactionWarsBattleScene
         state={battleSceneState}
+        arenaSeed={match.challengeId}
         actions={inertActions}
         enableHealing={false}
         showMovePicker={false}
@@ -1140,7 +1144,13 @@ export default function ChallengePage() {
 
   const [profile, setProfile] = useState<Profile | null>(null);
   const [identity, setIdentity] = useState<{ playerId: string; displayName: string } | null>(null);
-  const [match, setMatch] = useState<PvpMatch | null>(null);
+  const [match, putMatch] = useState<PvpMatch | null>(null);
+  // a slow look at the match must not put an older state back over a newer one
+  const setMatch = useCallback((m: PvpMatch | null) => putMatch(old => m && old && m.rules === 2 && old.challengeId === m.challengeId && (m.updatedAt < old.updatedAt || m.roundHistory.length < old.roundHistory.length) ? old : m), []);
+  // secret-move matches: the rules window, and whether this screen saw the fight and has finished showing it
+  const [rules, setRules] = useState(false), [duelSeen, setDuelSeen] = useState(false), [duelDone, setDuelDone] = useState(false);
+  const isDuel = match?.rules === 2;
+  useEffect(() => { if (isDuel && match?.status === "active" && match.duel?.startedAt) setDuelSeen(true); }, [isDuel, match?.status, match?.duel?.startedAt]);
 
   // ── Chat (Layer 2D) ──────────────────────────────────────────────────────
   // Same per-match chat as the spectate page. Players type → spectators see it.
@@ -1215,7 +1225,7 @@ export default function ChallengePage() {
     const prev = prevStatusRef.current;
     const curr = match?.status ?? null;
     prevStatusRef.current = curr;
-    if (prev === "active" && curr === "completed") {
+    if (match?.rules !== 2 && prev === "active" && curr === "completed") {
       setCompletionPending(true);
       let live = true;
       void holdForArena(3500).then(() => { if (live) setCompletionPending(false); });
@@ -1445,10 +1455,12 @@ export default function ChallengePage() {
   useEffect(() => { refreshMatchRef.current = refreshMatch; }, [refreshMatch]);
   useEffect(() => {
     if (!match) return;
-    if (match.status === "completed" || match.status === "cancelled") return;
-    const t = setInterval(() => { refreshMatchRef.current?.(); }, 1500);
+    // the last finisher is still to come after the last blow
+    const watching = match.rules === 2 && match.status === "completed" && duelSeen && !duelDone;
+    if (!watching && (match.status === "completed" || match.status === "cancelled")) return;
+    const t = setInterval(() => { refreshMatchRef.current?.(); }, match.rules === 2 && (match.status === "active" || watching) ? 1100 : 1500);
     return () => clearInterval(t);
-  }, [match?.status]);
+  }, [match?.status, duelSeen, duelDone]);
 
   // ── Actions ────────────────────────────────────────────────────────────────
   const handleAccept = async () => {
@@ -1465,6 +1477,33 @@ export default function ChallengePage() {
       if (!j.ok) setError(j.error || "Accept failed");
       else setMatch(j.match);
     } catch (e: any) { setError(e?.message || "Network error"); } finally { setBusy(false); }
+  };
+
+  // ── secret-move matches ──
+  const post = async (path: string, extra: Record<string, unknown> = {}): Promise<any> => {
+    // both players can press at the same moment: a busy match is asked again
+    for (let i = 0; i < 5; i++) {
+      const r = await fetch(`/api/faction-wars/pvp/${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ challengeId, playerId: identity!.playerId, ...extra }) });
+      const j = await r.json().catch(() => ({ ok: false, error: "The game did not answer. Try again." }));
+      if (r.status === 409 && /pending action|busy/i.test(j.error || "")) { await new Promise(x => setTimeout(x, 350 + i * 250)); continue; }
+      return j;
+    }
+    return { ok: false, error: "The match is busy. Try again." };
+  };
+  const duelAct = async (path: string, extra: Record<string, unknown> = {}, quiet = false): Promise<boolean> => {
+    if (!identity || !match) return false;
+    if (!quiet) setBusy(true); setError(null);
+    try { const j = await post(path, extra); if (!j.ok) { setError(j.error || "Try again"); void refreshMatch(); return false; } if (j.match) setMatch(j.match); return true; }
+    catch (e: any) { setError(e?.message || "Network error"); return false; } finally { if (!quiet) setBusy(false); }
+  };
+  const duelTeam = (t: FactionId[], own: string[]) => { try { audio.startMusic(); } catch {} void duelAct("select-team", { team: t, own }); };
+  const duelReady = () => { try { audio.startMusic(); } catch {} void duelAct("ready"); };
+  const duelMovePick = (moveId: string, turn: string) => { try { if (match && match.currentTerritory >= 3) audio.startEpic(); else audio.startMusic(); } catch {} return duelAct("submit-move", { moveId, turn }, true); };
+  const duelFinisher = (territory: number, finisher: string) => { if (identity) void post("finisher", { territory, finisher }).catch(() => undefined); };
+  const duelQuit = async () => {
+    const pot = Number(match?.pvpCost || 0);
+    if (!confirm(`Give up? You lose the match${pot ? ` and your ${pot} REBEL entry` : ""}.`)) return;
+    if (await duelAct("forfeit")) setDuelDone(true);
   };
 
   const handleSubmitTeam = async () => {
@@ -1589,6 +1628,7 @@ export default function ChallengePage() {
   // territory transitions.
   const handleCastSpell = async () => {
     if (!identity || !match) return;
+    if (match.rules === 2 && !confirm(`Cast the Death Spell for ${spellCost.toLocaleString()} REBEL? Your rival loses ${spellDot} health a second for ${spellDuration} seconds. Once per match.`)) return;
     setSpellBusy(true);
     setError(null);
     try {
@@ -1713,7 +1753,11 @@ export default function ChallengePage() {
   const isChallenger = match && identity && match.challengerPlayerId === identity.playerId;
   const isOpponent = match && identity && match.opponentPlayerId === identity.playerId;
   const isParticipant = isChallenger || isOpponent;
+  const mySide = isChallenger ? "challenger" as const : isOpponent ? "opponent" as const : null;
+  const duelOn = isDuel && !!mySide && !!match && (match.status === "active" && !!match.duel?.startedAt || match.status === "completed" && duelSeen && !duelDone);
+  const wide = isDuel && !!match && (duelOn || match.status === "active" || match.status === "team_selection");
   const myTeamLocked = match && identity && (
+    isDuel && mySide && !!match.live?.locked[mySide] ||
     (isChallenger && match.challengerTeam.length === TEAM_SIZE) ||
     (isOpponent && match.opponentTeam.length === TEAM_SIZE)
   );
@@ -1721,7 +1765,7 @@ export default function ChallengePage() {
   return (
     <>
       <Head>
-        <title>{match ? `vs ${isChallenger ? match.opponentDisplayName || "?" : match.challengerDisplayName} · Faction Wars PvP` : "Faction Wars PvP"}</title>
+        <title>{`${isDuel && match?.status === "active" && mySide && !match.duel?.startedAt && !match.duel?.ready[mySide] ? "● Press Ready! " : ""}${match ? `vs ${isChallenger ? match.opponentDisplayName || "?" : match.challengerDisplayName} · Faction Wars PvP` : "Faction Wars PvP"}`}</title>
         {/* OG tags for invite-link share previews. Image lives at /pvp-invite-share.png.
             Note: file is ~1.5MB so X/Discord/Telegram render fine, WhatsApp may
             silently drop the image (it caps OG images near ~300KB). Re-export
@@ -1770,9 +1814,9 @@ export default function ChallengePage() {
           </div>
         </header>
 
-        <div style={{ maxWidth: 720, margin: "0 auto", padding: "12px 16px 40px", fontFamily: JP }}>
+        <div style={{ maxWidth: duelOn ? 1180 : wide ? 940 : 720, margin: "0 auto", padding: "12px 16px 40px", fontFamily: isDuel ? "Inter, system-ui, sans-serif" : JP }}>
           {/* Title */}
-          <div style={{ textAlign: "center", marginBottom: 24, marginTop: 14 }}>
+          <div style={{ textAlign: "center", marginBottom: 24, marginTop: 14, display: duelOn ? "none" : undefined }}>
             <div style={{
               fontSize: "clamp(20px,3.5vw,32px)", fontWeight: 900, letterSpacing: "0.15em", textTransform: "uppercase",
               background: "linear-gradient(135deg,#fbbf24,#f87171,#c084fc)",
@@ -2063,9 +2107,11 @@ export default function ChallengePage() {
                         ✓ Your team is locked
                       </div>
                       <div style={{ fontSize: 12, color: "rgba(255,255,255,0.7)", lineHeight: 1.7 }}>
-                        Waiting for opponent to lock their team…
+                        {isDuel ? "Waiting for the other player to lock theirs. Then you see both teams, and the fight starts when you both press Ready." : "Waiting for opponent to lock their team…"}
                       </div>
                     </div>
+                  ) : isDuel && mySide ? (
+                    <DuelTeam match={match} me={mySide} busy={busy} sfx={audio.sfx} onLock={duelTeam} />
                   ) : (
                     <TeamPicker team={team} setTeam={setTeam} onSubmit={handleSubmitTeam} busy={busy} />
                   )}
@@ -2073,7 +2119,11 @@ export default function ChallengePage() {
               )}
 
               {/* ACTIVE */}
-              {match.status === "active" && isParticipant && (
+              {isDuel && mySide && match.status === "active" && !match.duel?.startedAt && <DuelCard match={match} me={mySide} busy={busy} onReady={duelReady} onRules={() => setRules(true)} onQuit={duelQuit} />}
+              {duelOn && mySide && <DuelFight match={match} me={mySide} sfx={audio.sfx} busy={busy} balance={balance} heals={{ max: healMax, amount: healAmt, cost: healCost, busy: healBusy }} spell={{ on: spellEnabled, cost: spellCost, dot: spellDot, seconds: spellDuration, busy: spellBusy }}
+                onMove={duelMovePick} onHeal={handleHeal} onSpell={handleCastSpell} onFinisher={duelFinisher} onRules={() => setRules(true)} onQuit={duelQuit} onDone={() => { setDuelDone(true); void refreshBalance(); }} />}
+              {rules && <DuelRules match={match} heals={{ max: healMax, amount: healAmt, cost: healCost }} spell={{ on: spellEnabled, cost: spellCost, dot: spellDot, seconds: spellDuration }} onClose={() => setRules(false)} />}
+              {match.status === "active" && isParticipant && !isDuel && (
                 <ActiveMatchView
                   match={match}
                   mePlayerId={identity.playerId}
@@ -2103,7 +2153,12 @@ export default function ChallengePage() {
                   mePlayerId={identity.playerId}
                 />
               )}
-              {match.status === "completed" && identity && !completionPending && (
+              {match.status === "completed" && match.forfeitedBy && !duelOn && isDuel && mySide && (
+                <div style={{ padding: "12px 16px", marginBottom: 14, borderRadius: 12, textAlign: "center", fontSize: 15, border: "1px solid rgba(255,255,255,.2)", background: "rgba(0,0,0,.45)" }}>
+                  {match.forfeitedBy === identity.playerId ? (match.forfeitReason === "clock" ? "You missed three moves in a row, so the match went to the other player." : match.forfeitReason === "no_show" ? "You did not come to the match in time." : "You gave up the match.") : (match.forfeitReason === "clock" ? "The other player stopped choosing. You win the match." : match.forfeitReason === "no_show" ? "The other player never came. You win the match." : "The other player gave up. You win the match.")}
+                </div>
+              )}
+              {match.status === "completed" && identity && !completionPending && !duelOn && (
                 <CompletedMatchView
                   match={match}
                   mePlayerId={identity.playerId}
@@ -2115,7 +2170,7 @@ export default function ChallengePage() {
               {/* CANCELLED */}
               {match.status === "cancelled" && (
                 <div style={{ padding: "20px 22px", borderRadius: 14, border: "1px solid rgba(255,255,255,0.1)", background: "rgba(255,255,255,0.02)", textAlign: "center", color: "rgba(255,255,255,0.5)" }}>
-                  This challenge was cancelled.
+                  {match.cancelledReason === "both_away" ? "Both players walked away. Everyone got the entry back." : match.cancelledReason === "no_show" ? "The match never started, so everyone got the entry back." : "This challenge was cancelled."}
                 </div>
               )}
 

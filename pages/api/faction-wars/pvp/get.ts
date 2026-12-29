@@ -4,11 +4,11 @@
 // check — match state is considered viewable by anyone who has the link
 // (you'd need the 12-char challengeId to even guess).
 //
-// In V2 we may scope returned fields by viewer (e.g. hide opponent's locked
-// team until both teams are in). Not required in V1.
+// Secret-move matches (rules 2): looking also plays a round whose time is up, and never shows a waiting choice or a
+// team the other player has not answered yet (lib/server/fwpvp-duel.ts).
 
 import type { NextApiRequest, NextApiResponse } from "next";
-import { getMatch } from "../../../../lib/server/fwpvp";
+import { lookAtMatch } from "../../../../lib/server/fwpvp-duel";
 
 export default async function handler(req: NextApiRequest, res: NextApiResponse) {
   res.setHeader("Cache-Control", "no-store");
@@ -17,7 +17,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   }
   const id = String(req.query.id || "").trim().slice(0, 64);
   if (!id) return res.status(400).json({ ok: false, error: "Missing id" });
-  const match = await getMatch(id);
+  const match = await lookAtMatch(id, req);
   if (!match) return res.status(404).json({ ok: false, error: "Match not found" });
   return res.status(200).json({ ok: true, match });
 }

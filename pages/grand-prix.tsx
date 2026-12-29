@@ -27,8 +27,9 @@ class GPBoundary extends React.Component<{ children: React.ReactNode }, { err: E
 const GPPage: NextPage = () => (
   <>
     <Head>
+      <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Shippori+Mincho+B1:wght@700;800&family=Zen+Kaku+Gothic+New:wght@500;700;900&display=swap" />
       <title>Rebel Grand Prix — Rebel Ants Playground</title>
-      <meta name="description" content="SNES-style kart racing with the Rebel Ants factions. Five cups, fifteen tracks, drift, items, REBEL points prizes." />
+      <meta name="description" content="Eight Rebels, thirty tracks in ten worlds, huge jumps and mythic powers. Finish well and win REBEL." />
       <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     </Head>
     <GPBoundary><RebelGP /></GPBoundary>

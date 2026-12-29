@@ -1218,6 +1218,8 @@ html, body {
   width: 100%;
   overflow-x: hidden;
 }
+/* Safari cuts everything off at the edge of the body, full-screen games too: a page whose content is all full-screen would have a body of no height and show nothing */
+body { min-height: 100vh; min-height: 100dvh; }
 
 *, *::before, *::after {
   box-sizing: border-box;
@@ -1266,3 +1268,8 @@ html, body {
   .fw-prize-modal .fw-prize-art { width: auto; max-height: 30vh; margin-bottom: 6px; }
   .fw-prize-modal .fw-prize-card { padding: 12px 16px; }
 }
+
+/* the crate is one window: its sparkles stay inside, so it never grows scrollbars (it can still be swiped on a very low screen) */
+.prize-modal .prize-card, .fw-prize-modal .fw-prize-card { overflow-x: hidden; scrollbar-width: none; }
+.prize-modal .prize-card::-webkit-scrollbar, .fw-prize-modal .fw-prize-card::-webkit-scrollbar { display: none; }
+.prize-modal .prize-card .sparkle-layer, .fw-prize-modal .fw-prize-card .fw-sparkle-layer { inset: 0 !important; overflow: hidden; border-radius: inherit; }

@@ -1,3 +1,4 @@
+import { lockedMatch, shownMatch, loseDuel } from "../../../../lib/server/fwpvp-duel";
 import { withPlaygroundMatchExperience } from "../../../../lib/server/raap-fwpvp-experience";
 import { withSignedPlayer } from "../../../../lib/server/player-auth";
 // pages/api/faction-wars/pvp/forfeit.ts
@@ -50,6 +51,12 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
     const match = await getMatch(challengeId);
     if (!match) return res.status(404).json({ ok: false, error: "Match not found" });
 
+    // Secret-move matches: either player may give up. The other one gets the pot, and the crate for what he had won.
+    if (match.rules === 2 && match.opponentPlayerId && (match.status === "team_selection" || match.status === "active") && [match.challengerPlayerId, match.opponentPlayerId].includes(playerId)) {
+      const pot = Number(match.pvpPotPaid || 0), lost = await loseDuel(match, playerId === match.challengerPlayerId ? "challenger" : "opponent");
+      return res.status(200).json({ ok: true, match: await shownMatch(lost, req), pot, outcome: "forfeit" });
+    }
+
     // Only challenger may forfeit
     if (match.challengerPlayerId !== playerId) {
       return res.status(403).json({ ok: false, error: "Only the challenger can forfeit" });
@@ -85,7 +92,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       await tightenChatTTL(challengeId, chatTtlMins).catch(() => {});
       return res.status(200).json({
         ok: true,
-        match,
+        match: await shownMatch(match, req),
         refunded,
         refundedBalance,
         outcome: "cancelled-no-opponent",
@@ -99,7 +106,7 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
       match.cancelledAt = now;
       match.updatedAt = now;
       await saveMatch(match);
-      return res.status(200).json({ ok: true, match, outcome: "cancelled-no-opponent" });
+      return res.status(200).json({ ok: true, match: await shownMatch(match, req), outcome: "cancelled-no-opponent" });
     }
 
     // A match against a guest (or between two ids of one account) refunds its side
@@ -174,4 +181,4 @@ async function handler(req: NextApiRequest, res: NextApiResponse) {
   }
 }
 
-export default withSignedPlayer("playerId", withPlaygroundMatchExperience("forfeit", handler));
+export default withSignedPlayer("playerId", withPlaygroundMatchExperience("forfeit", lockedMatch(handler)));

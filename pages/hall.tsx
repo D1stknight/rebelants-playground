@@ -2,6 +2,7 @@
 // board lives in The Underground's Hall. Old links (/missions, /badges) land here on the right tab.
 import Head from "next/head";
 import { useEffect, useState } from "react";
+import PlayerBar from "../components/arena/PlayerBar";
 import { MissionsPanel } from "../components/hall/missions";
 import { BadgesPanel } from "../components/hall/badges";
 
@@ -26,7 +27,7 @@ export default function HallOfBadges() {
         <link href="https://fonts.googleapis.com/css2?family=Noto+Serif+JP:wght@400;700;900&display=swap" rel="stylesheet" />
       </Head>
       <style>{CSS}</style>
-      <nav className="ph-nav"><a href="/">← Playground</a></nav>
+      <nav className="ph-nav"><a href="/">← Playground</a><PlayerBar /></nav>
       <header className="ph-head">
         <h1>HALL OF BADGES</h1>
         <p>Every badge, every app. Earn your place.</p>
@@ -49,7 +50,7 @@ const CSS = `
 .ph{min-height:100vh;padding:16px 16px 40px;background:radial-gradient(ellipse at top,#2a0d0a,#07080d 60%);color:#f1ece4;font-family:'Noto Serif JP',Georgia,serif;box-sizing:border-box}
 .ph *{box-sizing:border-box}
 .ph a{color:#fbbf24}
-.ph-nav{max-width:900px;margin:0 auto}.ph-nav a{font:700 12px system-ui,sans-serif;text-decoration:none}
+.ph-nav{max-width:900px;margin:0 auto;display:flex;justify-content:space-between;align-items:center;gap:12px}.ph-nav>a{font:700 12px system-ui,sans-serif;text-decoration:none}
 .ph-head{max-width:900px;margin:10px auto 0;text-align:center}
 .ph-head h1{margin:0;font-size:clamp(26px,6.5vw,40px);font-weight:900;letter-spacing:.14em;background:linear-gradient(90deg,#ef4444,#f97316,#fbbf24);-webkit-background-clip:text;background-clip:text;color:transparent;text-wrap:balance}
 .ph-head p{margin:8px 0 0;font:600 13px system-ui,sans-serif;letter-spacing:.04em;color:#e2d6c3}

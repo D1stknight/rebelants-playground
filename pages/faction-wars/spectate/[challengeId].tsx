@@ -11,6 +11,8 @@
 
 import Head from "next/head";
 import Link from "next/link";
+import { DuelCard, DuelFight, DuelRules } from "../../../components/FactionWarsDuel";
+import { useFWAudio } from "../../../lib/useFWAudio";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/router";
 import { FACTIONS, MAX_HP, TEAM_SIZE, TERRITORY_COUNT } from "../../../lib/factionWarsCore";
@@ -54,6 +56,8 @@ export default function SpectatePage() {
   const router = useRouter();
   const challengeId = String(router.query.challengeId || "");
   const [match, setMatch] = useState<PvpMatch | null>(null);
+  const audio = useFWAudio(), none = () => undefined, [rules, setRules] = useState(false), [seen, setSeen] = useState(false), [shownAll, setShownAll] = useState(false);
+  useEffect(() => { if (match?.status === "active" && match.duel?.startedAt) setSeen(true); }, [match?.status, match?.duel?.startedAt]);
   const [error, setError] = useState<string | null>(null);
   const [viewerCount, setViewerCount] = useState<number | null>(null);
   // Identity for placing bets. Loaded from profile on mount.
@@ -103,7 +107,7 @@ export default function SpectatePage() {
       } catch (e: any) {
         // Network blip — ignore, next tick will retry.
       } finally {
-        if (!cancelled) timer = setTimeout(tick, 3000);
+        if (!cancelled) timer = setTimeout(tick, 2000);
       }
     };
     tick();
@@ -334,7 +338,7 @@ export default function SpectatePage() {
         </header>
 
         {/* Title */}
-        <div style={{ maxWidth: 720, margin: "0 auto", padding: "12px 16px 40px" }}>
+        <div style={{ maxWidth: match?.rules === 2 ? 1000 : 720, margin: "0 auto", padding: "12px 16px 40px" }}>
           <div style={{ textAlign: "center", marginTop: 14, marginBottom: 24 }}>
             <div style={{ fontSize: 12, fontWeight: 900, letterSpacing: "0.25em", textTransform: "uppercase", color: "rgba(255,255,255,0.45)" }}>
               Spectator View
@@ -380,6 +384,13 @@ export default function SpectatePage() {
                 </div>
               </div>
 
+              {/* secret-move matches: the real fight, as the players see it */}
+              {match.rules === 2 && match.status === "active" && !match.duel?.startedAt && <DuelCard match={match} me={null} busy={false} onReady={none} onRules={none} onQuit={none} />}
+              {match.rules === 2 && (match.status === "active" && !!match.duel?.startedAt || match.status === "completed" && seen && !shownAll) && (
+                <div style={{ marginBottom: 20, fontFamily: "Inter, system-ui, sans-serif" }}><DuelFight match={match} me={null} sfx={audio.sfx} busy={false} balance={null} heals={{ max: 0, amount: 0, cost: 0, busy: false }} spell={{ on: false, cost: 0, dot: 0, seconds: 0, busy: false }} onMove={async () => false} onHeal={none} onSpell={none} onFinisher={none} onRules={() => setRules(true)} onQuit={none} onDone={() => setShownAll(true)} /></div>
+              )}
+              {rules && <DuelRules match={match} heals={{ max: 2, amount: 30, cost: 25 }} spell={{ on: true, cost: 1000, dot: 2, seconds: 15 }} onClose={() => setRules(false)} />}
+
               {/* Side bets panel (Layer 2B) */}
               <BetPanel
                 match={match}
@@ -403,7 +414,7 @@ export default function SpectatePage() {
               />
 
               {/* Current fighters & HP */}
-              {isLive && challengerCurrent && opponentCurrent && (
+              {isLive && challengerCurrent && opponentCurrent && match.rules !== 2 && (
                 <div style={{ padding: "20px 22px", borderRadius: 14, border: "1px solid rgba(255,255,255,0.08)", background: "rgba(255,255,255,0.02)", marginBottom: 20 }}>
                   <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: "0.18em", textTransform: "uppercase", color: "rgba(255,255,255,0.5)", marginBottom: 12 }}>
                     Now Fighting

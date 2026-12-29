@@ -2,7 +2,7 @@
 import type { NextApiRequest, NextApiResponse } from "next";
 import { actingPlayer } from "../../../lib/server/player-auth";
 import { firstRecord, runOutcome } from "../../../lib/server/gameRuns";
-import { checkSiege, entryFor, isBoardGame, readSiegeSession, recordBoards } from "../../../lib/server/gameBoards";
+import { checkSiege, checkWar, saveWarHold, entryFor, isBoardGame, readSiegeSession, recordBoards } from "../../../lib/server/gameBoards";
 import { redis } from "../../../lib/server/redis";
 import { TRACKS } from "../../../lib/rgpConfig";
 import { resultEvent, runEvent, sendBadges, type BadgeOp } from "../../../lib/server/badges";
@@ -14,15 +14,24 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body ?? {};
     const game = body.game;
-    if (!isBoardGame(game)) return res.status(400).json({ ok: false, error: "Unknown game" });
+    if (!isBoardGame(game) || game === "shuffle") return res.status(400).json({ ok: false, error: "Unknown game" });
     const who = await actingPlayer(req, body.playerId);
     if (!who.ok) return res.status(401).json({ ok: false, error: "Sign in to get on the boards.", signIn: who.signIn });
     const playerName = String(body.playerName || who.playerId).trim().slice(0, 40) || "player";
     const stats = body.stats && typeof body.stats === "object" ? body.stats : {};
 
+    if (game === "war") {
+      const sess = await readSiegeSession(body.session);
+      if (!sess || sess.game !== "war" || sess.userId !== who.user.userId || !(await firstRecord("gb-war", sess.id))) return res.status(200).json({ ok: true, recorded: false });
+      const checked = checkWar(stats, sess); if (checked.held) await saveWarHold(sess, checked);
+      await recordBoards({ game, playerId: who.playerId, playerName, ...entryFor("war", checked, 0) });
+      // the Siege badges, by the same rules: "reach wave N" counts the wave he fell in; the endless fight after a held gate is the same defence
+      await boardBadges("siege", who.user.userId, who.playerId, { ...checked, kills: Math.min(checked.kills, checked.own), wave: Math.min(12, checked.wave + (checked.held ? 0 : 1)), after: !!sess.base, board: "ra:gb:war:points" }, 0).catch(() => undefined);
+      return res.status(200).json({ ok: true, recorded: true });
+    }
     if (game === "siege") {
       const sess = await readSiegeSession(body.session);
-      if (!sess || sess.userId !== who.user.userId || !(await firstRecord("gb-siege", sess.id))) return res.status(200).json({ ok: true, recorded: false });
+      if (!sess || sess.game === "war" || sess.userId !== who.user.userId || !(await firstRecord("gb-siege", sess.id))) return res.status(200).json({ ok: true, recorded: false });
       const checked = checkSiege(stats, sess);
       const e = entryFor("siege", checked, 0);
       await recordBoards({ game, playerId: who.playerId, playerName, ...e });
@@ -33,6 +42,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
     if (!out || out.game !== game || !(await firstRecord(`gb-${game}`, out.id))) return res.status(200).json({ ok: true, recorded: false });
     // a race can't be quicker than the run that paid for it
     if (game === "gp" && out.run && Number(stats.timeMs) > 0) stats.timeMs = Math.max(Number(stats.timeMs || 0), Date.now() - out.run.startedAt - 30000);
+    if (game === "descent") stats.level = out.run?.level;   // the level the entry was paid for, never the page's word
     const e = entryFor(game, stats, out.points);
     await recordBoards({ game, playerId: who.playerId, playerName, ...e });
     await boardBadges(game, who.user.userId, who.playerId, stats, out.points).catch(() => undefined);
@@ -50,7 +60,7 @@ async function boardBadges(game: "siege" | "descent" | "bounty" | "gp", userId: 
   const counters: BadgeOp[] = [];
   const n = (v: unknown, lo: number, hi: number) => Math.max(lo, Math.min(hi, Math.floor(Number(v) || 0)));
   if (game === "descent") {
-    const floor = n(s.floor, 0, 10);
+    const floor = s.level === "recruit" ? 0 : n(s.floor, 0, 10);
     counters.push({ key: "descent.runs", op: "add" }, { key: "descent.days", op: "dayCount" }, { key: "descent.kills", op: "add", by: n(s.kills, 0, 80) });
     if (floor >= 5) award.push("descent.brood");
     if (floor >= 7) award.push("descent.deep");
@@ -87,28 +97,29 @@ async function boardBadges(game: "siege" | "descent" | "bounty" | "gp", userId: 
         await redis.sadd(wonKey, track);
         const won = new Set(((await redis.smembers(wonKey)) as string[]) || []);
         if (TRACKS.filter((t) => t.cup === meta.cup).every((t) => won.has(t.id))) award.push("gp.cup");
-        if (TRACKS.every((t) => won.has(t.id))) award.push("gp.slam");
+        if (TRACKS.filter((t) => t.n <= 15).every((t) => won.has(t.id))) award.push("gp.slam");
       }
     }
-    if (meta && (await isTop("ra:gb:gp:track:" + track, pid))) {
+    if (meta && (await isTop("ra:gb:gp2:track:" + track, pid))) {
       const recKey = "ra:badge:gprecords:" + userId;
       await redis.sadd(recKey, track);
       counters.push({ key: "gp.records", op: "max", by: Number(await redis.scard(recKey)) || 1 });
     }
   } else {
     const wave = n(s.wave, 0, 12);
-    counters.push({ key: "siege.runs", op: "add" }, { key: "siege.kills", op: "add", by: n(s.kills, 0, 2000) });
+    if (!s.after) counters.push({ key: "siege.runs", op: "add" });
+    counters.push({ key: "siege.kills", op: "add", by: n(s.kills, 0, 2000) });
     if (wave >= 5) award.push("siege.ram");
     if (wave >= 8) award.push("siege.towers");
     if (wave >= 11) award.push("siege.push");
     if (s.held) counters.push({ key: "siege.held", op: "add" }, { key: "siege.helddays", op: "day" });
     if (Number(s.score) >= 15000) award.push("siege.score15k");
-    if (Number(s.score) > 0 && (await isTop("ra:gb:siege:score", pid))) award.push("siege.top");
+    if (Number(s.score) > 0 && (await isTop(s.board || "ra:gb:siege:score", pid))) award.push("siege.top");
   }
   const g = game === "gp" ? "grand-prix" : game;
   // the Siege is free (no paid run): its defence counts as a Playground run here
-  await sendBadges([game === "siege" ? runEvent(userId, "siege", { award, counters }) : resultEvent(userId, g, { award, counters })]);
-  await heckleBoard(game, userId, s, award).catch(() => undefined);
+  await sendBadges([game === "siege" && !s.after ? runEvent(userId, "siege", { award, counters }) : resultEvent(userId, g, { award, counters })]);
+  if (!s.after) await heckleBoard(game, userId, s, award).catch(() => undefined);
 }
 
 /** Ant-Thony's line about the run (lib/server/heckle.ts): the same checked numbers as the badges above. */
