@@ -41,8 +41,22 @@ function Battle({ slots, faction, enemy, stepMs = 1150, onUnitResolved, onComple
   const [blocks, setBlocks] = useState<Block[]>([]), [men, setMen] = useState<[number, number] | null>(null), [follow, setFollow] = useState<number | null>(null);
   const watchBlock = (i: number | null) => { setFollow(i); battle.current?.watch(i); };
   const cb = useRef({ onUnitResolved, onComplete, onFail }); cb.current = { onUnitResolved, onComplete, onFail };
-  const isMobile = typeof window !== "undefined" && window.innerWidth < 640;
-  const H = height ?? (isMobile ? 380 : 540);
+  // the war on the whole screen, always lying down: held upright, a phone gets the picture turned a quarter (an iPhone lets no
+  // page turn its screen or go full screen by itself, so this is done with the picture, not with the phone)
+  const [full, setFull] = useState(false), [win, setWin] = useState({ w: 0, h: 0 }), turned = full && win.h > win.w;
+  useEffect(() => { const f = () => setWin({ w: window.innerWidth, h: window.innerHeight }); f(); window.addEventListener("resize", f); window.visualViewport?.addEventListener("resize", f); return () => { window.removeEventListener("resize", f); window.visualViewport?.removeEventListener("resize", f); }; }, []);
+  const wide = (on: boolean) => { setFull(on); const d = document as any, el = document.documentElement as any; try { if (on) { const p = (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el, { navigationUI: "hide" }); p?.then?.(() => (screen.orientation as any)?.lock?.("landscape")?.catch?.(() => {})).catch?.(() => {}); } else if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen)?.call(d); } catch { /* the picture fills the window anyway */ } };
+  useEffect(() => {
+    if (!full) return; const was = document.body.style.overflow, y = window.scrollY; document.body.style.overflow = "hidden"; document.body.classList.add("raid-full");
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape") wide(false); }, out = () => { const d = document as any; if (!d.fullscreenElement && !d.webkitFullscreenElement) setFull(false); };
+    window.addEventListener("keydown", k); document.addEventListener("fullscreenchange", out);
+    return () => { document.body.style.overflow = was; document.body.classList.remove("raid-full"); window.scrollTo(0, y); window.removeEventListener("keydown", k); document.removeEventListener("fullscreenchange", out); };
+  }, [full]);
+  useEffect(() => { if (hud.done) { const t = setTimeout(() => wide(false), 5200); return () => clearTimeout(t); } }, [hud.done]);
+  useEffect(() => () => { const d = document as any; if (d.fullscreenElement) d.exitFullscreen?.().catch?.(() => {}); }, []);
+  const long = Math.max(win.w, win.h), short = Math.min(win.w, win.h);
+  const isMobile = full ? short < 520 && long < 640 : typeof window !== "undefined" && window.innerWidth < 640, flatWide = full && short < 520;
+  const H = full ? "100%" : height ?? (isMobile ? 380 : 540);
 
   useEffect(() => {
     const canvas = canvasRef.current, wrap = wrapRef.current; if (!canvas || !wrap) return;
@@ -61,7 +75,7 @@ function Battle({ slots, faction, enemy, stepMs = 1150, onUnitResolved, onComple
       else if (e.k === "done") cb.current.onComplete?.();
       else if (e.k === "hud") setHud((h) => ({ ...h, allyAlive: e.ally, enemyAlive: e.enemy, carriersHome: e.home, ...(e.current != null ? { current: e.current } : {}), ...(e.phase ? { phase: e.phase } : {}), ...(e.wave ? { wave: e.wave } : {}), ...(e.done ? { done: true } : {}) }));
     };
-    const size = () => B?.size(canvas.clientWidth || 900, canvas.clientHeight || H); const watch = typeof ResizeObserver === "function" ? new ResizeObserver(size) : null; watch?.observe(canvas); window.addEventListener("resize", size); // the picture always has the shape of its box
+    const size = () => B?.size(canvas.clientWidth || 900, canvas.clientHeight || 540); const watch = typeof ResizeObserver === "function" ? new ResizeObserver(size) : null; watch?.observe(canvas); window.addEventListener("resize", size); // the picture always has the shape of its box
     import("./war").then((m: any) => m.createBattle(canvas, { slots, faction, enemy, captains, signs, taunt, on })).then((b: any) => {
       if (dead) { b.dispose(); return; }
       clearTimeout(timer); started = true; B = b; battle.current = b; size(); setReady(true); let last = performance.now();
@@ -78,7 +92,7 @@ function Battle({ slots, faction, enemy, stepMs = 1150, onUnitResolved, onComple
   const finaleColor = !taken ? "#f87171" : ({ ultra: "#fbbf24", rare: "#60a5fa" } as Record<string, string>)[crate || ""] || "#34d399";
 
   return (
-    <div ref={wrapRef} style={{ position: "relative", width: "100%", borderRadius: 18, overflow: "hidden", background: "#050a16", border: `1px solid ${faction.colors.primary}44`, boxShadow: `0 0 60px ${alphaOf(faction.colors.glow, 0.2)}, 0 30px 60px rgba(0,0,0,0.6)` }}>
+    <div ref={wrapRef} style={{ ...(full ? { position: "fixed", zIndex: 2500, left: "50%", top: "50%", width: turned ? win.h : win.w, height: turned ? win.w : win.h, transform: `translate(-50%,-50%)${turned ? " rotate(90deg)" : ""}`, maxWidth: "none" } : { position: "relative", width: "100%" }) as React.CSSProperties, borderRadius: full ? 0 : 18, overflow: "hidden", background: "#050a16", border: `1px solid ${faction.colors.primary}44`, boxShadow: `0 0 60px ${alphaOf(faction.colors.glow, 0.2)}, 0 30px 60px rgba(0,0,0,0.6)` }}>
       <canvas ref={canvasRef} style={{ display: "block", width: "100%", height: H }} />
       {!ready && <div style={{ position: "absolute", inset: 0, display: "grid", placeItems: "center", color: "#fde68a", fontFamily: FONT, fontSize: 14 }}>The armies are taking the field…</div>}
 
@@ -97,6 +111,11 @@ function Battle({ slots, faction, enemy, stepMs = 1150, onUnitResolved, onComple
         <button type="button" onClick={() => battle.current?.skip()}
           style={{ position: "absolute", top: isMobile ? 42 : 52, right: 12, fontFamily: FONT, fontSize: 12, padding: "10px 14px", borderRadius: 999, border: "1px solid rgba(255,255,255,0.25)", background: "rgba(0,0,0,0.55)", color: "rgba(255,255,255,0.85)", cursor: "pointer" }}>
           Skip to the ending
+        </button>
+      )}
+      {ready && (
+        <button type="button" className="rb-full" onClick={() => wide(!full)} aria-label={full ? "Back to the page" : "Full screen, wide"} style={{ bottom: hud.done ? 14 : isMobile ? 108 : 96 }}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d={full ? "M9.5 4v5.5H4M14.5 4v5.5H20M9.5 20v-5.5H4M14.5 20v-5.5H20" : "M4 9.5V4h5.5M20 9.5V4h-5.5M4 14.5V20h5.5M20 14.5V20h-5.5"} /></svg>{full ? "Close" : "Full screen"}
         </button>
       )}
       {ready && !hud.done && follow !== null && (
@@ -125,14 +144,14 @@ function Battle({ slots, faction, enemy, stepMs = 1150, onUnitResolved, onComple
         {blocks.length > 0 && !hud.done && <div role="group" aria-label="Your 20 blocks. Tap one to follow it." style={{ display: "grid", gridTemplateColumns: `repeat(${isMobile ? 10 : 20}, minmax(0, 1fr))`, gap: isMobile ? 3 : 4, marginTop: 4, pointerEvents: "auto" }}>
           {blocks.map((b) => { const lost = b.done && b.left <= 0, on = follow === b.i; return (
             <button key={b.i} type="button" title={`${b.i + 1}. ${b.role}: tap to follow`} aria-label={`Block ${b.i + 1}, ${b.role}, ${lost ? "lost" : `${Math.round(b.left * 100)}% standing`}`} aria-pressed={on} disabled={lost} onClick={() => watchBlock(on ? null : b.i)}
-              style={{ position: "relative", padding: "4px 0 0", height: isMobile ? 36 : 44, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", borderRadius: 6, overflow: "hidden", cursor: lost ? "default" : "pointer", background: lost ? "rgba(70,12,8,.8)" : on ? "#fff" : "rgba(14,14,18,.86)", border: `2px solid ${on ? "#fff" : b.capt ? "#fbbf24" : b.on ? "#ff7a3c" : lost ? "rgba(120,30,20,.8)" : faction.colors.primary}`, opacity: lost ? 0.6 : 1 }}>
+              style={{ position: "relative", padding: "4px 0 0", height: isMobile || flatWide ? 36 : 44, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "space-between", borderRadius: 6, overflow: "hidden", cursor: lost ? "default" : "pointer", background: lost ? "rgba(70,12,8,.8)" : on ? "#fff" : "rgba(14,14,18,.86)", border: `2px solid ${on ? "#fff" : b.capt ? "#fbbf24" : b.on ? "#ff7a3c" : lost ? "rgba(120,30,20,.8)" : faction.colors.primary}`, opacity: lost ? 0.6 : 1 }}>
               {!isMobile && <i aria-hidden="true" style={{ position: "absolute", top: 1, left: 3, fontStyle: "normal", fontSize: 11, fontWeight: 800, color: on ? "#111" : "#fff", opacity: 0.85 }}>{b.i + 1}</i>}
               <svg viewBox="0 0 100 100" width={isMobile ? 18 : 25} height={isMobile ? 18 : 25} aria-hidden="true"><path d={lost ? "M20 8L50 38L80 8L92 20L62 50L92 80L80 92L50 62L20 92L8 80L38 50L8 20Z" : SIGN[b.role]} fillRule="evenodd" fill={lost ? "#ff9a86" : on ? "#111" : "#fff"} /></svg>
               <span style={{ alignSelf: "stretch", height: 5, background: "#000" }}><span style={{ display: "block", height: "100%", width: `${b.left * 100}%`, background: b.left > 0.6 ? "#5fd36a" : b.left > 0.35 ? "#f5b52e" : "#ff5a3c", transition: "width .3s" }} /></span>
             </button>); })}
         </div>}
       </div>
-      <style>{`@keyframes raidBannerIn{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:scale(1)}}@keyframes raidCardIn{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}`}</style>
+      <style>{`.rb-full{position:absolute;right:12px;z-index:3;display:inline-flex;align-items:center;gap:8px;min-height:44px;padding:0 16px 0 12px;border-radius:999px;border:1px solid rgba(255,221,150,.5);background:linear-gradient(180deg,rgba(255,236,200,.17),rgba(255,236,200,.03) 46%,rgba(0,0,0,.14)),rgba(17,13,20,.72);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);box-shadow:inset 0 1px 0 rgba(255,255,255,.2),0 6px 20px rgba(0,0,0,.34);color:#fff4dc;font:700 14px/1 "Zen Kaku Gothic New",system-ui,sans-serif;cursor:pointer;touch-action:manipulation}.rb-full svg{width:19px;height:19px;fill:none;stroke:#ffd77a;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}.rb-full:active{transform:scale(.97)}@keyframes raidBannerIn{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:scale(1)}}@keyframes raidCardIn{from{opacity:0;transform:translateX(-14px)}to{opacity:1;transform:none}}`}</style>
     </div>
   );
 }
