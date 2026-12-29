@@ -39,13 +39,17 @@ export class Dir {
   on(id: string) { return this.c.S.fin?.def.id === id; }
   // the winner
   raise(rx = 0, spin = -0.8, t = 0.35) { const { c } = this, A = c.A; if (A.mo) { c.clip(A, { n: "sword_combo2", from: 1.42, sp: 0.39 / t, fade: 0.15 }, [k(t, { rx, spin }, "io")]); c.S.later(t, () => { if (c.S.fin) c.clip(A, { n: "sword_combo2", from: 1.81, sp: 0.04, fade: 0.02 }, [k(0, { rx, spin })]); }); } else c.act(A, [k(t, { ...RAISE, rx, spin: spin * 0.6 }, "io"), k(12, { ...RAISE, rx, spin: spin * 0.6 })]); }
-  /** the blade comes down about 0.4 s later */
-  slash(rx0 = 0, rx1 = 0.1) { const { c } = this; c.sfx("swing_heavy"); if (c.A.mo) c.clip(c.A, { n: "sword_down_slash", from: 0.42, sp: 1.25, fade: 0.05 }, [k(0, { rx: rx0, spin: -0.3 }), k(0.3, { rx: rx1, spin: -0.1 }, "io")]); else c.act(c.A, [k(0.2, { ...RAISE, rx: rx0 }, "out"), k(0.4, { ...CUT, rx: rx1 }, "snap"), k(12, { ...CUT, rx: rx1 })]); }
+  /** the blade is at the floor exactly `land` seconds from now: that is the frame the blow has to land on */
+  slash(rx0 = 0, rx1 = 0.1, land = 0.4) {
+    const { c } = this, id = c.S.fin?.def.id || ""; const LOW = 0.74, sp = 1.25, lead = Math.min(land, 0.52), wait = land - lead;   // second of the recorded cut where the tip is lowest
+    const go = () => { if (!this.on(id)) return; if (c.A.mo) c.clip(c.A, { n: "sword_down_slash", from: LOW - lead * sp, sp, fade: 0.07 }, [k(0, { rx: rx0, spin: -0.3 }), k(lead * 0.8, { rx: rx1, spin: -0.1 }, "io")]); else c.act(c.A, [k(lead * 0.55, { ...RAISE, rx: rx0 }, "out"), k(lead, { ...CUT, rx: rx1 }, "snap"), k(12, { ...CUT, rx: rx1 })]); };
+    if (wait > 0) c.S.later(wait, go); else go(); c.S.later(Math.max(0, land - 0.2), () => { if (this.on(id)) c.sfx("swing_heavy"); });
+  }
   /** open hands forward */
   push(rx = 0) { const { c } = this; if (c.A.mo) c.clip(c.A, { n: "game_push", from: 0.1, sp: 0.8, sword: false, fade: 0.12 }, [k(0, { rx, spin: -0.2 }), k(0.4, { rx: rx + 0.06, spin: -0.2 }, "io")]); else c.act(c.A, [k(0.2, { ...S.charge, rx }, "io"), k(0.42, { ...S.push, rx: rx + 0.1 }, "snap"), k(12, { ...S.push, rx: rx + 0.1 })]); }
   /** a kick that lands about 0.34 s later */
   kick(rx0 = 0.35, rx1 = 0.5, clip = "side_kick", from = 0.24) { const { c } = this; c.sfx("swing_kick"); if (c.A.mo) c.clip(c.A, { n: clip, from, sp: 1.2, fade: 0.05, sword: false }, [k(0, { rx: rx0 }), k(0.3, { rx: rx1 }, "io"), k(1.4, { rx: rx1 - 0.25 }, "io")]); else c.act(c.A, [k(0.16, { ...S.chamber, rx: rx0 }, "out"), k(0.34, { ...S.kickMid, rx: rx1 }, "snap"), k(0.6, { ...S.kickBack, rx: rx1 - 0.1 }, "io"), k(1, { ...REST, rx: rx1 - 0.25 }, "io"), k(12, { ...REST, rx: rx1 - 0.25 })]); }
-  punches(rx = 0.5) { const { c } = this; if (c.A.mo) c.clip(c.A, { n: "punch_combo", from: 0.32, sp: 1.3, sword: false, fade: 0.05 }, [k(0, { rx }), k(1.2, { rx: rx + 0.05 }, "io")]); else c.act(c.A, [k(0.24, { ...S.jab, rx }, "snap"), k(0.42, { ...S.cross, rx: rx + 0.04 }, "snap"), k(0.62, { ...S.jab, rx: rx + 0.05 }, "snap"), k(0.80, { ...S.cross, rx: rx + 0.08 }, "snap"), k(1.2, { ...REST, rx }, "io"), k(12, { ...REST, rx })]); }
+  punches(rx = 0.5) { const { c } = this; if (c.A.mo) c.clip(c.A, { n: "punch_combo", from: 0.32, sp: 1.3, sword: false, fade: 0.05 }, [k(0, { rx }), k(0.28, { rx }), k(0.42, { rx: rx + 0.09 }, "io"), k(0.6, { rx: rx + 0.09 }), k(0.78, { rx: rx + 0.24 }, "io"), k(1.2, { rx: rx + 0.2 }, "io")]); else c.act(c.A, [k(0.24, { ...S.jab, rx }, "snap"), k(0.42, { ...S.cross, rx: rx + 0.04 }, "snap"), k(0.62, { ...S.jab, rx: rx + 0.05 }, "snap"), k(0.80, { ...S.cross, rx: rx + 0.08 }, "snap"), k(1.2, { ...REST, rx }, "io"), k(12, { ...REST, rx })]); }
   /** he turns to us and closes with a gesture */
   out(g: Gesture, spin = -1.45, rx = -0.05) { const { c } = this, A = c.A; if (A.mo) { const q = CLIP[g]; c.clip(A, { ...q, fade: 0.3 }, [k(0.45, { rx, spin }, "io"), k(9, { rx, spin })]); } else { const b: PP = g === "bow" ? S.bow : g === "cheer" ? S.winFist : { ...REST }; c.act(A, [k(0.45, { ...REST, rx, spin }, "io"), k(1.0, { ...b, rx, spin }, "io"), k(2.2, { ...b, rx, spin }), k(2.8, { ...REST, rx, spin }, "io"), k(12, { ...REST, rx, spin })]); } }
   /** the archers with recorded moves: bow in hand, drawn within `t` seconds (`lean` < 0 = he aims at the sky); then shoot() */
@@ -77,7 +81,7 @@ export const MYTHIC: Finisher[] = [];
 { let burn: { set: (v: number) => void } | null = null, drop: () => void = () => {};
   MYTHIC.push(film("ronin-swords", "Thousand Fallen Swords", "ronin", 10.4, [
     [0, (d) => { d.mood(0.9, 2); d.c.sfx("wind"); d.daze(); d.cut([-0.45, 0.4, 2.0], [-0.78, 1.15, 0], 40); d.glide([-0.2, 0.55, 2.7], [-0.75, 1.35, 0], 44); d.raise(0, -0.9, 0.5); }],
-    [0.85, (d) => { d.slash(0, 0); d.cut([-1.7, 0.35, 2.0], [-0.4, 0.8, -0.4], 46); }],
+    [0.85, (d) => { d.slash(0, 0, 0.35); d.cut([-1.7, 0.35, 2.0], [-0.4, 0.8, -0.4], 46); }],
     // he strikes the ground; they stand up out of it
     [1.2, (d) => { const c = d.c; d.boom(1.2, 2.4, "thunder"); c.sfx("rocks"); c.stop(0.1); shockwave(c.fx, c.at(c.A, 0.5, 0), 5, 1.2, d.col); const n = low(d) ? 40 : 84, sx = d.sx; const P = Array.from({ length: n }, (_, i) => { const a = i * 2.39996, r = 1.0 + Math.sqrt(i / n) * 3.6; const p = V(Math.cos(a) * r, 0, Math.sin(a) * r * 0.8 - 0.5); return { p, tilt: V(rnd(-0.22, 0.22), -1, rnd(-0.22, 0.22)).normalize(), g: 0.05 * r + rnd(0, 0.25) }; });
       const hub = V(-0.95 * sx, 1.75, -1.7), dead = () => c.D.rig.part("CHEST"); let hit = 0;
@@ -90,13 +94,13 @@ export const MYTHIC: Finisher[] = [];
     [2.35, (d) => { d.raise(0, -0.2, 0.4); }],
     // seen from behind the one who is about to pay for it
     [2.85, (d) => { d.cut([1.95, 1.75, 1.25], [-1.1, 1.55, -1.1], 46); d.glide([1.65, 1.6, 1.0], [-1.1, 1.6, -1.1], 42, 0.8); d.c.sfx("magic_charge"); d.c.S.mood.dark = 1; }],
-    [3.6, (d) => { d.slash(0, 0.05); }],
+    [3.6, (d) => { d.slash(0, 0.05, 0.32); }],
     [3.75, (d) => { d.cut([-0.35, 1.0, 3.0], [0.2, 1.2, 0], 42); d.glide([0.55, 0.9, 2.7], [0.45, 1.2, 0], 38, 0.7); }],
     ...[3.92, 4.18, 4.44, 4.7, 4.96, 5.22].map((t, i): Step => [t, (d) => { d.c.sfx("star_throw"); d.reel(i === 5 ? 3 : 1, (["CHEST", "HEAD", "BELLY"] as const)[i % 3], "blade", 0.03); d.boom(0.4, 0.9); d.c.fx.sparks(d.c.D.rig.part("CHEST"), "#dfe6ff", 16, 5, 0.35); }]),
     [5.35, (d) => { const c = d.c; d.boom(1, 2); shockwave(c.fx, d.d, 2.4, 0.6, d.col); c.sfx("wind_short"); drop = d.hang("ronin-swords", () => 1.35); d.raise(0.02, -0.4, 0.4); d.cut([0.35, 0.3, 3.4], [0.35, 1.8, 0], 46); d.glide([0.3, 0.25, 3.9], [0.4, 3.0, -0.4], 56, 1.2); c.slow(0.6, 0.6); }],
     // the last one: as tall as the gate
     [5.6, (d) => { const c = d.c, x = d.d.x; c.sfx("dragon", 0.6); c.sfx("rocks", 0.6); blades(c.fx, 1, d.col, 4.2, (_i, t) => { const y = t < 0.95 ? 9.5 - 3.1 * smooth(t / 0.9) : Math.max(4.35, 6.4 - Math.pow((t - 0.95) / 0.16, 2) * 2.05); const s = 4.2 * smooth(t / 0.4) * clamp((4.2 - t) * 2); return { p: V(x, y, -0.05), dir: V(0.03, -1, 0), s }; }, 0.6); }],
-    [6.35, (d) => d.slash(0, 0.05)],
+    [6.35, (d) => d.slash(0, 0.05, 0.27)],
     [6.62, (d) => { const c = d.c; drop(); d.slam(); c.sfx("explosion"); c.sfx("bell"); c.flash("#e8ecff", 1); d.boom(2.2, 4.8, "thunder"); c.stop(0.2); d.crater(1.2); pillar(c.fx, d.d, d.col, 0.5, 0.9, 12); d.cut([-0.4, 1.25, 4.9], [0.35, 1.6, 0], 48); c.slow(0.45, 0.8); }],
     [7.7, (d) => { d.c.S.mood.wind = 1.2; d.cut([-1.6, 0.9, 2.6], [-0.1, 1.15, -0.1], 42); d.out("sheathe"); burn = d.burn(d.col, 1.5, "#ffffff"); d.c.sfx("ash"); }],
     [8.7, (d) => { d.c.title("THOUSAND FALLEN SWORDS"); d.c.sfx("draw"); d.boom(0.8, 0.8); }],
@@ -115,7 +119,7 @@ export const MYTHIC: Finisher[] = [];
     ...[2.4, 2.75, 3.05, 3.3].map((t, i): Step => [t, (d) => { const c = d.c, p = d.v([-2.2, 2.5, 1.5, 0.45][i], 0, [-1.3, -1.5, 0.9, 0][i]); pillar(c.fx, p, d.col, i === 3 ? 0.42 : 0.25, 0.7, 10); plume(c.fx, () => p, { color: "#ff6a1a", core: "#ffe0a0", w: 0.9, h: 1.7, life: 0.7 }); crackFloor(c.fx, p, 0.8, 4, "#ff7a1a"); c.sfx("fire"); d.boom(0.6, 1.2); if (i === 3) d.reel(2, "CHEST", "magic"); }]),
     [3.15, (d) => { d.cut([1.8, 1.3, 2.0], [0.5, 1.15, 0], 42); }],
     [3.75, (d) => { const c = d.c; c.sfx("wind"); c.look(c.D, "glow", 0.25, "#ff7a1a"); drop = d.hang("shogun-sun", () => 0.85 * (1 - sunk), -0.35); d.cut([-1.75, 0.55, 2.6], [0.2, 1.75, -0.5], 48); d.glide([-1.35, 0.45, 3.2], [0.25, 2.5, -1.0], 54, 0.8); }],
-    [4.75, (d) => { d.slash(0, 0.05); d.c.S.mood.dark = 1; }],
+    [4.75, (d) => { d.slash(0, 0.05, 0.97); d.c.S.mood.dark = 1; }],
     [5.05, (d) => { d.c.sfx("dragon"); d.c.shake(1.5); d.cut([0.2, 0.55, 4.3], [0.35, 1.9, 0], 50); d.c.slow(0.55, 0.6); }],
     [5.72, (d) => { const c = d.c; drop(); d.slam(); c.sfx("explosion"); c.sfx("rocks"); c.flash("#fff2cc", 1.4); d.boom(2.6, 5, "bell"); c.stop(0.22); d.crater(1.35, "#4a3020"); for (let i = 0; i < 9; i++) { const a = (i / 9) * 6.283, p = d.d.add(V(Math.cos(a) * 1.3, 0, Math.sin(a) * 1.1)); plume(c.fx, () => p, { color: "#ff6a1a", core: "#ffe0a0", w: 0.9, h: rnd(1.6, 2.8), life: rnd(0.7, 1.2) }); } c.fx.motes([d.d.setY(0.8)], d.col, "embers", 70, 2.4); d.cut([-0.5, 1.4, 5.0], [0.3, 1.0, 0], 46); }],
     [5.95, (d) => { d.c.slow(0.5, 0.9); d.freeze(); d.c.look(d.c.D, "char", 1); }],
@@ -175,7 +179,7 @@ export const MYTHIC: Finisher[] = [];
 // ── BUSHI: absolute zero. The quiet one ──────────────────────────────────────
 MYTHIC.push(film("bushi-zero", "Absolute Zero", "bushi", 10, [
   [0, (d) => { d.mood(0.9, 2.2); d.c.sfx("wind"); d.daze(); d.raise(0, -0.8, 0.5); d.cut([-0.4, 0.45, 2.1], [-0.78, 1.2, 0], 40); d.glide([-0.55, 0.6, 2.6], [-0.75, 1.35, 0], 42); }],
-  [0.85, (d) => { d.slash(0, 0.05); }],
+  [0.85, (d) => { d.slash(0, 0.05, 0.35); }],
   [1.2, (d) => { const c = d.c; d.boom(0.9, 1.8, "shatter"); c.stop(0.08); c.sfx("wind_short"); d.cut([-1.75, 0.3, 1.5], [0.35, 0.65, -0.1], 48); shockwave(c.fx, c.at(c.A, 0.5, 0), 4.6, 1.3, d.col);
     for (let i = 0; i < 9; i++) c.S.later(0.08 + i * 0.075, () => { const u = i / 8, p = c.at(c.A, 0.55, 0).lerp(d.d, u); for (const z of [-1, 1]) iceBurst(c.fx, p.clone().add(V(rnd(-0.1, 0.1), 0, z * (0.28 + u * 0.22 + rnd(0, 0.15)))), { r: 0.2, h: 0.35 + u * 0.4, n: 5, life: 7.4 - i * 0.07, lean: 0.6 }); c.shake(0.25); }); }],
   [1.95, (d) => { const c = d.c; d.cut([0.95, 0.5, 2.2], [0.5, 0.7, 0], 40); d.glide([0.75, 1.3, 1.6], [0.45, 1.35, 0], 34, 0.7); c.sfx("magic_charge"); c.D.act && (c.D.act.def.loop = false); d.freeze(); let t = 0; c.fx.add({ update: (dt) => { t += dt; if (!d.on("bushi-zero")) return false; c.look(c.D, "ice", clamp(t / 1.1)); return t < 1.2; } }); for (let i = 0; i < 3; i++) c.S.later(i * 0.3, () => { iceBurst(c.fx, d.d.add(V([-0.28, 0.3, 0][i], 0, [0.12, 0, -0.35][i])), { r: 0.3, h: [0.55, 0.8, 1.5][i], n: 7, life: 5.05 - i * 0.3, lean: 0.35, grow: 0.3 }); c.sfx("shatter", 0.3); }); }],
@@ -192,7 +196,7 @@ MYTHIC.push(film("bushi-zero", "Absolute Zero", "bushi", 10, [
 { let drop: () => void = () => {}, sq = 0;
   MYTHIC.push(film("ashigaru-forest", "Wrath of the Forest", "ashigaru", 10, [
     [0, (d) => { sq = 0; d.mood(0.8, 1.4); d.daze(); d.c.sfx("conch"); d.raise(0, -0.8, 0.5); d.cut([-1.5, 0.35, 1.9], [-0.7, 1.2, 0], 42); d.glide([-1.2, 0.45, 2.4], [-0.7, 1.35, 0], 44); }],
-    [0.8, (d) => d.slash(0, 0)],
+    [0.8, (d) => d.slash(0, 0, 0.35)],
     [1.15, (d) => { const c = d.c; d.boom(1, 2, "rocks"); c.sfx("spikes"); c.stop(0.1); crackFloor(c.fx, c.at(c.A, 0.5, 0.02), 1.0, 6, d.col); d.cut([-0.9, 0.28, 2.3], [0.25, 0.5, 0], 50); d.glide([0.3, 0.35, 2.7], [0.45, 0.8, 0], 46, 1.2); for (let i = 0; i < 4; i++) c.S.later(0.08 + i * 0.12, () => { const p = c.at(c.A, 0.6, 0).lerp(d.d, i / 4).add(V(0, 0, rnd(-0.18, 0.18))); heave(c.fx, p, 0.28, 3, "#3a2a1c"); c.fx.dust(p, 0.6); c.shake(0.4); }); }],
     [1.8, (d) => { const c = d.c; c.sfx("spikes"); c.sfx("rocks", 0.8); roots(c.fx, () => d.d.setY(c.D.rig.offset.y * 0.92 - 0.02), { n: low(d) ? 6 : 9, h: 1.65, r: 0.44, life: 6.5, grow: 1.25, squeeze: (t) => 0.55 * smooth((t - 1.1) / 0.5) + 0.45 * sq + 0.05 * Math.sin(t * 8) * sq, color: d.col, flowers: (t) => smooth((t - 5.0) / 0.8) }); }],
     [2.4, (d) => { d.reel(2, "BELLY", "magic", 0.05); d.cut([1.55, 0.9, 1.7], [0.45, 1.0, 0], 42); d.c.sfx("tentacle"); }],
@@ -222,7 +226,7 @@ MYTHIC.push(film("bushi-zero", "Absolute Zero", "bushi", 10, [
     // then the sky opens
     [3.95, (d) => { const c = d.c; c.S.mood.dark = 0.5; c.S.mood.wind = 2; c.sfx("dragon", 0.5); c.sfx("bell"); d.cut([0.1, 0.3, 4.4], [0.35, 3.2, -0.6], 62); d.glide([0.0, 0.3, 4.9], [0.35, 3.9, -0.6], 64, 0.6); c.fx.seal(V(d.d.x, 5.4, -0.4), d.col, 5.2, 3.0, { ch: "天", normal: V(0, -1, 0.35).normalize(), spin: 0.6 }); for (const [x, z] of [[-1.8, -1.6], [2.4, -1.4], [0.2, -2.6]]) pillar(c.fx, d.v(x, 0, z), d.col, 0.3, 2.4, 12); }],
     [4.35, (d) => { const c = d.c, x = d.d.x; giantHand(c.fx, 3.0, (t) => { const y = t < 1.35 ? lerp(9.5, 5.3, smooth(t / 1.3)) : lerp(5.3, 0.62, Math.pow(clamp((t - 1.35) / 0.24), 2.2)); const up = smooth((t - 2.15) / 0.8); return { p: V(x, y + up * 2.5, -1.75), r: [Math.PI / 2, 0, 0], s: 3.1, curl: 0.03, k: smooth(t / 0.5) * (1 - up) * (t > 1.7 ? 0.75 : 1) }; }, d.col); }],
-    [5.35, (d) => { d.slash(0, 0.02); }],
+    [5.35, (d) => { d.slash(0, 0.02, 0.59); }],
     [5.94, (d) => { const c = d.c; drop(); d.slam(); c.sfx("explosion"); c.sfx("rocks"); c.sfx("bell"); c.flash("#fff4d0", 1.2); d.boom(2.4, 5.2); c.stop(0.24); d.crater(1.5, "#5a4a30"); d.cut([-1.6, 2.5, 6.2], [0.35, 0.7, -0.2], 46); d.glide([-1.3, 2.2, 5.7], [0.35, 0.6, -0.1], 44, 0.6); c.slow(0.5, 0.8); for (let i = 0; i < 3; i++) c.S.later(i * 0.16, () => shockwave(c.fx, d.d, 5.5, 1, d.col)); }],
     [7.3, (d) => { d.mood(0.4, 1); burn = d.burn(d.col, 1.4, "#ffffff"); d.c.sfx("dissolve"); d.cut([-1.5, 1.0, 2.7], [-0.05, 1.1, -0.1], 42); d.out("bow"); }],
     [8.3, (d) => { d.c.title("PALM OF HEAVEN"); d.c.sfx("bell", 0.7); }],
@@ -276,7 +280,7 @@ MYTHIC.push(film("bushi-zero", "Absolute Zero", "bushi", 10, [
 { let held = false;
   MYTHIC.push(film("warrior-titan", "Titan's Grip", "warrior", 9.8, [
     [0, (d) => { held = false; d.mood(0.95, 1.6); d.daze(); d.prop("kanabo"); d.c.sfx("rocks", 0.6); d.raise(0, -0.8, 0.5); d.cut([-0.35, 0.3, 2.2], [-0.78, 1.25, 0], 44); d.glide([-0.1, 0.35, 2.9], [-0.7, 1.5, 0], 48); }],
-    [0.75, (d) => d.slash(0, 0.05)],
+    [0.75, (d) => d.slash(0, 0.05, 0.38)],
     [1.13, (d) => { const c = d.c; d.boom(1.4, 3.4, "explosion"); c.sfx("rocks"); c.stop(0.14); const p = c.at(c.A, 0.65, 0.02); crackFloor(c.fx, p, 1.6, 7, d.col); heave(c.fx, p, 0.6, 5, "#3a2420"); c.fx.rocks(p, 14, 0.8, 2.6, "#3a2420"); d.cut([0.3, 0.4, 3.6], [0.1, 0.8, 0], 50); }],
     ...[1.5, 1.68, 1.86, 2.04].map((t, i): Step => [t, (d) => { const c = d.c, p = c.at(c.A, 0.65, 0.02).lerp(d.d, (i + 1) / 4); plume(c.fx, () => p, { color: d.col, core: "#ffb04a", w: 0.8, h: 0.9 + i * 0.4, life: 0.7 }); crackFloor(c.fx, p, 0.8, 6, d.col); c.sfx("fire", 0.6); c.shake(0.9); }]),
     [2.15, (d) => { const c = d.c; d.cut([1.5, 0.35, 2.4], [0.45, 0.8, 0], 46); crackFloor(c.fx, d.d, 2.6, 7, d.col); d.boom(1, 2, "rocks"); d.reel(1, "BELLY", "magic", 0.03); }],
@@ -287,7 +291,7 @@ MYTHIC.push(film("bushi-zero", "Absolute Zero", "bushi", 10, [
       c.fx.add({ update: (dt) => { if (!held || !d.on("warrior-titan")) return false; t += dt; D.offset.y = Math.max(0, t < 3.12 ? Y(t) + 1.32 : 0); D.offset.z = -0.05; return true; } }); }],
     [2.6, (d) => { d.cut([0.2, 0.3, 4.2], [0.35, 1.2, 0], 52); d.glide([0.0, 0.3, 4.8], [0.35, 2.2, -0.2], 58, 0.9); d.c.slow(0.6, 0.5); }],
     [4.35, (d) => { const c = d.c; c.sfx("rocks"); c.sfx("fire"); d.cut([1.4, 2.1, 1.9], [0.45, 2.3, -0.1], 44); d.raise(0, -0.3, 0.35); c.S.mood.dark = 1; for (let i = 0; i < 4; i++) c.S.later(0.35 + i * 0.16, () => { c.sfx("punch_heavy", 0.6); d.boom(0.6, 1.3); c.look(c.D, "char", 0.25 * (i + 1)); c.fx.sparks(c.D.center(), d.col, 22, 5, 0.5); }); }],
-    [5.3, (d) => { d.slash(0, 0.05); d.cut([-0.3, 0.7, 4.7], [0.35, 1.6, 0], 52); }],
+    [5.3, (d) => { d.slash(0, 0.05, 0.38); d.cut([-0.3, 0.7, 4.7], [0.35, 1.6, 0], 52); }],
     [5.68, (d) => { const c = d.c; held = false; c.D.rig.offset.set(0, 0, 0); d.slam(); c.look(c.D, "char", 1); c.sfx("explosion"); c.sfx("rocks"); c.sfx("thunder"); c.flash("#ffb070", 1.2); d.boom(2.6, 5.6); c.stop(0.24); d.crater(1.45, "#3a2420"); for (let i = 0; i < 9; i++) { const a = (i / 9) * 6.283, p = d.d.add(V(Math.cos(a) * 1.5, 0, Math.sin(a) * 1.2)); plume(c.fx, () => p, { color: d.col, core: "#ffb04a", w: 1, h: rnd(1.8, 3.4), life: rnd(0.8, 1.4) }); } c.slow(0.45, 0.8); }],
     [6.9, (d) => { d.mood(0.6, 1.3); d.prop(null); d.cut([-1.5, 0.75, 2.6], [-0.1, 1.15, -0.1], 44); d.out("cheer"); }],
     [7.7, (d) => { const c = d.c; c.end("ash"); c.title("TITAN'S GRIP"); d.boom(0.8, 1.2, "fire"); }],

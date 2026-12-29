@@ -69,7 +69,7 @@ add({
       [4.35, (c) => c.clip(c.A, { n: "sword_combo2", from: 1.81, sp: 0.04, fade: 0.02 }, [{ t: 0, p: at(0.1, { spin: -0.3 }) }])],
       ...[4.5, 4.95, 5.4, 5.8].map((t, i) => [t, (c: FinCtx) => { const p = [V(-4, 0, -3.6), V(3.4, 0, -4), V(-2.4, 0, -4.4), V(4.2, 0, -2)][i]; strike(c, () => p, { life: 0.35 }); thunder(c, 0.8, 0.8, 0.45); }] as [number, (c: FinCtx) => void]),
       [5.55, (c) => { c.sfx("dragon", 1.1); c.cam({ pos: V(-0.35 * sx(c), 0.5, 4.5), look: V(0.45 * sx(c), 2.5, -0.2), fov: 58 }, 4); }],
-      [6.2, (c) => c.clip(c.A, { n: "sword_down_slash", from: 0.42, sp: 1.25, fade: 0.04 }, [{ t: 0, p: at(0.1, { spin: -0.3 }) }, { t: 0.3, p: at(0.15, { spin: -0.1 }), e: "io" }])],
+      [6.2, (c) => c.clip(c.A, { n: "sword_down_slash", from: 0.09, sp: 1.25, fade: 0.08 }, [{ t: 0, p: at(0.1, { spin: -0.3 }) }, { t: 0.3, p: at(0.15, { spin: -0.1 }), e: "io" }])],
       [6.58, (c) => { c.sfx("explosion_small"); c.slow(0.3, 0.32); c.look(c.D, "glow", 0.7, BLUE); }],
       [6.72, (c) => { // the fall
         dx = 1; const R = c.D.rig; c.look(c.D, "none", 0); R.tint("none"); let v = 0; c.fx.animate(new THREE.Object3D(), 0.6, (_o, t) => { v = Math.min(1, t / 0.05); R.offset.y = Math.max(0, R.offset.y * (1 - v)); });
@@ -113,10 +113,10 @@ add({ // the Shogun calls his dead: a spirit army, then a warlord as tall as the
       [1.95, (c) => { c.sfx("swing_blade"); army.forEach((s, i) => c.S.later((i % 4) * 0.04, () => s.play("sword_combo2", { from: 1.42, sp: 0.9 }))); c.shake(0.8); c.sfx("rocks", 0.5); }],
       // II. the charge
       [2.5, (c) => { cut(c, -0.2, 0.7, 2.2, -0.7, 1.2, 0, 40); c.sfx("conch"); c.clip(c.A, { n: "sword_down_slash", from: 0.42, sp: 1.3, fade: 0.05 }, [{ t: 0, p: at(0, { spin: -0.5 }) }, { t: 0.4, p: at(0.1, { spin: -0.2 }), e: "io" }]); }],
-      [2.8, (c) => { cut(c, 1.7, 1.2, 2.5, 0.3, 1.1, 0, 42); pass(c, 0, -2.2, -0.9, "sword_combo", 0.5, "CHEST"); }],
-      [3.22, (c) => { cut(c, -0.5, 0.5, 2.5, 0.75, 1.15, 0, 42); pass(c, 1, -0.9, 2.3, "sword_down_slash", 0.45, "HEAD"); }],
-      [3.62, (c) => { cut(c, 0.6, 1.7, 3.0, 0.7, 1.0, 0, 40); pass(c, 2, 3.4, -1.6, "sword_combo", 0.5, "BELLY"); }],
-      [3.98, (c) => pass(c, 3, -1.3, -2.1, "sword_down_slash", 0.45, "HEAD")],
+      [2.8, (c) => { cut(c, 1.7, 1.2, 2.5, 0.3, 1.1, 0, 42); pass(c, 0, -2.2, -0.9, "sword_combo", 0.62, "CHEST"); }],
+      [3.22, (c) => { cut(c, -0.5, 0.5, 2.5, 0.75, 1.15, 0, 42); pass(c, 1, -0.9, 2.3, "sword_down_slash", 0.40, "HEAD"); }],
+      [3.62, (c) => { cut(c, 0.6, 1.7, 3.0, 0.7, 1.0, 0, 40); pass(c, 2, 3.4, -1.6, "sword_combo", 0.62, "BELLY"); }],
+      [3.98, (c) => pass(c, 3, -1.3, -2.1, "sword_down_slash", 0.40, "HEAD")],
       // his own boot
       [4.4, (c) => { cut(c, 0.15, 0.4, 3.1, 0.35, 1.25, 0, 44); c.sfx("swing_kick"); c.clip(c.A, { n: "side_kick", from: 0.24, sp: 1.2, fade: 0.05, sword: false }, [{ t: 0, p: at(0.35) }, { t: 0.3, p: at(0.5), e: "io" }, { t: 1.4, p: at(0.2), e: "io" }]); }],
       [4.74, (c) => { c.hit(3, undefined, "CHEST", G, "foot"); c.sfx("kick_hit"); c.sfx("punch_heavy"); c.sfx("explosion_small"); c.stop(0.17); boom(c, 1, 2.6); shockwave(c.fx, c.at(c.D, 0, 0), 2.4, 0.6, G); c.act(c.D, [k(0.12, mix(S.launch, { rx: 0, ry: 0, tumble: -0.35 }), "snap"), k(2.6, mix(S.launch, { rx: 0, ry: 0, tumble: -0.55 }), "io")]);
@@ -128,7 +128,7 @@ add({ // the Shogun calls his dead: a spirit army, then a warlord as tall as the
         for (let i = 0; i < 5; i++) c.S.later(i * 0.12, () => plume(c.fx, () => V((-3.4 + i * 0.95) * s, -0.4, -3.9), { color: G, core: W, w: 1.6, h: 4, life: 1.1 })); }],
       [5.55, (c) => c.clip(c.A, { n: "sword_combo2", from: 1.81, sp: 0.04, fade: 0.02 }, [{ t: 0, p: at(0.0, { spin: -0.4 }) }])],
       [6.35, (c) => { c.shake(0.9); c.sfx("wind_short"); c.S.mood.flash = 0.7; }],
-      [6.7, (c) => { c.sfx("swing_heavy"); c.clip(c.A, { n: "sword_down_slash", from: 0.42, sp: 1.25, fade: 0.04 }, [{ t: 0, p: at(0, { spin: -0.3 }) }, { t: 0.3, p: at(0.1, { spin: -0.1 }), e: "io" }]); giant?.play("sword_down_slash", { from: 0.42, sp: 0.85, fade: 0.1 }); }],
+      [6.7, (c) => { c.sfx("swing_heavy"); c.clip(c.A, { n: "sword_down_slash", from: 0.19, sp: 1.25, fade: 0.07 }, [{ t: 0, p: at(0, { spin: -0.3 }) }, { t: 0.35, p: at(0.1, { spin: -0.1 }), e: "io" }]); giant?.play("sword_down_slash", { from: 0.36, sp: 0.85, fade: 0.1 }); }],
       [7.02, (c) => { c.slow(0.35, 0.25); c.look(c.D, "glow", 0.6, G); }],
       [7.14, (c) => { air = 1; const R = c.D.rig; c.look(c.D, "none", 0); R.tint("none"); c.fx.animate(new THREE.Object3D(), 0.5, (_o, t) => { R.offset.y = Math.max(0, R.offset.y * (1 - Math.min(1, t / 0.05))); }); c.clip(c.D, { n: "sword_hit", from: 0.22, sp: 0.02, fade: 0.02, sword: false }, [{ t: 0, p: at(0) }]);
         const p = R.root.position.clone().setY(0.02); c.sfx("explosion"); c.sfx("rocks"); c.sfx("bell"); boom(c, 2, 4.5); c.flash("#fff2cc", 1); c.stop(0.2); crescent(c.fx, p.clone().setY(1.6), W, 3.2, 0.4, undefined, 1.35 * sx(c)); pillar(c.fx, p, G, 0.7, 0.9, 12); crackFloor(c.fx, p, 2.7, 5, G); heave(c.fx, p, 1.25, 4.2, "#5a4a30"); shockwave(c.fx, p, 5.2, 1.1, G); c.fx.sparks(p, "#ffe9b0", 60, 9, 0.7); cut(c, -0.6, 1.3, 4.7, 0.3, 1.1, 0, 46); }],

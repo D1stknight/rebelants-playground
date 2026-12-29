@@ -274,7 +274,7 @@ export class FightStage {
   fx = new FxSystem();
   props = new THREE.Group();
   f: Partial<Record<Side, Fighter>> = {};
-  hitstop = 0; timeScale = 1; private slowLeft = 0;
+  hitstop = 0; timeScale = 1; private slowLeft = 0; private ahead = 0;
   cam: CamShot | null = null;
   /** what the place around the fighters should feel like (arenas.ts reads it): 0..1 darkness, a flash that dies by itself, wind */
   private spell: Record<Side, boolean> = { player: false, enemy: true };   // each faction has two powers: they take turns
@@ -493,7 +493,11 @@ export class FightStage {
     }
     if (sim > 0) for (const s of ["player", "enemy"] as Side[]) { const F = this.f[s]; if (F) this.listen(F, sim); }
     for (let i = this.followers.length - 1; i >= 0; i--) { const f = this.followers[i]; f.life -= sim; const p = f.fn(); if (p) f.o.position.copy(p); if (f.life <= 0) { this.props.remove(f.o); this.followers.splice(i, 1); } }
-    this.fx.update(this.hitstop > 0 ? dt * 0.3 : dt * Math.max(0.35, this.timeScale));
+    // sparks keep glowing while a blow holds the picture still, and then wait until the fighters have caught up:
+    // whatever flies towards somebody has to arrive on the frame he is hit
+    let f = this.hitstop > 0 ? dt * 0.3 : dt * Math.max(0.35, this.timeScale);
+    if (this.fin) { this.ahead += f - sim; if (this.ahead > 0 && this.hitstop <= 0) { const w = Math.min(this.ahead, f * 0.6); f -= w; this.ahead -= w; } } else this.ahead = 0;
+    this.fx.update(f);
   }
 
   // ── finishing moves ────────────────────────────────────────────────────────
@@ -502,7 +506,7 @@ export class FightStage {
     if (!A || !D) return Promise.resolve();
     A.state = "finishing"; D.state = "ko";
     return new Promise((resolve) => {
-      this.fin = { side, def, t: 0, fired: new Set(), resolve };
+      this.fin = { side, def, t: 0, fired: new Set(), resolve }; this.ahead = 0;
       this.timeScale = 1; this.slowLeft = 0;
       this.emit({ type: "finisherStart", side, id: def.id, name: def.name });
     });
