@@ -20,7 +20,7 @@ export default function Rules() {
         </p>
 
         <p>
-          <b>Optional purchase (APE):</b> You may optionally buy REBEL Points using APE. Purchases are used to support
+          <b>Optional purchase:</b> You may optionally buy REBEL Points by card, with APE or with ETH. Purchases are used to support
           the project (including operating costs and profit). <b>All purchases are final</b> (no refunds).
           Network fees (gas) may apply.
         </p>

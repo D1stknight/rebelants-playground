@@ -33,7 +33,7 @@ const GAMES = [
 
 const ECONOMY = [
   { icon:'🎮', title:'CONNECT DISCORD', desc:'LINK YOUR DISCORD ACCOUNT TO TRACK YOUR WINS, USE YOUR REBEL POINTS AND STAY CONNECTED WITH THE COLONY.', color:'#5865F2' },
-  { icon:'💎', title:'CONNECT WALLET',  desc:'CONNECT YOUR APECHAIN WALLET TO PURCHASE REBEL POINTS WHEN NEEDED AND CLAIM NFT AND MERCH PRIZES.', color:'#f97316' },
+  { icon:'💎', title:'POINTS & PRIZES', desc:'BUY REBEL POINTS BY CARD, WITH APE OR WITH ETH. ADD A WALLET AND YOUR NFT PRIZES GO STRAIGHT TO IT.', color:'#f97316' },
   { icon:'⚔️', title:'PLAY & COLLECT',   desc:'CHOOSE YOUR GAME. BATTLE HARD. EARN REBEL POINTS. CLIMB THE LEADERBOARDS AND WIN REAL PRIZES.', color:'#ef4444' },
 ];
 
@@ -336,33 +336,37 @@ export default function LandingPage() {
   }, []);
 
   useEffect(() => {
+    const ORDER = ['TOP COMMANDER', 'TOP WARLORD', 'LONGEST STREAK', 'RICHEST COMMANDER', 'PERFECT CAMPAIGNS', 'PVP CHAMPION', 'SIEGE HIGH SCORE', 'DEEPEST DELVER', 'MOST WANTED', 'GRAND PRIX CHAMPION', 'TUNNEL LEGEND', 'SHARPEST EYES'];
+    const put = (e: Legend[]) => setLegends((prev) => [...prev.filter((x) => !e.some((y) => y.label === x.label)), ...e].sort((a, b) => ORDER.indexOf(a.label) - ORDER.indexOf(b.label)));
     fetch('/api/faction-wars/leaderboard', { cache: 'no-store' })
       .then(r => r.json())
       .then(d => {
         if (!d?.ok || !d?.lb) return;
         const lb = d.lb;
-        const e: Legend[] = [];
-        if (lb.warlords?.[0])  e.push({ label:'TOP WARLORD',        icon:'🏆', player: lb.warlords[0].playerName,  value: lb.warlords[0].score  + ' TERRITORIES' });
-        if (lb.streaks?.[0])   e.push({ label:'LONGEST STREAK',     icon:'🔥', player: lb.streaks[0].playerName,   value: lb.streaks[0].score   + ' WINS'        });
-        if (lb.richest?.[0])   e.push({ label:'RICHEST COMMANDER',  icon:'💰', player: lb.richest[0].playerName,   value: lb.richest[0].score   + ' REBEL'       });
-        if (lb.perfect?.[0])   e.push({ label:'PERFECT CAMPAIGNS',  icon:'👑', player: lb.perfect[0].playerName,   value: lb.perfect[0].score   + ' PERFECT'     });
-        if (lb.pvpWins?.[0])   e.push({ label:'PVP CHAMPION',       icon:'⚔️', player: lb.pvpWins[0].playerName,   value: lb.pvpWins[0].score   + ' WINS'        });
-        setLegends((prev) => [...e, ...prev.filter((x) => !e.some((y) => y.label === x.label))]);
+        const e: Legend[] = [], many = (n: number, one: string, more: string) => `${Number(n || 0).toLocaleString()} ${Number(n) === 1 ? one : more}`, top = (label: string, icon: string, row: any, value: string) => { if (row && Number(row.score) > 0) e.push({ label, icon, player: row.playerName || 'A REBEL', value }); };
+        top('TOP WARLORD', '🏆', lb.warlords?.[0], many(lb.warlords?.[0]?.score, 'TERRITORY', 'TERRITORIES'));
+        top('LONGEST STREAK', '🔥', lb.streaks?.[0], many(lb.streaks?.[0]?.score, 'WIN', 'WINS'));
+        top('RICHEST COMMANDER', '💰', lb.rich?.[0], many(lb.rich?.[0]?.score, 'REBEL', 'REBEL'));
+        top('PERFECT CAMPAIGNS', '👑', lb.perfect?.[0], many(lb.perfect?.[0]?.score, 'PERFECT', 'PERFECT'));
+        top('PVP CHAMPION', '⚔️', lb.pvpWins?.[0], many(lb.pvpWins?.[0]?.score, 'WIN', 'WINS'));
+        put(e);
       }).catch(() => {});
-    // the newer games' boards (/api/boards/[game]): their #1 on the headline board
+    // the other games: number one on their headline board
     const tops: [string, string, string, string, (v: number) => string][] = [
-      ['descent', 'floor', 'DEEPEST DELVER',      '🕳️', (v) => 'FLOOR ' + v],
-      ['bounty',  'board', 'MOST WANTED',         '🎯', (v) => 'BOARD ' + v],
-      ['gp',      'wins',  'GRAND PRIX CHAMPION', '🏁', (v) => v + ' WINS'],
-      ['siege',   'score', 'SIEGE HIGH SCORE',    '🏰', (v) => v.toLocaleString() + ' PTS'],
+      ['war',     'points', 'SIEGE HIGH SCORE',    '🏰', (v) => v.toLocaleString() + ' PTS'],
+      ['descent', 'floor',  'DEEPEST DELVER',      '🕳️', (v) => 'FLOOR ' + v],
+      ['bounty',  'board',  'MOST WANTED',         '🎯', (v) => 'BOARD ' + v],
+      ['gp',      'wins',   'GRAND PRIX CHAMPION', '🏁', (v) => v + (v === 1 ? ' WIN' : ' WINS')],
+      ['shuffle', 'right',  'SHARPEST EYES',       '🥚', (v) => v + (v === 1 ? ' RIGHT EGG' : ' RIGHT EGGS')],
     ];
     tops.forEach(([game, board, label, icon, fmt]) => {
       fetch('/api/boards/' + game + '?n=3', { cache: 'no-store' }).then(r => r.json()).then(d => {
         const row = d?.boards?.find((x: any) => x.id === board)?.rows?.[0];
-        if (!row) return;
-        setLegends((prev) => [...prev.filter((x) => x.label !== label), { label, icon, player: row.playerName, value: fmt(Number(row.value)) }]);
+        if (row && Number(row.value) > 0) put([{ label, icon, player: row.playerName, value: fmt(Number(row.value)) }]);
       }).catch(() => {});
     });
+    fetch('/api/tunnel/leaderboard', { cache: 'no-store' }).then(r => r.json()).then(d => { const row = d?.overall?.runs?.[0]; if (row && Number(row.value ?? row.score) > 0) put([{ label: 'TUNNEL LEGEND', icon: '🐜', player: row.playerName || 'A REBEL', value: Number(row.value ?? row.score).toLocaleString() + ' PTS' }]); }).catch(() => {});
+    fetch('/api/leaderboard/summary', { cache: 'no-store' }).then(r => r.json()).then(d => { const row = d?.earned?.[0]; if (row && Number(row.score) > 0) put([{ label: 'TOP COMMANDER', icon: '🗡️', player: row.playerName || row.name || 'A REBEL', value: Number(row.score).toLocaleString() + ' REBEL EARNED' }]); }).catch(() => {});
   }, []);
 
   return (
