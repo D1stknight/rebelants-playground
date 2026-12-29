@@ -4,12 +4,12 @@
 import * as THREE from "three";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { GP_POWER } from "../../lib/rgpConfig";
-import { Captain } from "../Raid3D/captain";
+import { Captain, forgeArm } from "../Raid3D/captain";
 import { CHAMPS } from "../SiegeWar/kits";
 import { makeArm } from "../SiegeWar/arms";
 import { COL, Mythic } from "../SiegeWar/mythic";
 import { Particles, Rings } from "../SiegeWar/fx";
-import { loader, normSword } from "../SiegeWar/rig";
+import { loader } from "../SiegeWar/rig";
 import { U as WARU } from "../SiegeWar/world";
 import { keepShaders } from "../fight/lights";
 import { modelOf } from "../RebelGP/driver";
@@ -43,8 +43,8 @@ export class TunnelView {
     this.chips = new THREE.InstancedMesh(rock(0.2, 7, 0.8), new THREE.MeshStandardMaterial({ roughness: 0.9 }), 60); this.chips.frustumCulled = false; this.chips.count = 60; s.add(this.chips); this.chip = Array.from({ length: 60 }, () => ({ t: 9 }));
   }
   async load(tell = (_) => {}) {
-    const f = this.faction, sc = this.scene, low = this.low; let done = 0; const step = (x) => { tell(++done / 6); return x; }; const me = load(modelOf(f, low ? 1 : 2, this.own?.body)).then(step), clips = Promise.all([load("/raid3d/army_clips.glb"), load(modelOf("samurai", 2))]).then(step); let own = null; if (this.own?.sword) own = await load(`/siege-war/m/${this.own.sword}_back.glb`).catch(() => load(`/siege-war/m/${this.own.sword}_drawn.glb`)).catch(() => null);
-    const [g, c] = [await me, await clips], seen = new Set(), all = [...g.animations, ...c.flatMap((x) => x.animations)].filter((a) => !seen.has(a.name) && seen.add(a.name)); let arm; try { arm = own ? normSword(own, 1.02) : makeArm(CHAMPS[f].s); } catch { arm = makeArm(CHAMPS[f].s); } this.me = new Captain(sc, g, all, arm, !low, false, MORE); step();
+    const f = this.faction, sc = this.scene, low = this.low; let done = 0; const step = (x) => { tell(++done / 6); return x; }; const me = load(modelOf(f, low ? 1 : 2, this.own?.body)).then(step), clips = Promise.all([load("/raid3d/army_clips.glb"), load(modelOf("samurai", 2))]).then(step); let own = null; if (this.own?.sword) own = await forgeArm(this.own.sword, load).catch(() => null);
+    const [g, c] = [await me, await clips], seen = new Set(), all = [...g.animations, ...c.flatMap((x) => x.animations)].filter((a) => !seen.has(a.name) && seen.add(a.name)); let arm; try { arm = own ? own : makeArm(CHAMPS[f].s); } catch { arm = makeArm(CHAMPS[f].s); } this.me = new Captain(sc, g, all, arm, !low, false, MORE); step();
     this.spark = new Particles(sc, low ? 700 : 1600, true); this.smoke = new Particles(sc, low ? 120 : 320, false); this.rings = new Rings(sc, 8); const jobs = this.jobs, gm = (this.mg = new THREE.Group()); gm.scale.setScalar(0.5); sc.add(gm); this.myth = new Mythic(gm, { hit: () => 0, later: (t, fn) => jobs.push([Math.max(0.001, t), fn]), sfx: (n, v = 1, r = 1) => this.sfx("m:" + n, v * 0.8, r), flash: (v) => { this.flash = Math.max(this.flash, v * 0.6); }, shake: (v) => { this.shake = Math.max(this.shake, v * 0.3); }, ground: () => 0 }); await new Promise((q) => setTimeout(q, 20)); this.floor(); step(); await new Promise((q) => setTimeout(q, 20));
     // rehearsal: every creature, power and effect is drawn once now, so that the run never stops to think
     const four = ["tarantula", "wolf", "beetle", "scorpion"].map((k, i) => { const b = new Beast(k, coatOf(this.sim.place, k), SIZE[k], { layers: low ? 4 : 6, shadow: !low }); sc.add(b.root); b.update(this.cx + i * 2 - 3, this.cz, 0.02, i); return b; }); this.frame(0.016, true); gm.position.set(this.px, 0, this.pz); this.myth.cast(f, GP_POWER[f].n, V(), V(-9, 0, 0)); for (let i = 0; i < 12; i++) { for (const j of [...jobs]) { j[0] -= 0.25; if (j[0] <= 0) { try { j[1](); } catch { /* only a rehearsal */ } jobs.splice(jobs.indexOf(j), 1); } } this.myth.update(0.08); if (i % 4 === 0) this.r.compile(sc, this.cam); } step(); this.arc("right", 0); this.pop(this.px, 1, this.pz, "+20", "#fff"); this.cave.crack(2, 2, 1); this.r.render(sc, this.cam); this.r.render(sc, this.cam); this.cave.uncrackAll(); this.myth.clear(); jobs.length = 0; this.shake = this.flash = 0; for (const b of four) { b.root.removeFromParent(); b.dispose(); } for (const a of this.arcs) { a.m.visible = false; a.t = 9; } for (const p of this.pops) { p.o.removeFromParent(); p.o.material.dispose(); } this.pops.length = 0; keepShaders(this.r); step();
