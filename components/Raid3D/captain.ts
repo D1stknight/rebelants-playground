@@ -4,12 +4,17 @@
 // He carries his own weapon in both hands; before he bows or cheers he puts it on his back.
 import * as THREE from "three";
 import { clone } from "three/examples/jsm/utils/SkeletonUtils.js";
-import { learnGrip, learnLeft, LeftGrip, mend, EdgeRoll, holdSword, bone } from "../SiegeWar/rig";
+import { learnGrip, learnLeft, LeftGrip, mend, EdgeRoll, holdSword, bone, normSword, slim } from "../SiegeWar/rig";
 import { backPlace } from "../SiegeWar/back";
 import { CLIPS } from "./army";
 import { makeCloth } from "../SiegeWar/cloth";
 
 const LOOP = new Set(["run", "idle", "walk", "rest", "ease"]), S1 = 0.1, S2 = 0.92, SP = 1.35, E = (k) => k * k * (3 - 2 * k);
+/** an own Rebel's Forge weapon: the drawn blade for his hand, the sheathed one (with its scabbard) for his back */
+export async function forgeArm(id, load) {
+  const u = `/siege-war/m/${id}_`, [d, b] = await Promise.all([load(u + "drawn.glb"), load(u + "back.glb").catch(() => null)]), arm = slim(normSword(d, 1.02));
+  arm.userData = { len: 1.02, base: 0.2 }; if (b) try { arm.cased = normSword(b, 1.02); } catch { /* the bare blade on his back, then */ } return arm;
+}
 export class Captain {
   /** more: further clips, name: clip (Bounty Hunters) */
   /** weapon: grip at 0, blade along +Y (SiegeWar/arms.ts or normSword) · free: his left hand carries something else */
@@ -19,10 +24,10 @@ export class Captain {
     this.binds = {}; this.body.traverse((o) => { if (o.isBone) this.binds[o.name] = o.matrixWorld.clone(); }); this.cloth = makeCloth(this.body);
     this.own = []; this.body.traverse((o) => { if (!o.isMesh) return; o.frustumCulled = false; o.castShadow = shadow; o.receiveShadow = shadow; const m = (o.material = o.material.clone()); this.own.push(m); if (m.roughness !== undefined) { m.roughness = Math.max(m.roughness, 0.5); m.envMapIntensity = 0.8; } });
     const grip = learnGrip(gltf.scene, [by.sword_idle, by.sword_combo].filter(Boolean)); let left = null; if (!free) try { left = learnLeft(gltf.scene, grip); } catch { /* one hand holds it */ }
-    weapon.traverse((o) => { o.frustumCulled = false; o.castShadow = shadow; }); const at = backPlace(gltf.scene, weapon); this.at = at;
+    weapon.traverse((o) => { o.frustumCulled = false; o.castShadow = shadow; }); const cased = weapon.cased; cased?.traverse((o) => { o.frustumCulled = false; o.castShadow = shadow; }); const at = backPlace(gltf.scene, cased || weapon); this.at = at;
     this.edge = new EdgeRoll(gltf.scene, grip, weapon); this.sw = this.edge.o; const held = holdSword(this.body, this.sw, grip), pole = (this.sw.userData.base ?? 0.2) > 0.5; this.pole = pole; this.span = pole ? [-0.34, -0.2] : [-0.142, -0.092];
     this.hands = left ? new LeftGrip(this.body, left, this.sw, held, ...this.span) : null;
-    this.back = this.sw.clone(); this.back.visible = false; this.back.position.copy(at.p); this.back.quaternion.copy(at.q); this.back.scale.copy(at.s); this.back.children[0].rotation.y = 0; bone(this.body, "Spine2").add(this.back); this.hung = 0; this.from = { p: new THREE.Vector3(), q: new THREE.Quaternion(), r: 0 };
+    this.back = cased ? new EdgeRoll(gltf.scene, grip, cased).o : this.sw.clone(); this.back.visible = false; this.back.position.copy(at.p); this.back.quaternion.copy(at.q); this.back.scale.copy(at.s); this.back.children[0].rotation.y = 0; bone(this.body, "Spine2").add(this.back); this.hung = 0; this.from = { p: new THREE.Vector3(), q: new THREE.Quaternion(), r: 0 };
     this.mx = new THREE.AnimationMixer(this.body); this.acts = {}; const add = (k, c) => { const a = this.mx.clipAction(k === "rest" || k === "ease" ? Object.assign(c.clone(), { name: c.name }) : c); a.play(); a.setEffectiveWeight(0); a.paused = true; this.acts[k] = a; };
     for (const [k, n] of Object.entries({ ...CLIPS, ...more })) if (by[n]) add(k, by[n]); if (by.sword_sheathe) add("sheathe", by.sword_sheathe);
     this.cur = null; this.old = null; this.w = 1; this.vel = new THREE.Vector3(); this.was = null; scene.add(this.root);
