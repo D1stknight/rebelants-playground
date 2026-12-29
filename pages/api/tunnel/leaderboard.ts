@@ -91,7 +91,13 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
       totalCrystals: Number(statsRaw?.totalCrystals || 0),
     };
 
-    return res.status(200).json({ ok: true, layoutChampions, layoutsExplored, personalStats });
+    // over all tunnels: a player's best run and quickest floor, and who holds the most tunnel records
+    const best = async (key: string) => { const seen = new Set<string>(), out: { playerId: string; playerName: string; layoutName: string; value: number }[] = []; for (const r of parseZRows(await redis.zrange(key, 0, 149, { rev: true, withScores: true }).catch(() => []) as any[])) { const m = parseMember(r.playerId); if (seen.has(m.playerId) || out.length >= 10) continue; seen.add(m.playerId); out.push({ ...m, value: Math.abs(Number(r.score)) }); } return out; };
+    const [runs, clears] = await Promise.all([best(TUNNEL_LB_SCORE), best(TUNNEL_LB_FASTEST_CLEAR)]), held = new Map<string, { playerId: string; playerName: string; value: number }>();
+    for (const c of layoutChampions) for (const r of [c.topScores[0], c.fastestClears[0]]) if (r) { const h = held.get(r.playerId) || { playerId: r.playerId, playerName: r.playerName, value: 0 }; h.value++; held.set(r.playerId, h); }
+    const overall = { runs, clears, holders: [...held.values()].sort((a, b) => b.value - a.value).slice(0, 10) };
+
+    return res.status(200).json({ ok: true, overall, layoutChampions, layoutsExplored, personalStats });
   } catch (e: any) {
     console.error("tunnel leaderboard error:", e);
     return res.status(500).json({ ok: false, error: "Server error" });
