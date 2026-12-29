@@ -14,7 +14,7 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse)
   try {
     const body = typeof req.body === "string" ? JSON.parse(req.body) : req.body ?? {};
     const game = body.game;
-    if (!isBoardGame(game)) return res.status(400).json({ ok: false, error: "Unknown game" });
+    if (!isBoardGame(game) || game === "shuffle") return res.status(400).json({ ok: false, error: "Unknown game" });
     const who = await actingPlayer(req, body.playerId);
     if (!who.ok) return res.status(401).json({ ok: false, error: "Sign in to get on the boards.", signIn: who.signIn });
     const playerName = String(body.playerName || who.playerId).trim().slice(0, 40) || "player";
