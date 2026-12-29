@@ -144,7 +144,7 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
           if (ev.who === "player" && (ev.anim === "power" || ev.anim === "cast" || ev.anim === "focus")) { audio.sfx.magic(); const c = ev.anim === "power" ? "#c48bff" : ev.anim === "cast" ? biome.particleColor : "#ffd76b"; spawnFx("aura", "player", c); if (ev.anim === "power") spawnFx("glyph", "player", c); }
           if (ev.anim === "magic") audio.sfx.magic(); else if (ev.anim === "trick") audio.sfx.trick(); else if (ev.anim === "defend") audio.sfx.charge();
           if (ev.anim !== "defend" && ev.anim !== "lose" && ev.anim !== "hit" && ev.anim !== "win") await sleep(IMPACT[`${ev.who === "player" ? "player" : "enemy"}:${ev.anim}`] ?? 400);
-          else if (ev.anim === "defend") await sleep(360);
+          else if (ev.anim === "defend") await sleep(400);
           else if (ev.anim === "lose") await sleep(150 * f);
           break;
         }
@@ -179,7 +179,7 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
           break;
         }
         case "dodge": float("player", "DODGE", "#67e8f9"); await sleep(300 * f); break;
-        case "block": { const k = key(ev.who); setBursts((b) => ({ ...b, [k]: (b[k] || 0) + 1 })); setShake(0.35); later(200, () => setShake(0)); setDispBlock((b) => ({ ...b, [k]: (b[k] ?? 0) + ev.amount })); float(ev.who === "player" ? "player" : ev.who.enemy, `+${ev.amount} Block`, "#ffe3ab"); await sleep(420 * f); break; }
+        case "block": { const k = key(ev.who); setBursts((b) => ({ ...b, [k]: (b[k] || 0) + 1 })); setShake(0.35); later(200, () => setShake(0)); setDispBlock((b) => ({ ...b, [k]: (b[k] ?? 0) + ev.amount })); float(ev.who === "player" ? "player" : ev.who.enemy, `+${ev.amount} Block`, "#ffe3ab"); await sleep(760 * f); break; }
         case "heal": { const k = key(ev.who); setDispHp((h) => ({ ...h, [k]: (h[k] ?? 0) + ev.amount })); float(ev.who === "player" ? "player" : ev.who.enemy, `+${ev.amount}`, "#4ade80"); await sleep(260 * f); break; }
         case "status": { const label = ev.status === "energy" ? `⚡ +${ev.amount}` : POWERS[ev.status] ? POWERS[ev.status].name : `${ev.status} +${ev.amount}`; float(ev.who === "player" ? "player" : ev.who.enemy, label, ev.who === "player" ? "#fbbf24" : "#c084fc"); if (ev.status === "poison") spawnFx("poison", ev.who, "#a3e635"); if (POWERS[ev.status]) spawnFx("glyph", "player", "#c084fc"); await sleep(220 * f); break; }
         case "draw": await sleep(120 * f); break;
@@ -270,7 +270,7 @@ export default function DescentBattle({ run, own = null, onRun, onAbandon }: Pro
     const e = enemyById[id]; if (!e || dead[String(id)]) return null;
     const hp = dispHp[String(id)] ?? e.hp; if (hp <= 0) return null; const bl = dispBlock[String(id)] ?? e.block, isT = id === targetId, k = e.intent.kind;
     const marks: [number, string, string, string][] = [[e.poison, "Poison", "#a3e635", "loses this much health each turn"], [e.burn, "Burn", "#ff9a4a", "loses 3 health for this many turns"], [e.vulnerable, "Vulnerable", "#ff7a8a", "takes half as much again"], [e.weak, "Weak", "#9fc4ff", "hits a quarter less"], [e.strength, "Strength", "#ffd166", "added to every hit"]];
-    const hit = Math.round(Math.max(0, e.intent.dmg) * (e.weak > 0 ? 0.75 : 1)), what = e.stun > 0 ? "Stunned" : k === "guard" ? `Guards ${e.intent.hint.replace(/\D/g, "")}` : k === "buff" ? "Gets stronger" : k === "hex" ? "Weakens you" : k === "cover" ? "Shields a friend" : k === "pierce" ? `Breaks Block ${hit}` : `${k === "heavy" ? "Heavy hit" : k === "special" ? "Unleashes" : "Hits"} ${hit}${e.intent.hits > 1 ? ` × ${e.intent.hits}` : ""}`;
+    const hit = Math.round(Math.max(0, e.intent.dmg) * (e.weak > 0 ? 0.75 : 1)), what = e.stun > 0 ? "Stunned" : k === "guard" ? `Powers up ${e.intent.hint.replace(/\D/g, "")}` : k === "buff" ? "Gets stronger" : k === "hex" ? "Weakens you" : k === "cover" ? "Shields a friend" : k === "pierce" ? `Breaks Block ${hit}` : `${k === "heavy" ? "Heavy hit" : k === "special" ? "Unleashes" : "Hits"} ${hit}${e.intent.hits > 1 ? ` × ${e.intent.hits}` : ""}`;
     return (
       <div className={`hb-en${isT ? " t" : ""}`} style={{ ["--b" as any]: biome.particleColor }}>
         <div className={`hb-in ${e.stun > 0 ? "off" : k === "guard" || k === "buff" || k === "cover" || k === "hex" ? "calm" : k === "heavy" || k === "special" || k === "pierce" ? "big" : ""}`}>{what}</div>{e.intent.why && e.stun <= 0 && <div className="hb-why">{e.intent.why}</div>}
@@ -402,7 +402,7 @@ function HelpOverlay({ onClose, ronin }: { onClose: () => void; ronin: boolean }
   const rows: [string, string][] = [
     ["Play cards", "Every turn you draw 5 cards and get 3 energy. The gold number on a card is what it costs."],
     ["Read the enemy", "The sign over an enemy is what it does next. The striped part of your health bar is what you will lose if you do nothing."],
-    ["Block", "Takes the damage instead of you, for this turn only."],
+    ["Power Up and Block", "Power Up gives you Block: the glow round you and the number on your back. A hit takes it from there first, then from your health. It lasts for this turn only."],
     ["One life", "Your health is not refilled between the ten floors."],
     ["Between floors", "Take a boon, then choose a tunnel: easier, richer, or with a stop on the way."],
     ["REBEL", "Escape after floor 3, 6 or 9 and keep everything. Fall and you keep half. Bosses wait on 4, 8 and 10."],

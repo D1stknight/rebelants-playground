@@ -166,7 +166,7 @@ function rollIntent(run: Run, e: Enemy): Intent {
   if (r < 0.45) return { kind: "attack", dmg, hits: 1, label: "⚔ Attack", hint: `${dmg}` };
   if (r < 0.62) { const d = Math.round(dmg * 1.6); return { kind: "heavy", dmg: d, hits: 1, label: "⚠ Heavy", hint: `${d}` }; }
   if (r < 0.75) { const d = Math.max(2, Math.round(dmg * 0.45)); return { kind: "multi", dmg: d, hits: 3, label: "⚔ Frenzy", hint: `${d} × 3` }; }
-  if (r < 0.88) return { kind: "guard", dmg: 0, hits: 0, label: "🛡 Guard", hint: `+${8 + run.floor} Block` };
+  if (r < 0.88) return { kind: "guard", dmg: 0, hits: 0, label: "🛡 Power Up", hint: `+${8 + run.floor} Block` };
   return { kind: "buff", dmg: 0, hits: 0, label: "↑ Enrage", hint: "+2 Strength" };
 }
 
@@ -182,7 +182,7 @@ function planIntent(run: Run, e: Enemy, taken: Set<string>): Intent {
   const hurt = pals.filter((x) => x.hp < x.maxHp * 0.55).sort((a, b) => a.hp - b.hp)[0];
   if (hurt && e.hp > e.maxHp * 0.4 && once("cover")) return { kind: "cover", dmg: 0, hits: 0, label: "Cover", hint: `${8 + run.floor}`, why: `${hurt.name} is wounded` };
   if (p.strength >= 3 && p.weak <= 0 && once("hex")) return { kind: "hex", dmg: 0, hits: 0, label: "Hex", hint: "2", why: "You grew strong" };
-  if (e.hp < e.maxHp * 0.35 && !e.block && once("guard")) return { kind: "guard", dmg: 0, hits: 0, label: "🛡 Guard", hint: `+${8 + run.floor} Block`, why: "It is wounded" };
+  if (e.hp < e.maxHp * 0.35 && !e.block && once("guard")) return { kind: "guard", dmg: 0, hits: 0, label: "🛡 Power Up", hint: `+${8 + run.floor} Block`, why: "It is wounded" };
   if (wall < 4 && (base.kind === "guard" || base.kind === "buff")) { const d = Math.round(dmg * 1.6); return { kind: "heavy", dmg: d, hits: 1, label: "Heavy", hint: `${d}`, why: "You stood open" }; }
   return base;
 }
