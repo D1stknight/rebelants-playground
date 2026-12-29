@@ -6,7 +6,7 @@ import * as THREE from "three";
 import { FxSystem } from "../fight/fx";
 import { bolt, crackFloor, heave, shockwave, stormDragon } from "../fight/mythic";
 import { crescent, pillar, plume, splash } from "../fight/elements";
-import { bird, blackHole, blades, ghostShip, giantHand, greatBell, gunGeo, heavenBow, iceBurst, lightArrow, peak, roots, soulGate, souls, spearGeo, starGeo, sunBall, swarm, tentacle } from "../fight/powers";
+import { bird, blackHole, blades, ghostShip, giantHand, greatBell, gunGeo, heavenBow, iceBurst, lightArrow, peak, roots, soulAnts, soulGate, souls, spearGeo, starGeo, sunBall, swarm, tentacle } from "../fight/powers";
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z), R = Math.random, rnd = (a, b) => a + R() * (b - a), cl = (x) => Math.max(0, Math.min(1, x)), sm = (x) => { const u = cl(x); return u * u * (3 - 2 * u); };
 export const MYTH = {
@@ -20,14 +20,15 @@ export const MYTH = {
   buke: [["Arrows of Light", "A fan of arrows that never misses."], ["Great Wind", "Tornadoes that throw the horde about."], ["Spirit Falcon", "Dives and takes a whole line with it."], ["Heaven's Bow", "A bow of starlight rains arrows on the field."]],
   bushi: [["Frost Ring", "Ice bursts out of the ground."], ["Moon Blades", "Moonlight cuts them down in rows."], ["Fallen Moon", "A small moon. Still a moon."], ["Absolute Zero", "The field freezes over and shatters."]],
   warrior: [["Ground Break", "One blow, and the ground gives way."], ["Lava Road", "The ground splits and burns under their feet."], ["Volcano", "Grows where you point, then goes off."], ["Titan's Fist", "Something under the mountain punches up."]],
-  yamabushi: [["Boulders", "Three of them, one after another."], ["Falling Mountain", "Exactly what it says."], ["Spirit Hands", "Hands reach up and close."], ["Gate of Lost Souls", "The dead come out, and take company back in."]],
+  yamabushi: [["Boulders", "Three of them, one after another."], ["Falling Mountain", "Exactly what it says."], ["Spirit Hands", "Hands reach up and close."], ["Gate of Lost Souls", "Little ant souls run out and drag your enemies in."]],
 };
 export const COST = [25, 50, 75, 100];
 export const COL = { ronin: "#7cc8ff", samurai: "#ff6a1e", kenshi: "#2fe0c0", shogun: "#ffc04a", ashigaru: "#7be06a", sohei: "#ffd97a", wokou: "#35d6d0", buke: "#cfe88a", bushi: "#8aa8ff", warrior: "#ff4a1a", yamabushi: "#3fe0a0" };
 const S3 = 3.2;
 
 export class Mythic {
-  constructor(scene, { hit, later, sfx, flash, shake, ground }) { Object.assign(this, { hit, later, sfx, flash, shake, ground }); this.fx = new FxSystem(); this.fx.hdr = 1.9; this.fx.group.scale.setScalar(S3); scene.add(this.fx.group); }
+  /** prey(where, radius, how many): whom the souls of the gate may take, as powers.ts wants them. Without it they come for nobody */
+  constructor(scene, { hit, later, sfx, flash, shake, ground, prey }) { Object.assign(this, { hit, later, sfx, flash, shake, ground, prey }); this.fx = new FxSystem(); this.fx.hdr = 1.9; this.fx.group.scale.setScalar(S3); scene.add(this.fx.group); }
   /* effects bring their own lamps; a new lamp rebuilds every material on the field, so they stay dark and the war's own flash lights the ground */
   update(dt) { this.fx.update(dt); this.dark(); }
   dark() { this.fx.group.traverse((o) => { if (o.isLight) o.visible = false; }); }
@@ -85,7 +86,14 @@ export class Mythic {
       case "buke": heavenBow(fx, 2.6, (s) => ({ p: L(from.clone().add(V(0, 9, -3))), look: at(0, 0), s: 3.2, pull: s < 0.9 ? sm(s / 0.9) : Math.max(0, 1 - (s - 0.9) * 9), k: cl(s * 4) * cl((2.6 - s) * 2), arrow: s < 0.9 }), "#cfe88a"); for (let i = 0; i < 26; i++) { const x = rnd(-13, 13), z = rnd(-10, 8); do_(0.9 + i * 0.05, () => lightArrow(fx, L(from.clone().add(V(rnd(-3, 3), 9, -3))), () => at(x, z, 0.5), 0.32, 1.3, "#e6ffa0")); hit(1.22 + i * 0.05, x, z, 4, 4); } boom(1.25, 0.9); break;
       case "bushi": for (let k = 0; k < 7; k++) for (const x of [-9, -3, 3, 9]) do_(k * 0.09 + Math.abs(x) * 0.012, () => iceBurst(fx, at(x + rnd(-1, 1), 8 - k * 3), { r: 0.7, h: 1.3, n: 7, life: 2.2 })); for (let k = 0; k < 7; k++) for (const x of [-8, 0, 8]) hit(0.1 + k * 0.09, x, 8 - k * 3, 5.2, 6, 0.4); boom(0.2, 0.7, "boomS"); boom(2.1, 1, "diss"); hit(2.1, 0, 0, 14, 8, 1.6); break;
       case "warrior": giantHand(fx, 2.8, (s) => { const u = 1 - Math.pow(1 - cl((s - 0.35) / 0.2), 3); return { p: at(0, 0, -9 + 13 * u - 14 * sm((s - 1.9) / 0.8)), r: [0, 0.5, 0], s: 3.4, curl: 1, k: 1 }; }, c, "lava"); do_(0.35, () => { heave(fx, at(0, 0), 3.4, 3.2, "#3a2420"); crackFloor(fx, at(0, 0, 0.12), 4.6, 3.2, c); shockwave(fx, at(0, 0), 7, 1, c); for (let i = 0; i < 9; i++) plume(fx, () => at(Math.cos(i * 0.7) * 7, Math.sin(i * 0.7) * 7), { color: c, core: "#ffb04a", w: 1.1, h: 2, life: 1.4 }); }); boom(0.38, 2.2); hit(0.38, 0, 0, 13, 15, 2.6); break;
-      case "yamabushi": soulGate(fx, 3.4, (s) => ({ p: at(0, back ? 6 : 9, 0), ry: back ? Math.PI : 0, s: back ? 1.6 : 2.3, open: sm((s - 0.3) / 0.5) * cl((3.4 - s) * 2) }), c); for (let k = 0; k < 4; k++) do_(0.6 + k * 0.5, () => souls(fx, 12, () => at(rnd(-3, 3), 8, rnd(2, 7)), () => at(rnd(-13, 13), rnd(-10, 5), 1), 0.5, c, 0.03, 1.4)); for (let i = 0; i < 16; i++) hit(1.0 + i * 0.13, rnd(-11, 11), rnd(-9, 5), 5, 5); boom(1.1, 0.9); break;
+      case "yamabushi": {
+        const P = this.prey?.(t, 17, this.many || 26) || []; if (!P.length) { soulGate(fx, 3.4, (s) => ({ p: at(0, back ? 6 : 9, 0), ry: back ? Math.PI : 0, s: back ? 1.6 : 2.3, open: sm((s - 0.3) / 0.5) * cl((3.4 - s) * 2) }), c); for (let k = 0; k < 4; k++) do_(0.6 + k * 0.5, () => souls(fx, 12, () => at(rnd(-3, 3), 8, rnd(2, 7)), () => at(rnd(-13, 13), rnd(-10, 5), 1), 0.5, c, 0.03, 1.4)); for (let i = 0; i < 16; i++) hit(1.0 + i * 0.13, rnd(-11, 11), rnd(-9, 5), 5, 5); boom(1.1, 0.9); break; }
+        // the gate stands behind them, its mouth to the camera, so that one sees them go in
+        const LIFE = 4.7, z = back ? 11 : -13, k = back ? 1.35 : 1.6, w = k * S3, f0 = back ? -1 : 1, foot = g(t.x, t.z + z), door = { p: foot.clone().add(V(0, 0, -0.4 * f0)), out: V(0, 0, f0), w: 2.6 * w, h: 3.8 * w };
+        soulGate(fx, LIFE, (s) => ({ p: L(foot).add(V(0, -5.2 * k * (1 - sm(s / 0.45)) - 5.2 * k * sm((s - 4.35) / 0.35), 0)), ry: back ? Math.PI : 0, s: k, open: sm((s - 0.4) / 0.35) * (1 - sm((s - 4.0) / 0.18)) }), c, 0.12);
+        do_(0.05, () => { heave(fx, L(foot), 1.8, 2.2, "#44524c"); this.shake(0.4); this.sfx("boomS", 0.7, 0.7); }); do_(0.5, () => { this.sfx("wind", 0.9, 1.5); this.flash(0.4); });
+        soulAnts(fx, S3, P, door, { color: c, size: 1.6, from: 0.65, spread: 1.35, end: 4.2, grab: (_, i) => { if (i % 3 === 0) this.sfx("swing", 0.35, 1.7); }, gulp: (p, i) => { const q2 = L(p); for (let j = 0; j < 4; j++) fx.sprite(q2.clone().add(V(rnd(-0.2, 0.2), rnd(-0.1, 0.4), 0)), c, 0.35, 0.4, { grow: 0.8 }); if (i % 3 === 0) this.sfx("diss", 0.35, 1.5); } });
+        for (let i = 0; i < 16; i++) hit(1.2 + i * 0.14, rnd(-11, 11), rnd(-9, 5), 5, 5); do_(4.16, () => { this.shake(0.7); this.sfx("boom", 0.8, 0.7); this.sfx("block", 0.8, 0.5); shockwave(fx, L(foot).add(V(0, 0.1, 0)), 3.4, 0.7, c); }); break; }
     }
   }
 }
