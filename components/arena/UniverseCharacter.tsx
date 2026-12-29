@@ -16,6 +16,7 @@ import { makeArm } from "../SiegeWar/arms";
 import { DRAW, SHEATHE, WINS, type Move } from "./celebrate";
 import { backPlace } from "../SiegeWar/back";
 import BlockAura from "./BlockAura";
+import { powerUp, POWER_UP, POWER_UP_END } from "./powerUp";
 import { addHorns, dressFighter, fighterUniforms } from "./husk";
 
 const M = "/siege-war/m/";
@@ -64,6 +65,7 @@ export default function UniverseCharacter({ factionId, anim, animKey, position =
     if (boss) addHorns(body);
     const mixer = new THREE.AnimationMixer(body), acts: Record<string, THREE.AnimationAction> = {};
     for (const c of gltf.animations) acts[c.name] = mixer.clipAction(c);
+    if (aura) /* only where there is Block to charge */ acts[POWER_UP] = mixer.clipAction(powerUp(gltf.scene, gltf.animations.find((c: any) => c.name === "sword_idle")));
     // the same weapon again, on his back (as long as his hands are free)
     const back = sw.clone(); back.visible = false; const place = backPlace(gltf.scene, arm), sp = body.getObjectByName("mixamorig_Spine2"); back.position.copy(place.p); back.quaternion.copy(place.q); back.scale.copy(place.s); back.children[0].rotation.y = 0; sp?.add(back); sw.name = "held"; back.name = "slung";
     const from = { p: new THREE.Vector3(), q: new THREE.Quaternion(), r: 0 }, home = { p: new THREE.Vector3(), q: new THREE.Quaternion() };
@@ -109,8 +111,8 @@ export default function UniverseCharacter({ factionId, anim, animKey, position =
     if (s.bare && anim !== "win" && anim !== "lose") grab(); // no time to draw: it is in his hand at once
     if (anim === "lose") { s.end = 0; return play("knockdown", { from: 0.15, speed: 1.05, fade: 0.08 }); }
     if (anim === "defend") { play("sword_block", { speed: 1.3, fade: 0.08 }); s.end = 0.85; return; }
-    // he gathers his strength: arms down, everything tight, then it breaks out of him
-    if (anim === "charge") { s.lunge = null; s.ch = 0; if (corrupted) { play("sword_power_slash", { from: 0.3, speed: 0.14, fade: 0.16 }); s.end = 0.43; } else { s.seq = [["rallying", 2.72, 2.79, 0.22, true], ["rallying", 3.56, 3.66, 0.16, true]]; next(0.15); } return; }
+    // he draws himself together, then it breaks out of him: feet wide, fists clenched, shaking (powerUp.ts)
+    if (anim === "charge") { s.lunge = null; s.ch = 0; s.seq = [[POWER_UP, 0.06, POWER_UP_END, 1, false]]; next(0.12); return; }
     // the guard goes up before the blow and stays up; every blow that lands on it drives him back a step
     if (anim === "guard" || anim === "guardHit") { s.hold = true; s.end = 0; s.lunge = null; if (anim === "guardHit") s.kick = 1; if (s.cur?.getClip().name !== "sword_block" || s.k < 0.2) play("sword_block", { from: 0.08, speed: 0.12, fade: 0.11 }); return; }
     if (anim === "hit") { play("sword_hit", { from: 0.1, speed: 1.6, fade: 0.05 }); s.end = 0.95; return; }
