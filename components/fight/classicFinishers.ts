@@ -67,7 +67,7 @@ const line = (d: Dir, p: THREE.Vector3, a: number, L: number, w = 0.022, life = 
     [1.2, (d) => { d.cut([-0.85, 1.5, 1.2], [-1.2, 1.48, 0], 28); d.glide([-0.95, 1.5, 0.95], [-1.22, 1.49, 0], 26, 0.4); d.c.sfx("magic_charge", 0.7); d.c.S.mood.dark = 1; }],
     [2.0, (d) => { const c = d.c; plume(c.fx, () => c.at(c.A, -0.1, 0), { color: d.col, core: "#ffd27a", w: 1.2, h: 1.3, life: 0.9 }); d.cut([0.7, 1.45, 1.25], [0.45, 1.4, 0], 30); }],
     [2.55, (d) => { const c = d.c; c.sfx("draw"); c.sfx("swing_heavy"); d.cut([0.1, 0.6, 4.4], [0.1, 1.1, 0], 44); if (c.A.mo) c.clip(c.A, { n: "sword_combo", from: 0.68, sp: 1.5, fade: 0.01 }, [k(0, { rx: -0.5 }), k(0.09, { rx: 2.9 }, "snap"), k(9, { rx: 3.05 }, "out")]); else c.act(c.A, [k(0.09, { ...CUT, rx: 2.6 }, "snap"), k(9, { ...CUT, rx: 2.7 })]);
-      const y = 1.15; c.fx.beam(d.v(-6, y - 0.05, 0.05), d.v(6, y + 0.12, 0.05), "#fff2dc", 0.035, 0.5); c.flash("#ffffff", 1.1); d.boom(1.2, 0.8, "slash_hit"); d.freeze(); c.stop(0.2); c.slow(0.12, 1.2); }],
+      const y = 1.15; c.S.later(0.1, () => { /* he is through him: now the cut is seen */ c.fx.beam(d.v(-6, y - 0.05, 0.05), d.v(6, y + 0.12, 0.05), "#fff2dc", 0.035, 0.5); c.flash("#ffffff", 1.1); d.boom(1.2, 0.8, "slash_hit"); d.freeze(); c.stop(0.2); c.slow(0.12, 1.2); }); }],
     // the cut is already over. The world finds out a moment later
     [2.9, (d) => { d.c.S.mood.wind = 0.1; d.cut([1.3, 1.0, 3.2], [1.1, 1.15, 0], 38); d.glide([1.45, 1.0, 2.9], [1.15, 1.15, 0], 36, 0.5); d.c.sfx("ash", 0.5); }],
     [3.6, (d) => { const c = d.c; if (c.A.mo) c.clip(c.A, { n: "sword_sheathe", from: 0.25, sp: 0.75, fade: 0.25 }, [k(0, { rx: 3.05 }), k(9, { rx: 3.05 })]); d.cut([2.1, 0.7, 2.3], [1.3, 1.2, 0], 40); }],
