@@ -15,7 +15,7 @@ button.hc{cursor:pointer}button.hc:focus-visible{outline:3px solid #fff;outline-
 .hc-art img{width:100%;height:100%;object-fit:cover;display:block}.hc-art:after{content:"";position:absolute;inset:auto 0 0;height:45%;background:linear-gradient(transparent,#17121b)}
 .hc-cost{position:absolute;top:calc(var(--w)*-.075);left:calc(var(--w)*-.075);width:calc(var(--w)*.25);height:calc(var(--w)*.25);border-radius:50%;display:grid;place-items:center;font:800 calc(var(--w)*.15)/1 ${TITLE};color:#1b1204;background:radial-gradient(circle at 38% 30%,#fff0b8,#f2b02e 60%,#b97408);border:2px solid #17121b;z-index:2}
 .hc-cost.low{background:radial-gradient(circle at 38% 30%,#d9ffe9,#36d38a 60%,#0c7a48)}
-.hc-n{margin:calc(var(--w)*-.07) calc(var(--w)*.075) 0;position:relative;font:800 calc(var(--w)*.118)/1.12 ${TITLE}}.hc-n.up{color:#ffd76b}
+.hc-n{margin:calc(var(--w)*-.07) calc(var(--w)*.075) 0;position:relative;font:800 calc(var(--w)*.118)/1.12 ${TITLE};font-size:min(var(--nf,calc(var(--w)*.118)),calc(var(--w)*var(--fit,1)))}.hc-n.up{color:#ffd76b}
 .hc-k{margin:2px calc(var(--w)*.075) 0;font-size:max(11px,calc(var(--w)*.085));color:var(--t);font-weight:700}
 .hc-x{margin:calc(var(--w)*.035) calc(var(--w)*.075);font-size:max(11.5px,calc(var(--w)*.098));line-height:1.3;color:rgba(247,241,232,.93)}.hc-x b{color:#7df0b0}.hc-x b.dn{color:#ff9d8f}
 .hc-on{display:block;margin-top:4px;font-weight:800;color:#d9b8ff}.hc.pw{box-shadow:0 0 16px rgba(178,112,255,.55),0 8px 22px rgba(0,0,0,.6);background:#1f1430}.hc.pw .hc-art:after{background:linear-gradient(transparent,#1f1430)}
@@ -27,6 +27,11 @@ button.hc{cursor:pointer}button.hc:focus-visible{outline:3px solid #fff;outline-
 
 interface Props { /** a finishing move in place of a card: his picture and name */ fin?: { id: string; name: string; text: string }; c?: Card; cost?: number; onClick?: () => void; sel?: boolean; off?: boolean; w?: number | string; hotkey?: number; label?: string; style?: React.CSSProperties;
   /** what one hit really does now (strength, relics); shown in place of the printed number */ dmg?: number }
+/** the longest word of a name must fit on one line: how big its letters may be, as a part of the width of the card */
+const long = (word: string) => [...word].reduce((n, l) => n + (/[mwMW]/.test(l) ? 0.98 : /[A-Z+]/.test(l) ? 0.78 : /[ijlIt'!.-]/.test(l) ? 0.38 : 0.6), 0);
+/** the very long words may break in the middle (a soft hyphen, only seen where it is needed) */
+const soft = (name: string) => name.replace(/Regeneration|Earthbreaker|Thunderclap|Adrenaline|Whirlwind|Momentum/, (x) => ({ Regeneration: "Regen\u00ADeration", Earthbreaker: "Earth\u00ADbreaker", Thunderclap: "Thunder\u00ADclap", Adrenaline: "Adren\u00ADaline", Whirlwind: "Whirl\u00ADwind", Momentum: "Momen\u00ADtum" } as Record<string, string>)[x]);
+const fit = (name: string) => +(0.83 / Math.max(1, ...soft(name).replace(/\u00AD/g, "- ").split(" ").map(long))).toFixed(3);
 const NONE = { id: "", name: "", type: "attack", cost: 0, target: "enemy", rarity: "faction", text: "", effect: {} } as Card;
 export default function CardFace({ c: card, fin, cost, onClick, sel, off, w, hotkey, label, style, dmg }: Props) {
   const c = fin ? { ...NONE, ...fin } : card || NONE, t = fin ? TYPE.finisher : TYPE[c.type], r = RARE[c.rarity] || RARE.common, shownCost = c.effect.xCost ? "X" : cost ?? c.cost;
@@ -34,11 +39,11 @@ export default function CardFace({ c: card, fin, cost, onClick, sel, off, w, hot
   const inside = <>
     <span className={`hc-cost${typeof shownCost === "number" && shownCost < c.cost ? " low" : ""}`}>{fin ? "1×" : shownCost}</span>
     <span className="hc-art"><img src={fin ? `/descent/fin/${c.id}.webp` : `/descent/cards/${base(c.id)}.webp`} alt="" loading="lazy" draggable={false} onError={e => { (e.target as HTMLImageElement).style.display = "none"; }} /></span>
-    <span className={`hc-n${c.up ? " up" : ""}`}>{c.name}</span>
+    <span className={`hc-n${c.up ? " up" : ""}`}>{soft(c.name)}</span>
     <span className="hc-k">{t.name}{c.target === "all" ? ", all enemies" : ""}</span>
     <span className="hc-x">{m ? <>{m[1]}<b className={dmg! < c.effect.dmg! ? "dn" : ""}>{dmg}</b>{m[3]}</> : c.text}{c.type === "power" && <span className="hc-on">Lasts the whole fight</span>}</span>
     {hotkey != null && <span className="hc-key">{hotkey}</span>}
   </>;
-  const st = { ["--t" as any]: t.c, ["--r" as any]: fin ? t.c : r.c, ...(w ? { ["--w" as any]: typeof w === "number" ? `${w}px` : w } : {}), ...style } as React.CSSProperties, cls = `hc${sel ? " sel" : ""}${off ? " off" : ""}${fin ? " fin" : c.type === "power" ? " pw" : ""}`;
+  const st = { ["--t" as any]: t.c, ["--r" as any]: fin ? t.c : r.c, ["--fit" as any]: fit(c.name), ...(w ? { ["--w" as any]: typeof w === "number" ? `${w}px` : w } : {}), ...style } as React.CSSProperties, cls = `hc${sel ? " sel" : ""}${off ? " off" : ""}${fin ? " fin" : c.type === "power" ? " pw" : ""}`;
   return onClick ? <button type="button" className={cls} style={st} onClick={onClick} aria-label={label || `${c.name}. ${c.text}`} aria-pressed={sel}>{inside}</button> : <span className={cls} style={st}>{inside}</span>;
 }
